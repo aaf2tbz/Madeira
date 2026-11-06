@@ -75,8 +75,8 @@ require('HStack(spacing: 14)' in row, 'one row of glyph buttons')
 order = [row.index('L("Close Madeira") : L("Close session"),'), row.index('L("Hide live log") : L("Show live log"), "text.alignleft"'),
          row.index('L("Show desktop"), "macwindow"')]
 require(order == sorted(order), 'glyph order: close session, live log, show desktop')
-require('if dockStart.failure != nil {' in row and 'if dockStart.holding {' in row and 'dockStart.showDesktop(model)' in row,
-        'close session only once the Dock stopped; show desktop only while the desktop is held back')
+require('if dockStart.failure != nil {' not in row and 'if dockStart.holding {' in row and 'dockStart.showDesktop(model)' in row,
+        'close session all the time on the starting screen; show desktop only while the desktop is held back')
 # Close session on a stopped Dock start: no game window takes Alt+F4, so it closes the
 # desktop, and once the close has not ended the session (forceCloseOffered) it closes Madeira.
 close = library[library.index('    func closeStoppedStart() {'):]
@@ -85,7 +85,7 @@ require(close.index('if forceCloseOffered {') < close.index('exit(0)') < close.i
         'Close session on a stopped start closes the desktop, then Madeira if the session stays up')
 require(row.count('model.closeStoppedStart()') == 1 and library.count('{ model.closeStoppedStart() }') == 2 and 'model.requestQuit() }' not in row,
         'both stopped layouts use closeStoppedStart')
-require(library.count('if let note = stoppedCloseNote {') == 2, 'both stopped layouts say what Close session is doing')
+require(library.count('if let note = stoppedCloseNote {') == 5, 'every starting-screen status says what Close session is doing')
 require('Text("Madeira Dock stopped")' in library and 'DockInstallers.note' in library and 'DockStartStatus.text(' in library,
         'the starting screen shows the Dock status, the one-time-install note, and a stop with its words')
 
