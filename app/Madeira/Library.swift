@@ -3524,10 +3524,10 @@ struct LibraryView: View {
             if settingsShow("diagnostics", "extended logging", "logging", "log", "help", "Claude") {
                 Section {
                     Toggle("Extended logging", isOn: $input.diagnostics)
-                    // ClaudeHelp.swift: the fixes guide, logs and madeira.cfg to a chat.
+                    // ClaudeHelp.swift: one file with the fixes guide and the player's report, for a chat.
                     ClaudeHelpButton(entry: nil)
                 } header: { Text("Diagnostics") } footer: {
-                    Text("Get Help from Claude shares a guide to known fixes, the last logs and madeira.cfg. For one game's config too, use the button on its Game details page.")
+                    Text("Get Help from Claude makes one small file: a guide to known fixes, your settings and the key lines of the last game log, with personal details taken out. For one game's config too, use the button on its Game details page.")
                 }
             }
             if settingsShow("pointer", "mouse", "cursor", "touch", "trackpad", "sensitivity") {
@@ -4556,7 +4556,7 @@ struct LibraryDetail: View {
                         let configText = entry.config ?? ""
                         UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
                     }
-                    // ClaudeHelp.swift: the fixes guide, the logs and this game's config to a chat.
+                    // ClaudeHelp.swift: one file with the fixes guide, this game's config and the report, for a chat.
                     ClaudeHelpButton(entry: entry)
                     Button("Reset to Recommended", systemImage: "arrow.counterclockwise") { confirmReset = true }
                         .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
