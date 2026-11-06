@@ -313,6 +313,28 @@ assert(!PointerPolicy.cursorShown(desktop: false, directEnabled: true, reports: 
 assert(PointerPolicy.cursorShown(desktop: false, directEnabled: true, reports: 1, shown: false, hiddenAbsolute: true))
 assert(!PointerPolicy.cursorShown(desktop: false, directEnabled: true, reports: 1, shown: false, relative: true, hiddenAbsolute: true))
 assert(!PointerPolicy.cursorShown(desktop: false, directEnabled: false, reports: 1, shown: false, hiddenAbsolute: true))
+// A program that reads mouse motion turns, whatever its cursor shows (CS2 keeps its arrow in a
+// match): relative moves, not the iOS pointer's position, which stops at the screen edge.
+for desktop in [false, true] {
+    let reading = PointerPolicy.cursorShown(desktop: desktop, directEnabled: true, reports: 1, shown: true, readsMotion: true)
+    assert(!reading)
+    assert(PointerPolicy.route(focused: true, hover: true, locked: false, cursorShown: reading, absoluteAllowed: true) == .relative)
+    // The game's own MADEIRA_POINTER_HIDDEN_ABSOLUTE wins; the rollback ignores the reader.
+    assert(PointerPolicy.cursorShown(desktop: desktop, directEnabled: true, reports: 1, shown: true,
+                                     hiddenAbsolute: true, readsMotion: true))
+    assert(PointerPolicy.cursorShown(desktop: desktop, directEnabled: true, reports: 1, shown: true,
+                                     routingEnabled: false, readsMotion: true))
+}
+// Which readers count: capture and hooks always, any raw registration only when the game opts in.
+assert(!MouseReader.readsMotion(flags: 0, enabled: true, rawLook: true))
+assert(MouseReader.readsMotion(flags: MouseReader.rawCapture, enabled: true, rawLook: false))
+assert(MouseReader.readsMotion(flags: MouseReader.llHook, enabled: true, rawLook: false))
+assert(!MouseReader.readsMotion(flags: MouseReader.raw, enabled: true, rawLook: false))
+assert(MouseReader.readsMotion(flags: MouseReader.raw, enabled: true, rawLook: true))
+assert(!MouseReader.readsMotion(flags: MouseReader.rawCapture | MouseReader.raw, enabled: false, rawLook: true))
+assert(MouseReader.describe(0) == "cursor")
+assert(MouseReader.describe(MouseReader.rawCapture | MouseReader.raw) == "raw-capture+raw")
+assert(MouseReader.describe(MouseReader.llHook) == "ll-hook")
 
 // The rollback keeps the desktop absolute even when its hidden-cursor
 // metadata says otherwise; direct-mode visibility remains unchanged.
@@ -629,6 +651,28 @@ int main(void)
     assert(notified == 4);
     winios_direct_cursor_get(&s);
     assert(s.shown == 0);
+
+    /* The mouse reader: a change notifies, the same flags again do not, unknown bits are dropped. */
+    winios_direct_cursor_get(&s);
+    assert(s.reader == 0);
+    i = notified;
+    winios_direct_cursor_reader(WINIOS_READER_RAW);
+    assert(notified == i + 1);
+    winios_direct_cursor_reader(WINIOS_READER_RAW | 0x80);
+    assert(notified == i + 1);                        /* pending, and nothing changed anyway */
+    winios_direct_cursor_get(&s);
+    assert(s.reader == WINIOS_READER_RAW);
+    winios_direct_cursor_reader(WINIOS_READER_RAW);
+    assert(notified == i + 1);                        /* re-armed, but the same flags */
+    winios_direct_cursor_reader(WINIOS_READER_RAW_CAPTURE | WINIOS_READER_RAW);
+    assert(notified == i + 2);
+    winios_direct_cursor_get(&s);
+    assert(s.reader == (WINIOS_READER_RAW_CAPTURE | WINIOS_READER_RAW));
+    winios_direct_cursor_reader(0);
+    assert(notified == i + 3);
+    winios_direct_cursor_get(&s);
+    assert(s.reader == 0);
+    notified = i;                                     /* the counts below start from here */
 
     /* Images: copied, serial bumps, oversized or empty ones are refused. */
     for (i = 0; i < (int)sizeof(img); i++) img[i] = (unsigned char)i;
