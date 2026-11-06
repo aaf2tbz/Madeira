@@ -363,3 +363,19 @@ assert 'glyph: control.action.stickGlyph' in function(content, 'struct TouchCont
 assert 'JoystickFace(held: s.held, dir: s.dir)' in content and 'JoystickFace(held: false, dir: -1)' in content, 'the portrait pad passes none, drawn as before'
 assert '.opacity(glyph == nil || expanded ? 1 : 0)' in face, 'no glyph: the knob is always drawn'
 print('PASS: switches (opt-in built-in default and session slot), edit write-back, layout menu, session-menu layout choice and stick glyph wiring')
+
+# A touch key or mouse button stays down for the minimum hold, so a game that reads key
+# state once a frame sees a quick tap; a newer press or a removed control sends a
+# held-back release at once, and a stale delayed release does nothing.
+button = function(content, 'struct TouchControlButton: View {')
+press = function(button, 'private func press(_ down: Bool) {')
+assert 'releaseHeldNow()' in press.split('if down {', 1)[1].split('return', 1)[0], 'a new press releases a held-back one first'
+assert 'guard left > 0 else { send(control.action, down: false); return }' in press, 'a long press releases at once'
+assert 'guard holdToken == token, let action = heldAction else { return }' in press, 'a stale delayed release does nothing'
+held = function(button, 'private func releaseHeldNow() {')
+assert 'holdToken &+= 1' in held and 'send(action, down: false)' in held
+assert 'releaseHeldNow()' in function(button, '.onDisappear {'), 'a removed control leaves no key down'
+hold = function(button, 'static var minimumHold: Double {')
+assert '?? 60' in hold and 'min(max(ms, 0), 500)' in hold, '60 ms by default, 0 to 500'
+assert 'getenv("MADEIRA_TOUCH_KEY_MIN_HOLD_MS")' in hold, 'a game config can set it'
+print("PASS: touch keys keep a minimum hold")
