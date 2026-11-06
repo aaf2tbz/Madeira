@@ -3526,6 +3526,9 @@ struct LibraryView: View {
                     Toggle("Extended logging", isOn: $input.diagnostics)
                     // ClaudeHelp.swift: the fixes guide, logs and madeira.cfg to a chat.
                     ClaudeHelpButton(entry: nil)
+                    NavigationLink { Form { LogsSection() }.navigationTitle("Logs") } label: {
+                        Label("Logs", systemImage: "doc.text.magnifyingglass")      // LogsView.swift
+                    }
                 } header: { Text("Diagnostics") } footer: {
                     Text("Get Help from Claude shares a guide to known fixes, the last logs and madeira.cfg. For one game's config too, use the button on its Game details page.")
                 }
@@ -4558,6 +4561,8 @@ struct LibraryDetail: View {
                     }
                     // ClaudeHelp.swift: the fixes guide, the logs and this game's config to a chat.
                     ClaudeHelpButton(entry: entry)
+                    // LogsView.swift: the summary, last game log, this run's log and madeira.cfg in one scrubbed .zip.
+                    ShareLogsButton()
                     Button("Reset to Recommended", systemImage: "arrow.counterclockwise") { confirmReset = true }
                         .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
                                             isPresented: $confirmReset, titleVisibility: .visible) {
