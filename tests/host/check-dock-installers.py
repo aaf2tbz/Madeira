@@ -106,6 +106,9 @@ enum SteamSignIn {
 enum MadeiraConfig {
     nonisolated(unsafe) static var values: [String: String] = [:]
     static func get(_ key: String) -> String? { values[key] }
+    // DockInstallers.separateSession reads the game's own lines by default
+    nonisolated(unsafe) static var gameValues: [String: String] = [:]
+    static func gameValue(_ key: String) -> String? { gameValues[key] }
     static var gameURL: URL? { nil }
     // DockGameSession.swift (compiled with the production installers for isMicrosoftKey)
     static func flag(_ name: String, fallback: Bool = true) -> Bool { getenv(name).map { String(cString: $0) != "0" } ?? fallback }
@@ -471,9 +474,22 @@ func pe(_ url: URL, machine: UInt16) throws {
         require(!DockInstallers.serverSync && ((try? String(contentsOf: drive.appendingPathComponent("madeira-dock-installers.cmd"), encoding: .utf8)) ?? "").contains("--start-services")
                 && !(DockInstallers.note ?? "").contains("standard synchronization"),
                 "no inproc-sync (fastsync, the default engine): the service step runs, no madsync note")
-        require((DockInstallers.note ?? "").contains("This start runs only them; afterwards restart Madeira and start the game again.")
+        require(!DockInstallers.installsOnly && !(DockInstallers.note ?? "").contains("This start runs only them")
+                && logged("the installs run first and the game starts after them in the same session"),
+                "MADEIRA_DOCK_INSTALL_SEPARATE unset, no layout line in the game's own lines: installs, then the game, in one session")
+        setenv("MADEIRA_DOCK_INSTALL_SEPARATE", "1", 1)
+        DockInstallers.setRunsNext(7000, true, prefix: prefix)
+        DockInstallers.prepare(game, drive: drive, prefix: prefix, has32Bit: true, hasMsiexec: false, fusionSource: nil)
+        require(DockInstallers.installsOnly && (DockInstallers.note ?? "").contains("This start runs only them; afterwards restart Madeira and start the game again.")
                 && logged("this session runs only the one-time installs"),
-                "MADEIRA_DOCK_INSTALL_SEPARATE (on by default): a start that runs installers runs only them")
+                "MADEIRA_DOCK_INSTALL_SEPARATE=1: a start that runs installers runs only them")
+        unsetenv("MADEIRA_DOCK_INSTALL_SEPARATE")
+        require(DockInstallers.separateSession(game: { $0 == "env.MADEIRA_RDR2_VA_HOLD" ? "1" : nil }, global: { _ in nil }) &&
+                DockInstallers.separateSession(game: { $0 == "env.MADEIRA_SC_PA_POOLS" ? "2" : nil }, global: { _ in nil }) &&
+                !DockInstallers.separateSession(game: { _ in nil }, global: { _ in nil }) &&
+                !DockInstallers.separateSession(game: { $0 == "env.MADEIRA_RDR2_VA_HOLD" ? "1" : $0 == "env.MADEIRA_DOCK_INSTALL_SEPARATE" ? "0" : nil }, global: { _ in nil }) &&
+                DockInstallers.separateSession(game: { _ in nil }, global: { $0 == "env.MADEIRA_DOCK_INSTALL_SEPARATE" ? "1" : nil }),
+                "a layout line in the game's own lines runs installs alone; the setting wins either way")
         unsetenv("MADEIRA_DOCK_INSTALL_SERVER_SYNC")
         setenv("MADEIRA_DOCK_INSTALL_SCM", "0", 1)
         DockInstallers.setRunsNext(7000, true, prefix: prefix)

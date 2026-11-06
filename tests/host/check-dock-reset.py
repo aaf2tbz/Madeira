@@ -61,7 +61,7 @@ project = (app.parent / 'Madeira.xcodeproj/project.pbxproj').read_text(encoding=
 catalog = (app / 'ConfigCatalog.generated.swift').read_text(encoding='utf-8')
 
 # ------------------------------------------------------------------ source checks
-for switch in ('MADEIRA_DOCK_RESET_CLEAN', 'MADEIRA_DOCK_INSTALL_SEPARATE', 'MADEIRA_DOCK_VULKAN_STANDIN',
+for switch in ('MADEIRA_DOCK_RESET_CLEAN', 'MADEIRA_DOCK_VULKAN_STANDIN',
                'MADEIRA_DOCK_INSTALL_LAYOUT'):
     check(f'flag("{switch}")' in installers, f'{switch} is read (default on, env.{switch} = 0 turns it off)')
     check(f'key: "env.{switch}"' in catalog, f'{switch} is in the config catalog')
@@ -93,7 +93,15 @@ check('others: MadeiraDock.games(drive: MadeiraDock.drive)' in content, 'the Doc
 check('Button("Reset and sign out of Rockstar", role: .destructive) { dock.setInstallRequest(appID, .resetSignOut) }' in view,
       'the Reset dialog offers sign-out')
 check('madeira-reset-backup' in view and 'madeira-reset-backup' in reset, 'the dialog names the backup folder')
-check('installsOnly = flag("MADEIRA_DOCK_INSTALL_SEPARATE")' in installers, 'only a start that writes a batch runs installs only')
+check('installsOnly = separateSession()' in installers, 'only a start that writes a batch runs installs only')
+# A session of its own only where it is needed: the setting (game's lines, then madeira.cfg, then the
+# environment) decides when set; unset, only a game whose own lines hold a layout key does.
+sep = installers[installers.index('nonisolated static func separateSession('):]
+sep = sep[:sep.index('\n    }\n')]
+check('let key = "env.MADEIRA_DOCK_INSTALL_SEPARATE"' in sep and 'game(key) ?? global(key)' in sep and
+      'return set != "0"' in sep and 'return installSessionDroppedKeys.contains { game($0) != nil }' in sep,
+      'MADEIRA_DOCK_INSTALL_SEPARATE: set wins; unset, only a game with an address-space layout line runs installs alone')
+check('key: "env.MADEIRA_DOCK_INSTALL_SEPARATE"' in catalog, 'MADEIRA_DOCK_INSTALL_SEPARATE is in the config catalog')
 check('host: !DockInstallers.installsOnly' in content, 'the session command line follows installsOnly')
 m = re.search(r'static func launchArguments\(width: Int, height: Int, installers: String\? = nil, host: Bool = true\) -> String \{(.*?)\n    \}', dock, re.S)
 check(m and 'guard host else { return "/desktop=madeira,\\(width)x\\(height) C:\\\\windows\\\\system32\\\\cmd.exe /c call \\(installers)" }' in m.group(1),

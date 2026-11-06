@@ -751,6 +751,28 @@ enum DockInstallers {
     /// other lines stay (the Rockstar Service install needs env.MADEIRA_EXECREQ_LEAVE).
     nonisolated static let installSessionDroppedKeys: Set<String> = ["env.MADEIRA_SC_PA_POOLS", "env.MADEIRA_RDR2_VA_HOLD"]
 
+    /// Whether a start that runs one-time installs runs only them, so the game starts after a
+    /// restart of Madeira (env.MADEIRA_DOCK_INSTALL_SEPARATE). Set in the game's own lines or
+    /// madeira.cfg, "0" means never and anything else always. Unset, only a game whose own
+    /// lines hold one of `installSessionDroppedKeys` does: those games are why the separate
+    /// session exists (Red Dead Redemption 2's JIT pool ran out with the installers' copies in
+    /// it, and Social Club's layouts left the Visual C++ setups no 32-bit room). Every other
+    /// game runs its installs and then starts in the same session, with no restart to ask for.
+    nonisolated static func separateSession(game: (String) -> String? = MadeiraConfig.gameValue,
+                                            global: (String) -> String? = { MadeiraConfig.get($0) }) -> Bool {
+        let key = "env.MADEIRA_DOCK_INSTALL_SEPARATE"
+        if let set = game(key) ?? global(key) ?? ProcessInfo.processInfo.environment["MADEIRA_DOCK_INSTALL_SEPARATE"] {
+            return set != "0"
+        }
+        return installSessionDroppedKeys.contains { game($0) != nil }
+    }
+
+    /// The log's words for why `separateSession` said yes.
+    nonisolated static func separateReason(game: (String) -> String? = MadeiraConfig.gameValue) -> String {
+        let layout = installSessionDroppedKeys.sorted().filter { game($0) != nil }
+        return layout.isEmpty ? "env.MADEIRA_DOCK_INSTALL_SEPARATE" : "the game's " + layout.joined(separator: ", ")
+    }
+
     /// madeira-bcd: for a session of one-time installs (the app sets MADEIRA_DOCK_INSTALLS_SESSION),
     /// the game's config file (MADEIRA_CFG_GAME) is replaced by a copy without
     /// `installSessionDroppedKeys`. Returns the keys left out. MADEIRA_DOCK_INSTALL_LAYOUT=0 keeps
@@ -1161,7 +1183,12 @@ enum DockInstallers {
                 try Data(text.utf8).write(to: batchFile, options: .atomic)
                 script = "C:\\" + scriptName
                 serverSync = sessionOff
-                installsOnly = flag("MADEIRA_DOCK_INSTALL_SEPARATE")   // 0: the host follows the installers in the same session
+                // unset: only a game whose own lines hold an address-space layout runs them in a
+                // session of their own; 1: every game does (and then restarts); 0: none does
+                installsOnly = separateSession()
+                LogStore.shared.log("[dock-installers] app=\(app) " + (installsOnly
+                    ? "the installs run in a session of their own (\(separateReason())); the game starts after a restart"
+                    : "the installs run first and the game starts after them in the same session"))
             } catch {
                 LogStore.shared.log("[dock-installers] app=\(app) batch not written: \(error.localizedDescription)", level: .error)
             }
