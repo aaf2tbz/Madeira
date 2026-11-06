@@ -647,7 +647,10 @@ enum MouseReader {
     /// Raw mouse input without legacy messages, or capturing it (DirectInput
     /// in exclusive mode).
     static let rawCapture: UInt32 = 0x1
-    /// A low-level mouse hook (older DirectInput).
+    /// A low-level mouse hook. Wine's DirectInput 7 and older keeps one for
+    /// any acquired mouse, exclusive or not, so a game that points with its
+    /// Windows cursor in a menu has one too: it counts only for a game that
+    /// opts in (MADEIRA_POINTER_RAW_LOOK=1), like `raw`.
     static let llHook: UInt32 = 0x2
     /// Any raw mouse registration. SDL keeps one only while its relative
     /// (mouse-look) mode is on, but other engines may keep one in their menus,
@@ -658,8 +661,8 @@ enum MouseReader {
     /// - rawLook: MADEIRA_POINTER_RAW_LOOK, the game's own config.
     static func readsMotion(flags: UInt32, enabled: Bool, rawLook: Bool) -> Bool {
         guard enabled else { return false }
-        if flags & (rawCapture | llHook) != 0 { return true }
-        return rawLook && flags & raw != 0
+        if flags & rawCapture != 0 { return true }
+        return rawLook && flags & (raw | llHook) != 0
     }
 
     /// For the log line: "raw-capture+raw", or "cursor" when it reads none.
@@ -774,7 +777,8 @@ final class HardwareInput: ObservableObject {
     }
 
     /// MADEIRA_POINTER_RAW_LOOK=1 (a game's own config): while the program has
-    /// raw mouse input registered at all, it reads motion: relative moves, its
+    /// raw mouse input registered at all, or a low-level mouse hook (DirectInput
+    /// 7 and older), it reads motion: relative moves, its
     /// cursor is not drawn and the pointer locks as for a hidden cursor. For an
     /// SDL game that turns its relative mode on for mouse-look but leaves its
     /// Windows cursor showing (Counter-Strike 2). Read per use. Default off.

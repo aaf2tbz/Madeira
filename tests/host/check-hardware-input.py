@@ -328,7 +328,8 @@ for desktop in [false, true] {
 // Which readers count: capture and hooks always, any raw registration only when the game opts in.
 assert(!MouseReader.readsMotion(flags: 0, enabled: true, rawLook: true))
 assert(MouseReader.readsMotion(flags: MouseReader.rawCapture, enabled: true, rawLook: false))
-assert(MouseReader.readsMotion(flags: MouseReader.llHook, enabled: true, rawLook: false))
+assert(!MouseReader.readsMotion(flags: MouseReader.llHook, enabled: true, rawLook: false))
+assert(MouseReader.readsMotion(flags: MouseReader.llHook, enabled: true, rawLook: true))
 assert(!MouseReader.readsMotion(flags: MouseReader.raw, enabled: true, rawLook: false))
 assert(MouseReader.readsMotion(flags: MouseReader.raw, enabled: true, rawLook: true))
 assert(!MouseReader.readsMotion(flags: MouseReader.rawCapture | MouseReader.raw, enabled: false, rawLook: true))
