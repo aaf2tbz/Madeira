@@ -5714,6 +5714,11 @@ struct LibraryHUD: View {
                 if let failure = dockStart.failure {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
+                    // The elapsed time stays on a stopped start too, as while it ran.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                    }
                 } else if dockStart.active {
                     // What the Dock start is waiting for, from the host's report, and what it
                     // does with the game's one-time installs.
@@ -5830,9 +5835,14 @@ struct LibraryHUD: View {
     /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
     @ViewBuilder private var launchWideStatus: some View {
         if let failure = dockStart.failure {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Madeira Dock stopped").font(.headline)
-                Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Madeira Dock stopped").font(.headline)
+                    Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
+                    // The elapsed time stays on a stopped start too, as while it ran.
+                    Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                }
             }
         } else {
             TimelineView(.periodic(from: .now, by: 1)) { context in

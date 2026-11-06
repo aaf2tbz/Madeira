@@ -79,6 +79,12 @@ require('if dockStart.failure != nil {' in row and 'if dockStart.holding {' in r
         'close session only once the Dock stopped; show desktop only while the desktop is held back')
 require('Text("Madeira Dock stopped")' in library and 'DockInstallers.note' in library and 'DockStartStatus.text(' in library,
         'the starting screen shows the Dock status, the one-time-install note, and a stop with its words')
+
+# A stopped Dock start keeps the elapsed-time line (portrait and landscape).
+stopped = [m.start() for m in re.finditer(r'Text\("Madeira Dock stopped"\)', library)]
+require(len(stopped) == 2 and all('timeIntervalSince(model.startingSince)' in library[i:library.index('} else', i)] for i in stopped),
+        'the stopped starting screen still shows the elapsed time')
+
 status = library[library.index('    private var dockStatus: String {'):]
 status = status[:status.index('\n    }\n')]
 require(status.index('DockInstallers.poll(drive: MadeiraDock.drive)') < status.index('DockInstallers.finishedAt ?? model.launchStartedAt')
