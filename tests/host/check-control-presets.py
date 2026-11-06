@@ -228,6 +228,7 @@ final class EditorControls {
     var controls: [TouchControl] = []
     var selected: UUID? = UUID()
     var editing = true
+    var editorPanelFrame: CGRect = .zero
     func index(of id: UUID?) -> Int? { controls.firstIndex { $0.id == id } }
 ''' + sizes + r'''
 }
@@ -283,6 +284,18 @@ editor.controls[0].scale = 3
 require(!editorCanvas(canvasScreen).contains(CGPoint(x: 490, y: 200)), "the tap exclusion follows a resized control")
 editor.controls[0].action = .pad("RT"); editor.controls[0].scale = 1
 require(!editorCanvas(canvasScreen).contains(CGPoint(x: 445, y: 200)), "wide shoulder controls keep their full touch region")
+editor.controls = []; editor.selected = nil; editorZones.selected = nil
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: 400, y: 30)), "the top bar's taps never reach the dismissal")
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: 10, y: 60)), "the top bar strip spans the screen")
+require(editorCanvas(canvasScreen).contains(CGPoint(x: 400, y: 80)), "below the top bar dismisses")
+editor.editorPanelFrame = CGRect(x: 100, y: 150, width: 300, height: 200)
+require(editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "a closed panel's old frame does not block dismissal")
+editor.selected = UUID()
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "an open control panel's taps stay with the panel")
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: 102, y: 152)), "the panel's edge stays with the panel")
+require(editorCanvas(canvasScreen).contains(CGPoint(x: 600, y: 250)), "outside the panel still dismisses")
+editor.selected = nil; editorZones.selected = UUID()
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "an open zone panel's taps stay with the panel")
 #endif
 '''
 tests = tests.replace('__EDITOR_SIZE_TESTS__', editor_tests)
@@ -319,7 +332,15 @@ assert 'm.controls.isEmpty' in default and 'm.needsDefaultLayout = false' in def
 assert 'Self.touchPad' in function(presets, 'var defaultPending: Bool {'), 'no controller default without touch XInput'
 overlay = function(content, 'struct TouchControlsOverlay: View {')
 assert overlay.index('Color.clear.contentShape(editorCanvas(geo.size))') < overlay.index('GestureZonesLayer('), 'dismissal stays behind editable controls'
-assert panel.index('.onTapGesture { }') < panel.index('.position(layout.center)'), 'only the panel consumes its background taps'
+mapping_panel = function(content, 'struct MappingPanel: View {')
+zone_panel = function((app / 'GestureZones.swift').read_text(), 'struct GestureZonePanel: View {')
+for name, body in (('MappingPanel', mapping_panel), ('GestureZonePanel', zone_panel)):
+    # iOS 26: a tap gesture on the panel took taps from its own buttons; the panel's
+    # frame is left out of the dismissal area instead.
+    assert '.onTapGesture { }' not in body, name + ' has no tap gesture over its buttons'
+    assert 'editorPanelFrame = $0' in body, name + ' reports its frame to the dismissal area'
+assert mapping_panel.index('editorPanelFrame = $0') < mapping_panel.index('.position(layout.center)'), 'the panel frame, not the screen'
+assert zone_panel.index('editorPanelFrame = $0') < zone_panel.index('.position(x: panelX'), 'the panel frame, not the screen'
 assert 'ControlPresetsModel.enabled && m.visible && !m.editing' in overlay, 'menu only while touch controls are shown'
 assert 'if m.editing && Self.editorDone {' in overlay and 'Text("Done")' in overlay
 assert 'TouchControlsOverlay.showsLayoutMenu(self) ? 3 : 2' in model, 'the menu button is hit-testable'

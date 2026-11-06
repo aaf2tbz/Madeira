@@ -4126,6 +4126,10 @@ final class TouchControlsModel: ObservableObject {
         }
     }
     @Published var selected: UUID?              // transient
+    /// Where the editor's open panel (MappingPanel or GestureZonePanel) is, in
+    /// the overlay's window coordinates; transient. The editor's tap-to-dismiss
+    /// area leaves it out (TouchControlsOverlay.editorCanvas).
+    @Published var editorPanelFrame: CGRect = .zero
     /// ml1970: the named layout (TouchControlPresets.swift) these controls were
     /// loaded from; nil for controls no layout holds.
     @Published var layoutID: String?            { didSet { save() } }
@@ -4347,8 +4351,19 @@ struct TouchControlsOverlay: View {
     }
 
     /// The dismissal gesture must never take a control's drag on iOS 26.
+    ///
+    /// Nor a tap meant for the top bar or the open panel: on iOS 26 this tap
+    /// recognises together with a button drawn over it, so the bar's "+" added a
+    /// control and the same tap selected nothing again (no panel opened), and the
+    /// panel's own options lost taps to it. Only Done seemed to work, because
+    /// clearing the selection is what Done does anyway. The bar's strip (the
+    /// same 68 pt hitsInteractive gives it) and the panel are left out.
     private func editorCanvas(_ screen: CGSize) -> Path {
         var area = Path(CGRect(origin: .zero, size: screen))
+        area = area.subtracting(Path(CGRect(x: 0, y: 0, width: screen.width, height: 68)))
+        if m.selected != nil || zones.selected != nil, !m.editorPanelFrame.isEmpty {
+            area = area.subtracting(Path(m.editorPanelFrame.insetBy(dx: -4, dy: -4)))
+        }
         for control in m.controls {
             let size = TouchControlsModel.size(control)
             let frame = CGRect(x: CGFloat(control.nx) * screen.width - size.width / 2,
@@ -4901,8 +4916,11 @@ struct MappingPanel: View {
         .background(GlassShape())
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.18), lineWidth: 1))
+        // Panel gaps must not dismiss the selection beneath them: the editor's
+        // dismissal area leaves the panel out. No tap gesture of its own here; on
+        // iOS 26 one took taps from the panel's buttons.
         .contentShape(Rectangle())
-        .onTapGesture { } // Panel gaps must not dismiss the selection beneath them.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { m.editorPanelFrame = $0 }
         .position(layout.center)
     }
 
