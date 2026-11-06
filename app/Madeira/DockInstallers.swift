@@ -741,6 +741,8 @@ enum DockInstallers {
     /// What the starting screen says once the installs ended, until the session has closed (the
     /// wineserver writes the registry to disk as it stops; Madeira asks for the restart then).
     nonisolated static let closingWords = "This session now closes. Madeira asks you to restart it when it has; wait for that."
+    /// The starting screen once it offers Close Madeira (LibraryModel.installsRestartReady).
+    nonisolated static let closeWords = "The installs are saved. Tap Close Madeira (the round arrow below), then open Madeira again and start the game."
     /// madeira-bcd: the game's lines a session of one-time installs runs without. Social Club's
     /// layout 2 (env.MADEIRA_SC_PA_POOLS) and RDR2's hold (env.MADEIRA_RDR2_VA_HOLD) take the
     /// 4 GB slots 32-bit programs run in, so the Visual C++ setups' second 32-bit process could
