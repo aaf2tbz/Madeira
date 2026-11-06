@@ -4611,6 +4611,11 @@ struct TouchControlButton: View {
     @State private var dragBase: CGPoint?
     @State private var stickDir: Int = -1
     @State private var padVector = CGSize.zero
+    /// When the current press went down, and the action whose release is being
+    /// held back to the minimum hold (TouchControlButton.minimumHold).
+    @State private var downAt: CFTimeInterval = 0
+    @State private var heldAction: ControlAction?
+    @State private var holdToken = 0
 
     private var solid: Bool { TouchControlStyle.isSolid(style) }
     private var diameter: CGFloat { TouchControlsModel.diameter(control) }
@@ -4744,7 +4749,10 @@ struct TouchControlButton: View {
                 }
             }
         }
-        .onDisappear { if control.action.isPad { padVector = .zero; isDown = false } }
+        .onDisappear {
+            if control.action.isPad { padVector = .zero; isDown = false }
+            releaseHeldNow()             // never leave a key down behind a removed control
+        }
         .onChange(of: m.editing) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: screen) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: control.action) { old, new in
@@ -4832,17 +4840,34 @@ struct TouchControlButton: View {
 
     /// Haptic on the DOWN edge only — a held movement key would otherwise buzz
     /// continuously for as long as you walk.
+    ///
+    /// A key or mouse button stays down for at least `minimumHold`. A quick tap
+    /// otherwise put its press and its release into the same input drain, and a
+    /// game that reads key state once a frame (GetAsyncKeyState, DirectInput's
+    /// device state, many engines' input polling) never saw the key down: the tap
+    /// buzzed but did nothing, and only a long hold registered (0.2.0 reports).
     private func press(_ down: Bool) {
         if down && TouchControlsModel.shared.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         switch control.action {
-        case .key(let vk):
-            winios_post_key(vk, down ? 1 : 0)
-        case .mouseLeft:
-            winios_pointer(0, 0, down ? 0x0002 : 0x0004, 0)   // LEFTDOWN / LEFTUP
-        case .mouseRight:
-            winios_pointer(0, 0, down ? 0x0008 : 0x0010, 0)   // RIGHTDOWN / RIGHTUP
+        case .key, .mouseLeft, .mouseRight:
+            if down {
+                releaseHeldNow()         // a new tap while the last one is held back: release it first
+                downAt = CACurrentMediaTime()
+                send(control.action, down: true)
+                return
+            }
+            let left = Self.minimumHold - (CACurrentMediaTime() - downAt)
+            guard left > 0 else { send(control.action, down: false); return }
+            let token = holdToken &+ 1
+            holdToken = token; heldAction = control.action
+            DispatchQueue.main.asyncAfter(deadline: .now() + left) {
+                // A newer press (or a removed control) has already sent this release.
+                guard holdToken == token, let action = heldAction else { return }
+                heldAction = nil
+                send(action, down: false)
+            }
         case .keyboardToggle:
             if down { MetalBackedView.toggleKeyboard() }
         case .none, .joystickWASD, .joystickArrows:
@@ -4850,6 +4875,39 @@ struct TouchControlButton: View {
         case .pad:
             break     // TouchPadSurface owns pad presses and cancellation.
         }
+    }
+
+    private func send(_ action: ControlAction, down: Bool) {
+        switch action {
+        case .key(let vk):
+            winios_post_key(vk, down ? 1 : 0)
+        case .mouseLeft:
+            winios_pointer(0, 0, down ? 0x0002 : 0x0004, 0)   // LEFTDOWN / LEFTUP
+        case .mouseRight:
+            winios_pointer(0, 0, down ? 0x0008 : 0x0010, 0)   // RIGHTDOWN / RIGHTUP
+        default:
+            break
+        }
+    }
+
+    /// Sends a release that is being held back, at once; the delayed one then
+    /// finds its token stale and does nothing.
+    private func releaseHeldNow() {
+        guard let action = heldAction else { return }
+        heldAction = nil
+        holdToken &+= 1
+        send(action, down: false)
+    }
+
+    /// The shortest press a touch key or mouse button sends, in seconds:
+    /// `env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS` (0 to 500; a game's own config can
+    /// set it), 60 ms by default, about two frames at 30 fps. 0: a release is
+    /// sent the moment the finger lifts, as before.
+    static var minimumHold: Double {
+        let raw = MadeiraConfig.get("env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS")
+            ?? getenv("MADEIRA_TOUCH_KEY_MIN_HOLD_MS").map { String(cString: $0) }
+        let ms = raw.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 60
+        return Double(min(max(ms, 0), 500)) / 1000
     }
 }
 
