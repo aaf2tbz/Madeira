@@ -220,6 +220,13 @@ backdrop = content.split('Color.clear.contentShape(editorCanvas(geo.size))', 1)[
 dismiss = function(backdrop, '.onTapGesture {').split('{', 1)[1][:-1]
 sizes = '\n'.join(function(content, signature) for signature in ('static func diameter(', 'static func size('))
 canvas = function(content, 'private func editorCanvas(')
+zones_src = (app / 'GestureZones.swift').read_text()
+panel_geometry = ('enum MappingPanel {\n    struct Placement { var center: CGPoint; var size: CGSize }\n'
+                  + function(content, 'static func frame(control: TouchControl, screen: CGSize) -> CGRect {') + '\n'
+                  + function(content, 'static func placement(control: TouchControl, screen: CGSize, radius r: CGFloat) -> Placement {')
+                  + '\n}\nenum GestureZonePanel {\n'
+                  + function(zones_src, 'private static func centerX(zone: GestureZone, screen: CGSize) -> CGFloat {') + '\n'
+                  + function(zones_src, 'static func column(zone: GestureZone, screen: CGSize) -> CGRect {') + '\n}\n')
 editor_tests = r'''
 final class EditorControls {
     static let shared = EditorControls()
@@ -228,7 +235,6 @@ final class EditorControls {
     var controls: [TouchControl] = []
     var selected: UUID? = UUID()
     var editing = true
-    var editorPanelFrame: CGRect = .zero
     func index(of id: UUID?) -> Int? { controls.firstIndex { $0.id == id } }
 ''' + sizes + r'''
 }
@@ -236,6 +242,7 @@ final class EditorZones {
     static var enabled = true
     var selected: UUID? = UUID()
     var zones: [GestureZone] = []
+    func index(of id: UUID?) -> Int? { zones.firstIndex { $0.id == id } }
 }
 func setSize(_ control: TouchControl, _ value: Double, _ m: EditorControls) {
 ''' + setter + r'''
@@ -266,7 +273,7 @@ require(editor.controls == beforeDismiss, "dismissing the panel preserves contro
 typealias TouchControlsModel = EditorControls
 typealias GestureZonesModel = EditorZones
 let m = editor, zones = editorZones
-''' + canvas + r'''
+''' + panel_geometry + canvas + r'''
 let canvasScreen = CGSize(width: 800, height: 400)
 var canvasControl = TouchControl()
 editor.controls = [canvasControl]
@@ -288,14 +295,19 @@ editor.controls = []; editor.selected = nil; editorZones.selected = nil
 require(!editorCanvas(canvasScreen).contains(CGPoint(x: 400, y: 30)), "the top bar's taps never reach the dismissal")
 require(!editorCanvas(canvasScreen).contains(CGPoint(x: 10, y: 60)), "the top bar strip spans the screen")
 require(editorCanvas(canvasScreen).contains(CGPoint(x: 400, y: 80)), "below the top bar dismisses")
-editor.editorPanelFrame = CGRect(x: 100, y: 150, width: 300, height: 200)
-require(editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "a closed panel's old frame does not block dismissal")
-editor.selected = UUID()
-require(!editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "an open control panel's taps stay with the panel")
-require(!editorCanvas(canvasScreen).contains(CGPoint(x: 102, y: 152)), "the panel's edge stays with the panel")
-require(editorCanvas(canvasScreen).contains(CGPoint(x: 600, y: 250)), "outside the panel still dismisses")
-editor.selected = nil; editorZones.selected = UUID()
-require(!editorCanvas(canvasScreen).contains(CGPoint(x: 250, y: 250)), "an open zone panel's taps stay with the panel")
+var panelControl = TouchControl(); panelControl.nx = 0.2; panelControl.ny = 0.2
+editor.controls = [panelControl]; editor.selected = panelControl.id
+let panelFrame = MappingPanel.frame(control: panelControl, screen: canvasScreen)
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: panelFrame.midX, y: panelFrame.midY)), "an open control panel's taps stay with the panel")
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: panelFrame.minX + 2, y: panelFrame.maxY - 2)), "the panel's corner stays with the panel")
+require(editorCanvas(canvasScreen).contains(CGPoint(x: 790, y: 390)), "outside the panel still dismisses")
+editor.selected = nil
+require(editorCanvas(canvasScreen).contains(CGPoint(x: panelFrame.midX, y: panelFrame.midY)), "a closed panel does not block dismissal")
+var panelZone = GestureZone(); panelZone.x = 0.0; panelZone.w = 0.2
+editorZones.zones = [panelZone]; editorZones.selected = panelZone.id
+let column = GestureZonePanel.column(zone: panelZone, screen: canvasScreen)
+require(column.minX > 400, "a zone on the left gets its panel on the right")
+require(!editorCanvas(canvasScreen).contains(CGPoint(x: column.midX, y: 200)), "an open zone panel's taps stay with the panel")
 #endif
 '''
 tests = tests.replace('__EDITOR_SIZE_TESTS__', editor_tests)
@@ -338,9 +350,12 @@ for name, body in (('MappingPanel', mapping_panel), ('GestureZonePanel', zone_pa
     # iOS 26: a tap gesture on the panel took taps from its own buttons; the panel's
     # frame is left out of the dismissal area instead.
     assert '.onTapGesture { }' not in body, name + ' has no tap gesture over its buttons'
-    assert 'editorPanelFrame = $0' in body, name + ' reports its frame to the dismissal area'
-assert mapping_panel.index('editorPanelFrame = $0') < mapping_panel.index('.position(layout.center)'), 'the panel frame, not the screen'
-assert zone_panel.index('editorPanelFrame = $0') < zone_panel.index('.position(x: panelX'), 'the panel frame, not the screen'
+    # A measured frame published back into the model re-rendered the overlay from
+    # inside its own layout, and the editor stopped taking taps (device test, Nov 6).
+    assert 'onGeometryChange' not in body, name + ' publishes no measured frame'
+assert 'Self.placement(control: control, screen: screen' in mapping_panel, 'the panel and the dismissal area share one placement'
+assert 'Self.centerX(zone: zone, screen: screen)' in zone_panel, 'the zone panel and its column share one position'
+assert 'editorPanelFrame' not in content, 'no measured panel frame in the model'
 assert 'ControlPresetsModel.enabled && m.visible && !m.editing' in overlay, 'menu only while touch controls are shown'
 assert 'if m.editing && Self.editorDone {' in overlay and 'Text("Done")' in overlay
 assert 'TouchControlsOverlay.showsLayoutMenu(self) ? 3 : 2' in model, 'the menu button is hit-testable'

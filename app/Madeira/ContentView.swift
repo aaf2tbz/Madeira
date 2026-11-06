@@ -4126,10 +4126,6 @@ final class TouchControlsModel: ObservableObject {
         }
     }
     @Published var selected: UUID?              // transient
-    /// Where the editor's open panel (MappingPanel or GestureZonePanel) is, in
-    /// the overlay's window coordinates; transient. The editor's tap-to-dismiss
-    /// area leaves it out (TouchControlsOverlay.editorCanvas).
-    @Published var editorPanelFrame: CGRect = .zero
     /// ml1970: the named layout (TouchControlPresets.swift) these controls were
     /// loaded from; nil for controls no layout holds.
     @Published var layoutID: String?            { didSet { save() } }
@@ -4361,8 +4357,14 @@ struct TouchControlsOverlay: View {
     private func editorCanvas(_ screen: CGSize) -> Path {
         var area = Path(CGRect(origin: .zero, size: screen))
         area = area.subtracting(Path(CGRect(x: 0, y: 0, width: screen.width, height: 68)))
-        if m.selected != nil || zones.selected != nil, !m.editorPanelFrame.isEmpty {
-            area = area.subtracting(Path(m.editorPanelFrame.insetBy(dx: -4, dy: -4)))
+        // The open panel's place comes from the same arithmetic that places it,
+        // not from a measured frame: publishing a measured frame back into the
+        // model re-rendered the whole overlay from inside its own layout.
+        if let i = m.index(of: m.selected) {
+            area = area.subtracting(Path(MappingPanel.frame(control: m.controls[i], screen: screen)
+                .insetBy(dx: -4, dy: -4)))
+        } else if GestureZonesModel.enabled, let i = zones.index(of: zones.selected) {
+            area = area.subtracting(Path(GestureZonePanel.column(zone: zones.zones[i], screen: screen)))
         }
         for control in m.controls {
             let size = TouchControlsModel.size(control)
@@ -4975,14 +4977,20 @@ struct MappingPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.18), lineWidth: 1))
         // Panel gaps must not dismiss the selection beneath them: the editor's
-        // dismissal area leaves the panel out. No tap gesture of its own here; on
-        // iOS 26 one took taps from the panel's buttons.
+        // dismissal area leaves the panel out (MappingPanel.frame). No tap gesture
+        // of its own here; on iOS 26 one took taps from the panel's buttons.
         .contentShape(Rectangle())
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { m.editorPanelFrame = $0 }
         .position(layout.center)
     }
 
-    private struct Placement { var center: CGPoint; var size: CGSize }
+    struct Placement { var center: CGPoint; var size: CGSize }
+
+    /// Where the panel for `control` sits at rest, for the editor's dismissal area.
+    static func frame(control: TouchControl, screen: CGSize) -> CGRect {
+        let p = placement(control: control, screen: screen, radius: TouchControlsModel.diameter(control) / 2)
+        return CGRect(x: p.center.x - p.size.width / 2, y: p.center.y - p.size.height / 2,
+                      width: p.size.width, height: p.size.height)
+    }
 
     /// ml646: the panel must NEVER sit under the control it is editing.
     ///
@@ -4996,9 +5004,13 @@ struct MappingPanel: View {
     /// then always safe — below/above are separated vertically, so no horizontal
     /// clamp can reintroduce an overlap, and vice versa.
     private var layout: Placement {
+        Self.placement(control: control, screen: screen,
+                       radius: (resizeDiameter ?? TouchControlsModel.diameter(control)) / 2)
+    }
+
+    static func placement(control: TouchControl, screen: CGSize, radius r: CGFloat) -> Placement {
         let cx = CGFloat(control.nx) * screen.width
         let cy = CGFloat(control.ny) * screen.height
-        let r  = (resizeDiameter ?? TouchControlsModel.diameter(control)) / 2
         let gap: CGFloat = 14, edge: CGFloat = 8
 
         for size in [CGSize(width: 340, height: 236),
