@@ -427,8 +427,12 @@ struct GestureZonePanel: View {
         .background(GlassShape())
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.18), lineWidth: 1))
+        // Panel gaps must not dismiss the selection beneath them: the editor's
+        // dismissal area leaves the panel out (TouchControlsOverlay.editorCanvas).
         .contentShape(Rectangle())
-        .onTapGesture { } // Panel gaps must not dismiss the selection beneath them.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            TouchControlsModel.shared.editorPanelFrame = $0
+        }
         .position(x: panelX, y: screen.height / 2)
     }
 
