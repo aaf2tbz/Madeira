@@ -25,11 +25,11 @@ Only FEX's own code runs inside an invalidation, so such a notification
 is never about guest code. The skips are counted and reported from
 HandleImageMap as [inval-own-mem].
 
-Applies on willfaust/FEX 1dc6ed49 after 0001. Madeira-only: not for
+Applies on FEX a77d5687 after 0001. Madeira-only: not for
 FEX-Emu.
 
 diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
-index 073d558bc..2fdab727f 100644
+index b62bd1965..e4484c573 100644
 --- a/Source/Windows/Common/InvalidationTracker.cpp
 +++ b/Source/Windows/Common/InvalidationTracker.cpp
 @@ -58,6 +58,11 @@ uint64_t InvalidationTracker::OwnedSharedMutex::Self() {
@@ -64,7 +64,7 @@ index 073d558bc..2fdab727f 100644
  
    FEX_CONFIG_OPT(MonoHacks, MONOHACKS);
    FEX_CONFIG_OPT(MaxInst, MAXINST);
-@@ -458,6 +469,11 @@ InvalidationTracker::InvalidateContainingSectionResult InvalidationTracker::Inva
+@@ -519,6 +530,11 @@ InvalidationTracker::InvalidateContainingSectionResult InvalidationTracker::Inva
      NestedNotificationSkips.fetch_add(1, std::memory_order_relaxed);
      return {Address, 0};
    }
@@ -76,7 +76,7 @@ index 073d558bc..2fdab727f 100644
    MEMORY_BASIC_INFORMATION Info;
    if (NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(Address), MemoryBasicInformation, &Info, sizeof(Info), nullptr)) {
      return {Address, 0};
-@@ -492,6 +508,13 @@ void InvalidationTracker::InvalidateAlignedInterval(uint64_t Address, uint64_t S
+@@ -579,6 +595,13 @@ void InvalidationTracker::InvalidateAlignedInterval(uint64_t Address, uint64_t S
      NestedNotificationSkips.fetch_add(1, std::memory_order_relaxed);
      return;
    }
@@ -90,7 +90,7 @@ index 073d558bc..2fdab727f 100644
    if (!Address) {
      // Match the Windows behaviour when passed a NULL base address.
      Size = std::numeric_limits<uint64_t>::max();
-@@ -931,8 +954,33 @@ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t
+@@ -1038,8 +1061,33 @@ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t
    }
  }
  
