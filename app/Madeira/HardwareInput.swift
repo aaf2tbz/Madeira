@@ -612,11 +612,15 @@ enum PointerRoute: String {
 enum PointerPolicy {
     /// - hiddenAbsolute: MADEIRA_POINTER_HIDDEN_ABSOLUTE; a direct game that hides
     ///   the Windows cursor to draw its own still follows the pointer's position.
+    /// - readsMotion: the program reads mouse motion, not the cursor's position
+    ///   (`MouseReader`): its cursor counts as hidden, unless hiddenAbsolute says
+    ///   it follows the pointer's position on purpose.
     static func cursorShown(desktop: Bool, directEnabled: Bool, reports: UInt32, shown: Bool,
                             routingEnabled: Bool = true, relative: Bool = false,
-                            hiddenAbsolute: Bool = false) -> Bool {
+                            hiddenAbsolute: Bool = false, readsMotion: Bool = false) -> Bool {
         if !routingEnabled { return desktop || (directEnabled && (shown || hiddenAbsolute)) }
         if relative { return false }
+        if readsMotion && !hiddenAbsolute { return false }
         if desktop { return reports == 0 || shown }
         return directEnabled && (shown || hiddenAbsolute)
     }
@@ -629,6 +633,42 @@ enum PointerPolicy {
                       absoluteAllowed: Bool) -> PointerRoute {
         guard focused else { return .blocked }
         return hover && !locked && cursorShown && absoluteAllowed ? .absolute : .relative
+    }
+}
+
+/// How the program in front reads the mouse, as the Wine server reports it
+/// (WINIOS_READER_* in WiniosCursor.h). A program that reads motion turns
+/// with the mouse (mouse-look) and must get relative moves: on an iPad whose
+/// pointer iPadOS does not lock (`actual=0` in the pointer lock line), the iOS
+/// pointer stops at the screen edge, and so did a program that followed its
+/// position, even with its Windows cursor still showing (Counter-Strike 2
+/// keeps its arrow in a match).
+enum MouseReader {
+    /// Raw mouse input without legacy messages, or capturing it (DirectInput
+    /// in exclusive mode).
+    static let rawCapture: UInt32 = 0x1
+    /// A low-level mouse hook (older DirectInput).
+    static let llHook: UInt32 = 0x2
+    /// Any raw mouse registration. SDL keeps one only while its relative
+    /// (mouse-look) mode is on, but other engines may keep one in their menus,
+    /// so it counts only for a game that opts in (MADEIRA_POINTER_RAW_LOOK=1).
+    static let raw: UInt32 = 0x4
+
+    /// - enabled: MADEIRA_POINTER_READER (and the mouse-routing fixes);
+    /// - rawLook: MADEIRA_POINTER_RAW_LOOK, the game's own config.
+    static func readsMotion(flags: UInt32, enabled: Bool, rawLook: Bool) -> Bool {
+        guard enabled else { return false }
+        if flags & (rawCapture | llHook) != 0 { return true }
+        return rawLook && flags & raw != 0
+    }
+
+    /// For the log line: "raw-capture+raw", or "cursor" when it reads none.
+    static func describe(_ flags: UInt32) -> String {
+        var parts: [String] = []
+        if flags & rawCapture != 0 { parts.append("raw-capture") }
+        if flags & llHook != 0 { parts.append("ll-hook") }
+        if flags & raw != 0 { parts.append("raw") }
+        return parts.isEmpty ? "cursor" : parts.joined(separator: "+")
     }
 }
 
@@ -689,6 +729,10 @@ final class HardwareInput: ObservableObject {
     /// MADEIRA_POINTER_AUTOLOCK=0: the pointer locks only on request, not
     /// while the program hides its cursor (see `AutoLock`).
     static let autoLockEnabled = lockEnabled && flag("MADEIRA_POINTER_AUTOLOCK", defaultOn: true)
+    /// MADEIRA_POINTER_READER=0: how the program reads the mouse is ignored; a
+    /// program that shows its cursor follows the pointer's position even while
+    /// it reads raw or hooked mouse motion (see `MouseReader`).
+    static let readerEnabled = enabled && flag("MADEIRA_POINTER_READER", defaultOn: true)
 
     /// MADEIRA_MOUSE_ROUTING=0 restores the pre-PR desktop cursor routing,
     /// button callbacks, surface touches and key-window-only pointer lock.
@@ -726,6 +770,16 @@ final class HardwareInput: ObservableObject {
     /// a game's env lines for each launch. Default off.
     static var hiddenCursorAbsolute: Bool {
         guard let v = getenv("MADEIRA_POINTER_HIDDEN_ABSOLUTE") else { return false }
+        return String(cString: v) == "1"
+    }
+
+    /// MADEIRA_POINTER_RAW_LOOK=1 (a game's own config): while the program has
+    /// raw mouse input registered at all, it reads motion: relative moves, its
+    /// cursor is not drawn and the pointer locks as for a hidden cursor. For an
+    /// SDL game that turns its relative mode on for mouse-look but leaves its
+    /// Windows cursor showing (Counter-Strike 2). Read per use. Default off.
+    static var rawLook: Bool {
+        guard let v = getenv("MADEIRA_POINTER_RAW_LOOK") else { return false }
         return String(cString: v) == "1"
     }
 
@@ -810,6 +864,8 @@ final class HardwareInput: ObservableObject {
 
     private var cursorState = winios_direct_cursor_state()
     private var cursorHiddenSince: CFTimeInterval = 0
+    /// Mouse-reader changes logged so far (the first 40 are).
+    private var readerLogCount = 0
     private var lastReportAt: CFTimeInterval = 0
     /// The mouse (or the right-stick mouse) is being used; a finger on the game
     /// view clears it. The drawn cursor shows only while this is true.
@@ -894,7 +950,7 @@ final class HardwareInput: ObservableObject {
         log("enabled=\(Self.enabled ? 1 : 0) focus=\(Self.focusEnabled ? 1 : 0) "
             + "cursor=\(Self.directCursorEnabled ? 1 : 0) absolute=\(Self.absoluteEnabled ? 1 : 0) "
             + "lock=\(Self.lockEnabled ? 1 : 0) autolock=\(Self.autoLockEnabled ? 1 : 0) "
-            + "mouse-routing=\(Self.mouseRoutingEnabled ? 1 : 0)")
+            + "mouse-routing=\(Self.mouseRoutingEnabled ? 1 : 0) reader=\(Self.readerEnabled ? 1 : 0)")
         log("phone pointer: \(String(cString: madeira_phone_pointer_status())) lock-available=\(Self.pointerLockAvailable ? 1 : 0)")
         guard Self.enabled else { return }
         appActive = UIApplication.shared.applicationState == .active
@@ -1647,11 +1703,18 @@ final class HardwareInput: ObservableObject {
 
     // MARK: - route, drawn cursor and automatic lock
 
+    /// The program reads mouse motion, whatever its cursor shows (`MouseReader`).
+    private var readsMotion: Bool {
+        MouseReader.readsMotion(flags: cursorState.reader,
+                                enabled: Self.readerEnabled && Self.mouseRoutingEnabled,
+                                rawLook: Self.rawLook)
+    }
+
     private var cursorShownForRoute: Bool {
         PointerPolicy.cursorShown(desktop: Self.desktopMode, directEnabled: Self.directCursorEnabled,
                                   reports: cursorState.reports, shown: cursorState.shown != 0,
                                   routingEnabled: Self.mouseRoutingEnabled, relative: InputSettings.shared.relative,
-                                  hiddenAbsolute: Self.hiddenCursorAbsolute)
+                                  hiddenAbsolute: Self.hiddenCursorAbsolute, readsMotion: readsMotion)
     }
 
     private func updateRoute() {
@@ -1698,13 +1761,23 @@ final class HardwareInput: ObservableObject {
         let now = CACurrentMediaTime()
         lastReportAt = now
         if cursorState.image_serial != before.image_serial { DirectCursorOverlay.shared.loadImage() }
-        if before.reports == 0 || cursorState.shown != before.shown {
-            cursorHiddenSince = cursorState.shown != 0 ? 0 : now
+        let readerChanged = cursorState.reader != before.reader
+        if readerChanged {
+            readerLogCount += 1
+            if readerLogCount <= 40 {
+                log("program reads the mouse by: \(MouseReader.describe(cursorState.reader)) "
+                    + "(motion=\(readsMotion ? 1 : 0) rawLook=\(Self.rawLook ? 1 : 0))")
+            }
+        }
+        if before.reports == 0 || cursorState.shown != before.shown || readerChanged {
+            if before.reports == 0 || cursorState.shown != before.shown {
+                cursorHiddenSince = cursorState.shown != 0 ? 0 : now
+            }
             if cursorState.shown != before.shown {
                 autoLockSuppressed = false
                 log("program cursor \(cursorState.shown != 0 ? "shown" : "hidden")")
             }
-            refreshFocus("program cursor")
+            refreshFocus(readerChanged ? "mouse reader" : "program cursor")
         } else {
             updateAutoLock()
             renderCursor()
@@ -1713,7 +1786,9 @@ final class HardwareInput: ObservableObject {
 
     private func renderCursor() {
         guard directCursorLive else { return }
-        let visible = mouseInUse && mouseFocused && cursorState.shown != 0
+        // A program reading motion is turning, not pointing: its arrow (if it
+        // leaves one up) is not where anything happens.
+        let visible = mouseInUse && mouseFocused && cursorState.shown != 0 && !readsMotion
         let pos = lastAbsolute ?? (x: cursorState.x, y: cursorState.y)
         DirectCursorOverlay.shared.render(visible: visible, x: pos.x, y: pos.y)
     }
@@ -1729,8 +1804,11 @@ final class HardwareInput: ObservableObject {
         motionLock.lock(); let lastDelta = lastGCDeltaAt; motionLock.unlock()
         // Adapted from BCD dd2fe9c (2026-10-27): relative mode need not report a hidden cursor.
         let relative = Self.mouseRoutingEnabled && InputSettings.shared.relative
-        let shown = !relative && cursorState.shown != 0
-        let hiddenFor = relative ? AutoLock.hiddenDelay
+        // A program that reads mouse motion (`MouseReader`) is captured like one
+        // that hides its cursor, whatever its cursor shows.
+        let motion = relative || readsMotion
+        let shown = !motion && cursorState.shown != 0
+        let hiddenFor = motion ? AutoLock.hiddenDelay
             : (cursorState.reports == 0 || cursorHiddenSince == 0 ? 0 : now - cursorHiddenSince)
         let sinceReport = Self.mouseRoutingEnabled && (Self.desktopMode || relative)
             ? 0 : (lastReportAt == 0 ? .infinity : now - lastReportAt)
@@ -1742,7 +1820,8 @@ final class HardwareInput: ObservableObject {
             sinceMotion: lastDelta == 0 ? .infinity : now - lastDelta)
         switch action {
         case .lock where !autoLockSuppressed:
-            setPointerLocked(true, byUs: true, why: relative ? "relative pointer mode" : "the program hides its cursor")
+            setPointerLocked(true, byUs: true, why: relative ? "relative pointer mode"
+                             : readsMotion ? "the program reads mouse motion" : "the program hides its cursor")
         case .unlock:
             setPointerLocked(false, byUs: true, why: shown ? "the program shows its cursor"
                              : baseFocused ? "the program stopped reporting" : "focus lost")
