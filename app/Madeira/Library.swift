@@ -5868,8 +5868,6 @@ struct LibraryHUD: View {
         .frame(width: geo.size.width, height: available)
         .padding(.top, geo.safeAreaInsets.top).foregroundStyle(.white)
     }
-    /// The landscape status: a small spinner and one line of what the start is doing,
-    /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
     /// What Close session on a stopped Dock start is doing, under the reason.
     private var stoppedCloseNote: String? {
         if model.forceCloseOffered { return L("The session did not close. Tap the button again to close Madeira, then open it again to play.") }
@@ -5877,6 +5875,8 @@ struct LibraryHUD: View {
         return nil
     }
 
+    /// The landscape status: a small spinner and one line of what the start is doing,
+    /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
     @ViewBuilder private var launchWideStatus: some View {
         if let failure = dockStart.failure {
             TimelineView(.periodic(from: .now, by: 1)) { context in
