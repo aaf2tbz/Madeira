@@ -61,6 +61,9 @@ bundle_required=(
 for path in "${bundle_required[@]}"; do
   [[ -e "$path" ]] || { echo "ERROR: required bundle resource missing: $path" >&2; exit 1; }
 done
+# The bundled ntdll must have the loader's TLS index sync (wine 694442e4); without
+# it a DLL with TLS loaded after start reads the main program's TLS block.
+python3 "$ROOT/tests/host/check-ntdll-tls-sync.py" "$APP/arm64ec-windows/ntdll.dll"
 codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.security.cs.allow-jit' || {
   echo "ERROR: packaged app is missing the allow-jit entitlement" >&2
   exit 1
