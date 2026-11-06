@@ -35,10 +35,14 @@ enum PrivacyScrub {
         let hints: [String]
         let regex: NSRegularExpression
         let template: String
+        /// The shortest text the pattern can match (UTF-8 bytes): a shorter line skips it.
+        let minLength: Int
 
-        init(_ name: String, hints: [String], _ pattern: String, _ template: String, caseInsensitive: Bool = false) {
+        init(_ name: String, hints: [String], _ pattern: String, _ template: String, caseInsensitive: Bool = false,
+             minLength: Int = 0) {
             self.name = name
             self.hints = hints
+            self.minLength = minLength
             // The patterns are fixed and checked by the host test, so a bad one is a bug.
             self.regex = try! NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : [])
             self.template = template
@@ -104,11 +108,11 @@ enum PrivacyScrub {
         // RULE ipv4: public addresses only; not after a v or "version", not ending in .0
         Rule("ipv4", hints: ["."],
              #"(?<![0-9.A-Za-z_-])(?<!version )(?<!Version )(?!(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2[0-9]|3[01])|22[4-9]|2[3-5][0-9])\.)(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?)(?!\.?[0-9]|\.[A-Za-z])"#,
-             "<ip>"),
+             "<ip>", minLength: 7),
         // RULE ipv6-full
         Rule("ipv6-full", hints: [":"],
              #"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Za-z:])"#,
-             "<ip>"),
+             "<ip>", minLength: 15),
         // RULE ipv6-short: has "::", a digit, and is not loopback or link-local
         Rule("ipv6-short", hints: ["::"],
              #"(?<![0-9A-Za-z:])(?=[0-9A-Fa-f:]*[0-9])(?!fe80:)(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4}(?![0-9A-Za-z:])"#,
@@ -116,19 +120,23 @@ enum PrivacyScrub {
         // RULE mac
         Rule("mac", hints: [":", "-"],
              #"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])"#,
-             "<mac>"),
+             "<mac>", minLength: 17),
         // RULE long-hex: 48+ random-looking hex digits (session tickets; addresses and
         // hashes are shorter, and memory dumps have runs of zeros)
         Rule("long-hex", hints: [],
              #"(?<![0-9A-Fa-f])(?![0-9A-Fa-f]*0000)[0-9A-Fa-f]{48,}(?![0-9A-Fa-f])"#,
-             "<long-id>"),
+             "<long-id>", minLength: 48),
     ]
 
     /// One line, scrubbed.
     static func line(_ text: String) -> String {
         var out = text
         var lower = text.lowercased()
-        for rule in rules where rule.hints.isEmpty || rule.hints.contains(where: { lower.contains($0) }) {
+        let length = text.utf8.count
+        // The ipv4, ipv6, mac and long-hex hints (".", ":", "-", none) are on most lines,
+        // so the length check is what spares a short line those patterns.
+        for rule in rules where length >= rule.minLength
+            && (rule.hints.isEmpty || rule.hints.contains(where: { lower.contains($0) })) {
             let range = NSRange(out.startIndex..., in: out)
             let replaced = rule.regex.stringByReplacingMatches(in: out, range: range, withTemplate: rule.template)
             if replaced != out { out = replaced; lower = out.lowercased() }
@@ -157,7 +165,7 @@ enum PrivacyScrub {
         LogLines.forEach(in: source, fromByte: fromByte) { raw in
             let clean = line(raw)
             if clean != raw { changed += 1 }
-            buffer.append(contentsOf: Array(clean.utf8))
+            buffer.append(contentsOf: clean.utf8)
             buffer.append(0x0A)
             if buffer.count >= 1 << 20 { out.write(buffer); buffer.removeAll(keepingCapacity: true) }
         }
