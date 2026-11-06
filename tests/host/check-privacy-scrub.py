@@ -30,9 +30,9 @@ def check(condition, label):
 
 
 rule_re = re.compile(
-    r'Rule\("([a-z0-9-]+)", hints: \[(.*?)\],\s*#"(.*?)"#,\s*"([^"]*)"(, caseInsensitive: true)?\)', re.S)
+    r'Rule\("([a-z0-9-]+)", hints: \[(.*?)\],\s*#"(.*?)"#,\s*"([^"]*)"(, caseInsensitive: true)?(?:, minLength: (\d+))?\)', re.S)
 rules = []
-for name, hints, pattern, template, ci in rule_re.findall(source):
+for name, hints, pattern, template, ci, min_length in rule_re.findall(source):
     hint_list = re.findall(r'"((?:[^"\\]|\\.)*)"', hints)
     hint_list = [h.replace('\\\\', '\\') for h in hint_list]
     try:
@@ -40,11 +40,19 @@ for name, hints, pattern, template, ci in rule_re.findall(source):
     except re.error as e:
         check(False, f'rule {name} compiles ({e})')
         continue
-    rules.append((name, hint_list, regex, template))
+    rules.append((name, hint_list, regex, template, int(min_length or 0)))
 
 declared = re.findall(r'// RULE ([a-z0-9-]+)', source)
 check(len(rules) == len(declared) and len(rules) >= 14,
       f'every rule was read from the Swift source ({len(rules)} read, {len(declared)} declared)')
+
+
+# A rule's minLength (lines shorter skip it) must not exceed the shortest text it matches.
+for name, hints, regex, template, min_length in rules:
+    shortest = {'ipv4': '1.2.3.4', 'ipv6-full': '1:2:3:4:5:6:7:8', 'mac': '00:11:22:33:44:55', 'long-hex': 'a' * 48}.get(name)
+    if min_length:
+        check(shortest is not None and len(shortest) == min_length and regex.search(shortest) is not None,
+              f'rule {name}: minLength {min_length} is its shortest match')
 
 
 def expand(template):
@@ -53,7 +61,9 @@ def expand(template):
 
 def scrub(line):
     lower = line.lower()
-    for name, hints, regex, template in rules:
+    for name, hints, regex, template, min_length in rules:
+        if len(line.encode()) < min_length:
+            continue
         if hints and not any(h in lower for h in hints):
             continue
         new = regex.sub(expand(template), line)
