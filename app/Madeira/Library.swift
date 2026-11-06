@@ -1707,7 +1707,7 @@ final class LibraryModel: ObservableObject {
         wine_exit_status_reset()
         JITPoolMeter.reset(); smallPoolNoted = false
         quitRequested = false
- quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
+ quitRequestedAt = nil; forceCloseOffered = false; stoppedCloseAsked = false; dockGameEnded = false; dockGameEndedAt = nil
         LibraryController.shared.configure(enabled: enabled, ownsInput: false)
         Self.sessionsThisRun += 1
         launchPresent = madeira_frame_count(); launchStarted = Date(); launchSlow = false; launchLogs = entry.liveLogs
@@ -1885,6 +1885,22 @@ final class LibraryModel: ObservableObject {
         menu = false
         fputs("[frontend] graceful close requested\n", stderr)
     }
+    /// Close session on a stopped Dock start. No game window is up to take the close
+    /// request (Alt+F4 reaches nothing), so the Wine desktop is closed as after a Dock game
+    /// ends. If the session is still up `forceCloseAfter` seconds later, the same button
+    /// closes Madeira, which runs one game each time it is opened.
+    @Published var stoppedCloseAsked = false
+    func closeStoppedStart() {
+        if forceCloseOffered {
+            LogStore.shared.log("[frontend] closing Madeira: the stopped Dock start's session did not end after Close session", level: .error)
+            exit(0)
+        }
+        requestQuit()
+        guard !stoppedCloseAsked else { return }
+        stoppedCloseAsked = true
+        winios_close_desktop()
+        LogStore.shared.log("[frontend] Close session on a stopped Dock start: closing the desktop")
+    }
     func saveCurrentProfile() {
         let controls = TouchControlsModel.shared
         if let id = current, var entry = entries.first(where: { $0.id == id }) {
@@ -1921,7 +1937,7 @@ final class LibraryModel: ObservableObject {
         GestureZonesModel.shared.selected = nil; GestureZonesModel.shared.zones = savedZones
         if ControlPresetsModel.enabled { controls.layoutID = savedLayout }
         current = nil; activeEntry = nil; menu = false; sessionMessage = ""
-        quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
+        quitRequestedAt = nil; forceCloseOffered = false; stoppedCloseAsked = false; dockGameEnded = false; dockGameEndedAt = nil
         displayMode = .fit
         LogStore.shared.setDisplayActive(true)
         launching = false; launchLogs = false; LibraryKeyboard.hide()
@@ -5714,6 +5730,9 @@ struct LibraryHUD: View {
                 if let failure = dockStart.failure {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
+                    if let note = stoppedCloseNote {
+                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).frame(maxWidth: 360)
+                    }
                     // The elapsed time stays on a stopped start too, as while it ran.
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
@@ -5749,7 +5768,8 @@ struct LibraryHUD: View {
                 // holds the desktop back, Show desktop reveals it.
                 HStack(spacing: 14) {
                     if dockStart.failure != nil {
-                        launchGlyph(L("Close session"), "stop.circle") { model.requestQuit() }
+                        launchGlyph(model.forceCloseOffered ? L("Close Madeira") : L("Close session"),
+                                    model.forceCloseOffered ? "xmark.circle" : "stop.circle") { model.closeStoppedStart() }
                     }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
@@ -5800,7 +5820,8 @@ struct LibraryHUD: View {
                 launchWideStatus.modifier(LaunchEntrance(visible: launchVisible, step: 2, rise: CGSize(width: 22, height: 0), still: curtained))
                 HStack(spacing: 12) {
                     if dockStart.failure != nil {
-                        launchGlyph(L("Close session"), "stop.circle") { model.requestQuit() }
+                        launchGlyph(model.forceCloseOffered ? L("Close Madeira") : L("Close session"),
+                                    model.forceCloseOffered ? "xmark.circle" : "stop.circle") { model.closeStoppedStart() }
                     }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
@@ -5833,12 +5854,22 @@ struct LibraryHUD: View {
     }
     /// The landscape status: a small spinner and one line of what the start is doing,
     /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
+    /// What Close session on a stopped Dock start is doing, under the reason.
+    private var stoppedCloseNote: String? {
+        if model.forceCloseOffered { return L("The session did not close. Tap the button again to close Madeira, then open it again to play.") }
+        if model.stoppedCloseAsked { return L("Closing the session…") }
+        return nil
+    }
+
     @ViewBuilder private var launchWideStatus: some View {
         if let failure = dockStart.failure {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
+                    if let note = stoppedCloseNote {
+                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: 440, alignment: .leading)
+                    }
                     // The elapsed time stays on a stopped start too, as while it ran.
                     Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
                         .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
