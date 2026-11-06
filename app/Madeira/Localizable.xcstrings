@@ -4121,6 +4121,86 @@
         }
       }
     },
+    "Closing the session…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sitzung wird geschlossen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrando la sesión…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션을 닫는 중…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechando a sessão…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сеанс закрывается…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭会话…"
+          }
+        }
+      }
+    },
+    "The session did not close. Tap the button again to close Madeira, then open it again to play.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Sitzung wurde nicht geschlossen. Tippe erneut auf die Taste, um Madeira zu schließen, und öffne es dann wieder, um zu spielen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sesión no se cerró. Vuelve a tocar el botón para cerrar Madeira y ábrelo de nuevo para jugar."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션이 닫히지 않았습니다. 버튼을 다시 눌러 Madeira를 닫은 다음, 다시 열어 플레이하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sessão não fechou. Toque no botão de novo para fechar o Madeira e abra-o outra vez para jogar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сеанс не закрылся. Нажмите кнопку ещё раз, чтобы закрыть Madeira, затем откройте его снова, чтобы играть."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话没有关闭。再次轻点该按钮以关闭 Madeira，然后重新打开它来玩。"
+          }
+        }
+      }
+    },
     "Close the game to sync saves.": {
       "localizations": {
         "de": {
