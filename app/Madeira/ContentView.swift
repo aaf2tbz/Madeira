@@ -4884,13 +4884,15 @@ struct TouchControlButton: View {
         send(action, down: false)
     }
 
-    /// The shortest press a touch key or mouse button sends, in seconds:
-    /// `env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS` (0 to 500; a game's own config can
-    /// set it), 60 ms by default, about two frames at 30 fps. 0: a release is
-    /// sent the moment the finger lifts, as before.
+    /// The shortest press a touch key or mouse button sends:
+    /// `env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS` in milliseconds (0 to 500; a game's
+    /// own config can set it), 60 ms by default, about two frames at 30 fps.
+    /// 0: a release is sent the moment the finger lifts, as before. Returned in
+    /// seconds. The session's environment comes first: it already holds
+    /// madeira.cfg's value with the game's own line exported over it.
     static var minimumHold: Double {
-        let raw = MadeiraConfig.get("env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS")
-            ?? getenv("MADEIRA_TOUCH_KEY_MIN_HOLD_MS").map { String(cString: $0) }
+        let raw = getenv("MADEIRA_TOUCH_KEY_MIN_HOLD_MS").map { String(cString: $0) }
+            ?? MadeiraConfig.get("env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS")
         let ms = raw.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 60
         return Double(min(max(ms, 0), 500)) / 1000
     }
