@@ -29,6 +29,7 @@ end = source.index('static void *ios_stale_va_scanner( void *arg )')
 table = source[start:end]
 assert 'IOS_STALE_VA_MAX 4096' in table and 'IOS_STALE_VA_PROBE' in table
 assert 'ios_stale_va_queue[ios_stale_va_head % IOS_STALE_VA_QUEUE]' in source
+assert '[stale-heal] table %d slots hashed' in source
 
 code = r'''
 #include <assert.h>
