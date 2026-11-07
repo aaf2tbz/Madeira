@@ -870,6 +870,8 @@ final class HardwareInput: ObservableObject {
     private var cursorHiddenSince: CFTimeInterval = 0
     /// Mouse-reader changes logged so far (the first 40 are).
     private var readerLogCount = 0
+    /// The pointer left the game view and a motion reader kept the mouse (logged once).
+    private var readerKeptLogged = false
     private var lastReportAt: CFTimeInterval = 0
     /// The mouse (or the right-stick mouse) is being used; a finger on the game
     /// view clears it. The drawn cursor shows only while this is true.
@@ -1098,7 +1100,15 @@ final class HardwareInput: ObservableObject {
         // against a screen edge, while GCMouse deltas keep coming; following
         // hover there dropped mouse-look at every edge. Clicks decide instead.
         let over = hoverSeen && !Self.isPhone ? pointerOver : clickFocus.onGame
-        let mouse = base && (!Self.focusEnabled || pointerLocked || over || !gameButtons.isEmpty)
+        // iPad: a program that reads mouse motion keeps the mouse when the free
+        // pointer leaves the game view (a letterbox bar, the screen edge) while
+        // iPadOS refuses the lock; the hover exit blocked every delta there
+        // ("pointer route: blocked" at each edge, CS2 on an iPad Pro M5).
+        let mouse = base && (!Self.focusEnabled || pointerLocked || readsMotion || over || !gameButtons.isEmpty)
+        if mouse && readsMotion && !over && !pointerLocked && !readerKeptLogged {
+            readerKeptLogged = true
+            log("mouse kept off the game view: the program reads mouse motion (\(why))")
+        }
         baseFocused = base
         updateButtonPolling(active: Self.mouseRoutingEnabled && appActive && mouseConnected)
         if keyboard != keyboardFocused {
