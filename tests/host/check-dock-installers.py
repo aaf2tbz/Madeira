@@ -363,6 +363,13 @@ func pe(_ url: URL, machine: UInt16) throws {
                 DockInstallers.isDotNetFramework(setup("C:\\x\\setup.exe", key: "SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full")) &&
                 DockInstallers.isDotNetFramework(setup("C:\\x\\setup.exe", key: "Software\\Valve\\Steam\\Apps\\CommonRedist\\DotNet\\3.5")),
                 "  found by file name or by its setup key")
+        // The DirectX redistributable: Wine's own d3dx/XAudio/XInput answer (DXSETUP ended with -9 on device).
+        let dx = setup("C:\\Games\\_CommonRedist\\DirectX\\Jun2010\\DXSETUP.exe")
+        require(DockInstallers.runnable(dx, drive: drive, has32Bit: true, hasMsiexec: true, skipDirectX: true) == "Wine's own DirectX is used" &&
+                DockInstallers.runnable(dx, drive: drive, has32Bit: true, hasMsiexec: true) == nil, "the DirectX redistributable is left out only with skipDirectX")
+        require(DockInstallers.isDirectXRedist(setup("C:\\x\\setup.exe", key: "Software\\Valve\\Steam\\Apps\\CommonRedist\\DirectX\\Jun2010")) &&
+                !DockInstallers.isDirectXRedist(setup("C:\\x\\setup.exe")),
+                "  found by file name or by Steam's DirectX key, not by any setup.exe")
         require(!DockInstallers.isDotNetFramework(setup("C:\\x\\windowsdesktop-runtime-8.0.11-win-x64.exe")) &&
                 !DockInstallers.isDotNetFramework(setup("C:\\x\\DXSETUP.exe", key: "Software\\Valve\\Steam\\Apps\\CommonRedist\\DirectX\\Jun2010")) &&
                 !DockInstallers.isDotNetFramework(tool), "  newer .NET, DirectX and other programs still run")
