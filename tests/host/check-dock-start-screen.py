@@ -72,20 +72,26 @@ require(poll.index('if dockStart.holding {') < poll.index('showGameView(reason: 
 row = library[library.index("The starting screen's controls are one row of glyph-only buttons"):]
 row = row[:row.index('if model.launchSlow')]
 require('HStack(spacing: 14)' in row, 'one row of glyph buttons')
-order = [row.index('L("Close Madeira") : L("Close session"),'), row.index('L("Hide live log") : L("Show live log"), "text.alignleft"'),
+order = [row.index('L("Close session"), "stop.circle"'), row.index('L("Hide live log") : L("Show live log"), "text.alignleft"'),
          row.index('L("Show desktop"), "macwindow"')]
 require(order == sorted(order), 'glyph order: close session, live log, show desktop')
 require('if dockStart.failure != nil {' not in row and 'if dockStart.holding {' in row and 'dockStart.showDesktop(model)' in row,
         'close session all the time on the starting screen; show desktop only while the desktop is held back')
-# Close session on a stopped Dock start: no game window takes Alt+F4, so it closes the
-# desktop, and once the close has not ended the session (forceCloseOffered) it closes Madeira.
-close = library[library.index('    func closeStoppedStart() {'):]
+# Close session on the starting screen goes back to the library at once: it asks the game to
+# close and closes the desktop, then ends the session's screens (finish), with no wait.
+close = library[library.index('    func stopStartToLibrary() {'):]
 close = close[:close.index('\n    }\n')]
-require(close.index('if forceCloseOffered {') < close.index('exit(0)') < close.index('requestQuit()') < close.index('winios_close_desktop()'),
-        'Close session on a stopped start closes the desktop, then Madeira if the session stays up')
-require(row.count('model.closeStoppedStart()') == 1 and library.count('{ model.closeStoppedStart() }') == 2 and 'model.requestQuit() }' not in row,
-        'both stopped layouts use closeStoppedStart')
-require(library.count('if let note = stoppedCloseNote {') == 5, 'every starting-screen status says what Close session is doing')
+require(close.index('requestQuit()') < close.index('winios_close_desktop()') < close.index('finish()') and 'exit(0)' not in close,
+        'Stop on the starting screen closes the game and the desktop, then goes back to the library')
+require(row.count('{ model.stopStartToLibrary() }') == 1 and library.count('{ model.stopStartToLibrary() }') == 2 and 'model.requestQuit() }' not in row,
+        'both starting-screen layouts use stopStartToLibrary')
+require(library.count('if model.current != nil {\n                        launchGlyph(L("Close session"), "stop.circle")') == 2,
+        'Close session shows once the session has begun')
+content = (root / 'app/Madeira/ContentView.swift').read_text()
+for held in ('[session-once] launch held', '[session-once] Dock launch held'):
+    k = content.index(held)
+    require(content.rfind('MADEIRA_ONE_SESSION_PER_RUN', 0, k) > content.rfind('A session is already running.', 0, k),
+            'a second start after Stop says to restart Madeira, not that a session is running')
 require('Text("Madeira Dock stopped")' in library and 'DockInstallers.note' in library and 'DockStartStatus.text(' in library,
         'the starting screen shows the Dock status, the one-time-install note, and a stop with its words')
 

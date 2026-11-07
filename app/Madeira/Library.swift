@@ -1707,7 +1707,7 @@ final class LibraryModel: ObservableObject {
         wine_exit_status_reset()
         JITPoolMeter.reset(); smallPoolNoted = false
         quitRequested = false
- quitRequestedAt = nil; forceCloseOffered = false; stoppedCloseAsked = false; dockGameEnded = false; dockGameEndedAt = nil
+ quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
         LibraryController.shared.configure(enabled: enabled, ownsInput: false)
         Self.sessionsThisRun += 1
         launchPresent = madeira_frame_count(); launchStarted = Date(); launchSlow = false; launchLogs = entry.liveLogs
@@ -1885,21 +1885,16 @@ final class LibraryModel: ObservableObject {
         menu = false
         fputs("[frontend] graceful close requested\n", stderr)
     }
-    /// Close session on the starting screen, while the start runs or once the Dock stopped.
-    /// No game window may be up to take the close request (Alt+F4 can reach nothing), so the
-    /// Wine desktop is closed as after a Dock game ends. If the session is still up `forceCloseAfter` seconds later, the same button
-    /// closes Madeira, which runs one game each time it is opened.
-    @Published var stoppedCloseAsked = false
-    func closeStoppedStart() {
-        if forceCloseOffered {
-            LogStore.shared.log("[frontend] closing Madeira: the starting screen's session did not end after Close session", level: .error)
-            exit(0)
-        }
+    /// Stop on the starting screen, while the start runs or once the Dock stopped: back to
+    /// the library at once. The game is asked to close (Alt+F4) and the Wine desktop is
+    /// closed, as after a Dock game ends, and the screen does not wait for that: a start
+    /// may have no window to take the close, and a second game needs Madeira reopened
+    /// anyway (sessionsThisRun), which Play then says.
+    func stopStartToLibrary() {
+        LogStore.shared.log("[frontend] Stop on the starting screen: closing the game, back to the library")
         requestQuit()
-        guard !stoppedCloseAsked else { return }
-        stoppedCloseAsked = true
         winios_close_desktop()
-        LogStore.shared.log("[frontend] Close session on the starting screen: closing the desktop")
+        finish()
     }
     func saveCurrentProfile() {
         let controls = TouchControlsModel.shared
@@ -1937,7 +1932,7 @@ final class LibraryModel: ObservableObject {
         GestureZonesModel.shared.selected = nil; GestureZonesModel.shared.zones = savedZones
         if ControlPresetsModel.enabled { controls.layoutID = savedLayout }
         current = nil; activeEntry = nil; menu = false; sessionMessage = ""
-        quitRequestedAt = nil; forceCloseOffered = false; stoppedCloseAsked = false; dockGameEnded = false; dockGameEndedAt = nil
+        quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
         displayMode = .fit
         LogStore.shared.setDisplayActive(true)
         launching = false; launchLogs = false; LibraryKeyboard.hide()
@@ -5730,9 +5725,6 @@ struct LibraryHUD: View {
                 if let failure = dockStart.failure {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
-                    if let note = stoppedCloseNote {
-                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).frame(maxWidth: 360)
-                    }
                     // The elapsed time stays on a stopped start too, as while it ran.
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
@@ -5747,9 +5739,6 @@ struct LibraryHUD: View {
                             if let note = DockInstallers.note {
                                 Text(note).font(.caption).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 360)
                             }
-                            if let note = stoppedCloseNote {
-                                Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).frame(maxWidth: 360)
-                            }
                             Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                         }
@@ -5760,9 +5749,6 @@ struct LibraryHUD: View {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         VStack(spacing: 8) {
                             Text(launchIdleStatus).foregroundStyle(.white.opacity(0.7))
-                            if let note = stoppedCloseNote {
-                                Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).frame(maxWidth: 360)
-                            }
                             Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                         }
@@ -5770,12 +5756,13 @@ struct LibraryHUD: View {
                 }
                 // The starting screen's controls are one row of glyph-only buttons, so a
                 // short screen does not push them below the fold. The words stay as
-                // VoiceOver labels. Close session is there all the time, while the start runs
-                // and once the Dock stopped; while a Dock start
+                // VoiceOver labels. Close session is there once the session has begun, while the
+                // start runs and once the Dock stopped, and goes back to the library; while a Dock start
                 // holds the desktop back, Show desktop reveals it.
                 HStack(spacing: 14) {
-                    launchGlyph(model.forceCloseOffered ? L("Close Madeira") : L("Close session"),
-                                model.forceCloseOffered ? "xmark.circle" : "stop.circle") { model.closeStoppedStart() }
+                    if model.current != nil {
+                        launchGlyph(L("Close session"), "stop.circle") { model.stopStartToLibrary() }
+                    }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
                     }
@@ -5824,8 +5811,9 @@ struct LibraryHUD: View {
                     .modifier(LaunchEntrance(visible: launchVisible, step: 1, rise: CGSize(width: 22, height: 0), still: curtained))
                 launchWideStatus.modifier(LaunchEntrance(visible: launchVisible, step: 2, rise: CGSize(width: 22, height: 0), still: curtained))
                 HStack(spacing: 12) {
-                    launchGlyph(model.forceCloseOffered ? L("Close Madeira") : L("Close session"),
-                                model.forceCloseOffered ? "xmark.circle" : "stop.circle") { model.closeStoppedStart() }
+                    if model.current != nil {
+                        launchGlyph(L("Close session"), "stop.circle") { model.stopStartToLibrary() }
+                    }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
                     }
@@ -5855,13 +5843,6 @@ struct LibraryHUD: View {
         .frame(width: geo.size.width, height: available)
         .padding(.top, geo.safeAreaInsets.top).foregroundStyle(.white)
     }
-    /// What Close session on the starting screen is doing, under the status.
-    private var stoppedCloseNote: String? {
-        if model.forceCloseOffered { return L("The session did not close. Tap the button again to close Madeira, then open it again to play.") }
-        if model.stoppedCloseAsked { return L("Closing the session…") }
-        return nil
-    }
-
     /// The landscape status: a small spinner and one line of what the start is doing,
     /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
     @ViewBuilder private var launchWideStatus: some View {
@@ -5870,9 +5851,6 @@ struct LibraryHUD: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
-                    if let note = stoppedCloseNote {
-                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: 440, alignment: .leading)
-                    }
                     // The elapsed time stays on a stopped start too, as while it ran.
                     Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
                         .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
@@ -5889,9 +5867,6 @@ struct LibraryHUD: View {
                     }
                     if dockStart.active, let note = DockInstallers.note {
                         Text(note).font(.caption).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: 440, alignment: .leading)
-                    }
-                    if let note = stoppedCloseNote {
-                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: 440, alignment: .leading)
                     }
                     Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
                         .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
