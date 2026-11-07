@@ -721,6 +721,11 @@ print('PASS: direct-mode cursor state: inert until enabled, first-report and tra
       'coalescing, visibility, image copy and bounds, concurrent reports')
 
 # ------------------------------------------------------- 4. Source wiring ---
+# A program that reads mouse motion keeps the mouse when the iPad pointer leaves the game view
+# (letterbox bar or screen edge) while iPadOS refuses the lock: no hover-exit block.
+check('let mouse = base && (!Self.focusEnabled || pointerLocked || readsMotion || over || !gameButtons.isEmpty)' in source,
+      'mouse focus survives a hover exit while the program reads motion')
+check('mouse kept off the game view: the program reads mouse motion' in source, 'the kept mouse is logged once')
 # Cursor metadata is enabled only once the app asked, including desktop mode;
 # the compositor still owns the desktop cursor's image and drawing.
 check('if (!winios_desktop_mode() || !winios_cursor_set) return;' not in driver
