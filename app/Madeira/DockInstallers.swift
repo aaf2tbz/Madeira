@@ -528,8 +528,14 @@ enum DockInstallScripts {
         return result
     }
 
-    /// The Dock sheet's line about the plan, or nil when every program is already done.
-    static func note(_ items: [DockInstallPlanItem]) -> String? {
+    /// Why a program was left out because Wine has its own of what it installs (DockInstallers.runnable). Nothing
+    /// is wrong and nothing is asked of the player, so the screens leave these out; the log still lists them.
+    static let wineProvides: Set<String> = ["Wine's own .NET is used", "Wine's own DirectX is used"]
+
+    /// The Dock sheet's line about the plan, or nil when every program is already done or left out because
+    /// Wine provides it (`wineProvides`).
+    static func note(_ all: [DockInstallPlanItem]) -> String? {
+        let items = all.filter { !($0.status == .unsupported && $0.reason.map(wineProvides.contains) == true) }
         func names(_ status: DockInstallStatus) -> String {
             var seen: [String] = []
             for item in items where item.status == status {

@@ -34,5 +34,12 @@ check("documented with the other switches", "/// - `MADEIRA_INSTALL_SKIP_DIRECTX
 check("catalog lists it, on by default", 'key: "env.MADEIRA_INSTALL_SKIP_DIRECTX", title: "", kind: .bool, defaultValue: "1"' in cat)
 check("the Swift test covers it", "skipDirectX: true) == \"Wine's own DirectX is used\"" in swift_test)
 
+start = src.index("    static func note(_ all: [DockInstallPlanItem]) -> String? {")
+note = src[start:src.index("\n    }\n", start)]
+check("the screens leave out what Wine provides",
+      '"Wine\'s own .NET is used", "Wine\'s own DirectX is used"' in src
+      and "all.filter { !($0.status == .unsupported && $0.reason.map(wineProvides.contains) == true) }" in note)
+check("the restart words are untouched", "afterwards restart Madeira and start the game again." in src)
+
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
