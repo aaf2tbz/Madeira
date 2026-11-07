@@ -83,7 +83,7 @@ close = library[library.index('    func stopStartToLibrary() {'):]
 close = close[:close.index('\n    }\n')]
 require(close.index('requestQuit()') < close.index('winios_close_desktop()') < close.index('finish()') and 'exit(0)' not in close,
         'Stop on the starting screen closes the game and the desktop, then goes back to the library')
-require('EndedSessionSurface.hide(reason: "stopped", whileClosing: true)' in close,
+require('MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "stopped", whileClosing: true) }' in close,
         'Stop hides the Wine desktop over the library while Wine is still closing')
 quit = library[library.index('    func quitToLibrary() {'):]
 quit = quit[:quit.index('\n    }\n')]

@@ -1897,7 +1897,7 @@ final class LibraryModel: ObservableObject {
         finish()
         // The Wine desktop's view sits on the app window above the library; Wine is still
         // closing, so the ended-session hide (which waits for Wine) would leave it up.
-        EndedSessionSurface.hide(reason: "stopped", whileClosing: true)
+        MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "stopped", whileClosing: true) }   // a button action: main thread
     }
     /// Quit game in the in-game menu: back to the library at once, as Stop does, so the
     /// player never waits on a screen that looks frozen. The game gets the close request
@@ -1908,7 +1908,7 @@ final class LibraryModel: ObservableObject {
         let dock = DockStartScreen.shared.active
         requestQuit()
         finish()
-        EndedSessionSurface.hide(reason: "quit", whileClosing: true)
+        MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "quit", whileClosing: true) }   // a button action: main thread
         let asked = Date()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
             MainActor.assumeIsolated {
