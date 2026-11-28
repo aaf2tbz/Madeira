@@ -1,0 +1,25 @@
+diff --git a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+index 4c7f73d..77d53ef 100644
+--- a/build/ntdll-unix/server_ios.c
++++ b/build/ntdll-unix/server_ios.c
+@@ -4355,7 +4355,19 @@ static int wait_select_reply( int wait_fd[2], void *cookie )
+         ret = read( wait_fd[0], &reply, sizeof(reply) );
+         if (ret == sizeof(reply))
+         {
+-            if (!reply.cookie) abort_thread( reply.signaled );  /* thread got killed */
++            if (!reply.cookie)  /* thread got killed */
++            {
++#ifdef WINE_IOS
++                /* Ported from c-gow/Madeira 128492e8e6 (Connor Gow). A wait inside an
++                 * uninterrupted section (virtual_locked_server_call, an APC run from a
++                 * wait) must not exit holding the section's mutex, which every process
++                 * here shares: all later virtual memory calls blocked. Fail the wait; the
++                 * thread exits when it leaves its sections, as for a dead request pipe.
++                 * Off: MADEIRA_DEFER_SECTION_ABORT=0 (the existing switch). */
++                if (ios_defer_section_abort()) return STATUS_THREAD_IS_TERMINATING;
++#endif
++                abort_thread( reply.signaled );
++            }
+             if (wine_server_get_ptr(reply.cookie) == cookie) return reply.signaled;
+             /* we stole another reply, wait for the real one */
+             signaled = wait_select_reply( wait_fd, cookie );
