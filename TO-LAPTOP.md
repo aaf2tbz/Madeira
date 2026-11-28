@@ -369,3 +369,9 @@ New branch (CHECK.md): d3d12 dual-source blend with MRT fix (default ON, switch 
 Status: DONE
 1. Apply-all order rules: l1-null-guard-3 -> tf-syscall-l1 -> fex-playport-split-mono (path roots differ: -p1 from Madeira root vs --directory=FEX; strip stray .orig files). dxmt-d3d11-tex-trace -> dxmt-enqueue-setevent -> repo-backbuffer-probe-v2. Signal file: bo3-stp-sd-emul -> oversize-reserve-min-mb -> fh6-keep-jit-regs. Skip pp-unix-fixes' queue-mask hunk (already in 0.2.180). Items the engine review found ALREADY IN 0.2.180/Wine 11.22: d3d12-root-params-64, d3d12-resize-target, d3d12-swap-factory, FEX halves of halo/sigbus/fo4, dxmt-gs-siv-instanceid, dxmt-upstream-v0.80, dxmt-viewkey-index, d3d9-draw-trace, d3d9-tex-trace, respawn-guard, ios-winedebug-env: do not apply.
 2. Build safety, for YOUR laptop build scripts: build/ntdll-unix/build.sh (lines ~62-65, 320-338) ships OLD .o files after a failed compile, and FEX apply.sh (lines ~31-40) trusts patch numbering while queued FEX patches reuse 0005-0008. In your laptop copy make the build fail hard on a compile error (delete stale .o first) and refuse to continue on a number clash; tell me the diff. Do not touch the PC's copies.
+
+## 2026-11-28T18:15Z from build thread — Hadron ports: fix/vkd3d-kk-null-and-raw-view, fix/hadron-wine-picks
+Status: OPEN
+1. vkd3d-kk-null-and-raw-view: vkd3d patches 0006/0007 (v3.1 + 0001-0005); clashes in number with pp-gfx-fixes vkd3d 0006: propose renumbering. vkd3d-proton download is approved.
+2. hadron-wine-picks: three ntdll fixes; grep the whole tree for anything of ours sending SIGUSR2 (REVIEW item 2) and check collisions with the other signal_arm64_ios.c / virtual_ios.c branches.
+RESULT.md "Review:" per fix.
