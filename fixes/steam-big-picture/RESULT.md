@@ -17,3 +17,10 @@ Earlier lines saying Swift was not typechecked are now out of date.
 - Linux, Swift 6.4.3 + iOS SDK, target arm64-apple-ios17.0, all app Swift files with this fix applied: no new errors.
 - The one error is also in the unpatched app: ContentView.swift:1046, Squeeze needs iOS 17.5.
 - Typecheck only: not linked, no IPA, not run on a device. All .swift files on disk were checked, so a file missing from project.pbxproj would NOT show up here.
+
+## Re-check 2026-11-28T18:58Z: regenerated patch (8d763fc)
+## Compile: PASS. Host test: FAIL (test not updated)
+- Applies cleanly to 0.2.180 (FluxScreens, Library, NewLook, SettingsPages). Whole-app swiftc typecheck: only the old Squeeze iOS 17.5 error.
+- tests/host/check-game-recommendations.py now FAILS: lines 172-180 assert the OLD compile-time switch (`#if MADEIRA_BIG_PICTURE_UI ... static let bigPictureShown = false`) and "no runtime switch brings it back". The patch replaces that with a UserDefaults toggle (bigPictureKey "bigPictureShown", default false, Settings > Appearance > "Steam Big Picture"). Update the test with the patch (assert the default is off and the toggle exists).
+## Review: PASS WITH NOTE
+Default off, one toggle, read through @AppStorage in the 3 views; LibraryEntry.bigPictureShown reads the same key. Only the stale test above.
