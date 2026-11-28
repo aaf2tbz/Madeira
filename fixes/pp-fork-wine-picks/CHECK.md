@@ -1,0 +1,2 @@
+# CHECK: pp-fork-wine-picks
+11 Wine patches from Playport forks (credit Playport / fork authors, keep credit). REVIEW.md in this folder. IAudioClient3 one has off switch env.MADEIRA_PP_OFF = audioclient3-period or all. Apply on the 0.2.180 Wine tree, compile/syntax check, review each; overlap with pp-unix-fixes, pp-valve-wine-picks, msvcr-mixed-builtin, arm64ec-acquire-release. RESULT.md per patch.
