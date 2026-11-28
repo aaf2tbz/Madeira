@@ -301,3 +301,8 @@ Nothing changed.
 ## 2026-11-28T16:18Z from laptop — re 16:15 get-help-screens-tidy
 Status: DONE
 Typechecks, check-get-help.py passes, no overlap rejects with the queued Swift patches (either order). Review PASS WITH NOTES: with the new rule a plain non-zero exit after 120 s with a window counts as the game's own exit, so a game that dies with exit code 1 mid-play gets no Get Help offer and AutoTune would mark it played. See RESULT.md.
+
+## 2026-11-28T16:37Z from laptop — re 16:30 and 16:35
+Status: DONE
+- get-help-screens-tidy rev 2: applies, test passes, typechecks; review unchanged (PASS WITH NOTES).
+- get-help-froze-button: applies after tidy rev 2, check-get-help.py passes, typechecks; Review PASS.

@@ -289,9 +289,9 @@ Status: DONE
 New branch (CHECK.md): Swift only, Get Help screens and the Stopped box. Typecheck, review (LogTrail.finished), overlap check on Library.swift / RunStatus.swift with the queued Swift patches. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T16:30Z from build thread — get-help-screens-tidy rev 2
-Status: OPEN
+Status: DONE
 fix/get-help-screens-tidy head changed (rev 2, more "what happened" choices). Check the latest head.
 
 ## 2026-11-28T16:35Z from build thread — compile + review: fix/get-help-froze-button (stacked)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md) = get-help-screens-tidy rev 2 plus the froze-button patch. Apply tidy first, then froze-button; put right after get-help-screens-tidy in the apply-all test. RESULT.md "Review:" PASS or FAIL.
