@@ -1,0 +1,96 @@
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-27 01:43:59.403284000 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 17:46:41.321318541 +0000
+@@ -18576,6 +18576,51 @@
+     default: return WMTBlendFactorOne;
+     }
+ }
++/* Metal accepts the Source1 blend factors on colour attachment 0 only, and its
++ * pipeline validation aborts the whole process otherwise ("failed assertion
++ * `Render Pipeline Descriptor Validation ... is using a blend factor
++ * (MTLBlendFactorSource1Color)which is can only be used for render target 0'").
++ * D3D12 leaves dual-source blending with several render targets undefined, and
++ * drivers accept it; Cyberpunk 2077 2.5 creates such a pipeline while a save
++ * loads (2026-11-05), and with IndependentBlendEnable off every render target
++ * copies RT0's SRC1 factors. On RT1 and up the first-source factor stands in. */
++static int mad_blend_factor_no_src1(enum WMTBlendFactor *f) {
++    switch (*f) {
++    case WMTBlendFactorSource1Color: *f = WMTBlendFactorSourceColor; return 1;
++    case WMTBlendFactorOneMinusSource1Color: *f = WMTBlendFactorOneMinusSourceColor; return 1;
++    case WMTBlendFactorSource1Alpha: *f = WMTBlendFactorSourceAlpha; return 1;
++    case WMTBlendFactorOneMinusSource1Alpha: *f = WMTBlendFactorOneMinusSourceAlpha; return 1;
++    default: return 0;
++    }
++}
++/* Metal also refuses dual-source blending whenever the pipeline has more than
++ * one colour attachment ("Dual source blending is used in combination with
++ * multiple render targets"), even with the Source1 factors on RT0 only. D3D12
++ * leaves that undefined too; Cyberpunk 2077 2.5 builds one with three render
++ * targets while a save loads (2026-11-06). Such a pipeline is compiled and
++ * blended as an ordinary multiple-render-target one: the pixel stage is not
++ * converted for dual-source output, and every Source1 factor, RT0's included,
++ * becomes its first-source equivalent. */
++static int mad_blend_desc_uses_src1(const D3D12_RENDER_TARGET_BLEND_DESC *b) {
++    UINT f[4] = { b->SrcBlend, b->DestBlend, b->SrcBlendAlpha, b->DestBlendAlpha }, k;
++    for (k = 0; k < 4; k++)
++        if (f[k] == D3D12_BLEND_SRC1_COLOR || f[k] == D3D12_BLEND_INV_SRC1_COLOR ||
++            f[k] == D3D12_BLEND_SRC1_ALPHA || f[k] == D3D12_BLEND_INV_SRC1_ALPHA)
++            return 1;
++    return 0;
++}
++static int mad_src1_fix_on(void) {   /* madeira.cfg d3d12-dual-source-fix (default 1); 0 = Metal's own validation again */
++    static int on = -1;
++    if (on < 0) on = mad_cfg_int_pe("d3d12-dual-source-fix", 1) ? 1 : 0;
++    return on;
++}
++static int mad_dual_source_mrt(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc) {
++    UINT k, n = 0;
++    if (!mad_src1_fix_on()) return 0;
++    for (k = 0; k < desc->NumRenderTargets && k < 8; k++)
++        if (desc->RTVFormats[k] != DXGI_FORMAT_UNKNOWN) n++;
++    return n > 1 && mad_blend_desc_uses_src1(&desc->BlendState.RenderTarget[0]);
++}
+ static enum WMTBlendOperation mad_blend_op(D3D12_BLEND_OP o) {
+     switch (o) {
+     case D3D12_BLEND_OP_SUBTRACT: return WMTBlendOperationSubtract;
+@@ -19281,11 +19326,8 @@
+                 UINT k, flags = 0, unorm = 0;
+                 const D3D12_RENDER_TARGET_BLEND_DESC *b0 = &desc->BlendState.RenderTarget[0];
+                 /* Dual-source blending is in use when any factor names SRC1. */
+-                UINT f[4] = { b0->SrcBlend, b0->DestBlend, b0->SrcBlendAlpha, b0->DestBlendAlpha };
+-                for (k = 0; k < 4; k++)
+-                    if (f[k] == D3D12_BLEND_SRC1_COLOR || f[k] == D3D12_BLEND_INV_SRC1_COLOR ||
+-                        f[k] == D3D12_BLEND_SRC1_ALPHA || f[k] == D3D12_BLEND_INV_SRC1_ALPHA)
+-                        flags |= MADEIRA_IR_PS_DUAL_SOURCE_BLEND;
++                if (mad_blend_desc_uses_src1(b0) && !mad_dual_source_mrt(desc))   /* see mad_dual_source_mrt */
++                    flags |= MADEIRA_IR_PS_DUAL_SOURCE_BLEND;
+                 if (desc->DSVFormat == DXGI_FORMAT_UNKNOWN) flags |= MADEIRA_IR_PS_DISABLE_DEPTH;
+                 for (k = 0; k < desc->NumRenderTargets && k < 8; k++)
+                     if (mad_format_is_unorm(desc->RTVFormats[k])) unorm |= 1u << k;
+@@ -19479,6 +19521,17 @@
+         rp.colors[i].dst_rgb_blend_factor = mad_blend_factor(b->DestBlend);
+         rp.colors[i].src_alpha_blend_factor = mad_blend_factor(b->SrcBlendAlpha);
+         rp.colors[i].dst_alpha_blend_factor = mad_blend_factor(b->DestBlendAlpha);
++        if (mad_src1_fix_on() && (i > 0 || mad_dual_source_mrt(desc))) {   /* see mad_blend_factor_no_src1, mad_dual_source_mrt */
++            int n = mad_blend_factor_no_src1(&rp.colors[i].src_rgb_blend_factor)
++                  + mad_blend_factor_no_src1(&rp.colors[i].dst_rgb_blend_factor)
++                  + mad_blend_factor_no_src1(&rp.colors[i].src_alpha_blend_factor)
++                  + mad_blend_factor_no_src1(&rp.colors[i].dst_alpha_blend_factor);
++            static unsigned said_src1;
++            if (n && said_src1++ < 8)
++                d3d12_log("[madeira-d3d12] dual-source blend factors on render target %u (of %u, independent=%u): "
++                          "Metal allows them on RT0 only, using the first-source factors there\n",
++                          i, (unsigned)desc->NumRenderTargets, (unsigned)desc->BlendState.IndependentBlendEnable);
++        }
+         rp.colors[i].write_mask = mad_write_mask(b->RenderTargetWriteMask);
+         if (b->LogicOpEnable) { static unsigned said; if (!said++) d3d12_log("[madeira-d3d12] logic ops are not implemented\n"); }
+         {   /* ml1106, ml1107: every render target's blend state (D3D values; Metal values for rt0) */
+--- a/app/Madeira/ConfigCatalog.generated.swift	2026-11-27 01:42:04.841849000 +0000
++++ b/app/Madeira/ConfigCatalog.generated.swift	2026-11-28 17:46:41.324818823 +0000
+@@ -746,6 +746,7 @@
+         ConfigOption(key: "oversize-reserve", title: "", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "ml1298: serve a reserve too big for the map in part (Game details > Large memory reservations)", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "oversize-reserve-mb", title: "", kind: .int, defaultValue: "16384", category: "Memory & JIT pool", note: "ml1298: its real part (MB)", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "oversize-reserve-min-gb", title: "", kind: .int, defaultValue: "64", category: "Memory & JIT pool", note: "ml1300: the size from which a reserve counts as oversize. Default 64 GB. A game's own config can lower it with oversize-reserve-min-gb (never below 33, so Chromium's 16 and 32 GB pools stay on their own paths). Subliminal (UE5) asks for ...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "d3d12-dual-source-fix", title: "", kind: .bool, defaultValue: "1", category: "Direct3D 12", note: "Default on. A pipeline with dual-source blending and more than one render target (Cyberpunk 2077 while a save loads) aborts Metal's pipeline validation; on: its Source1 blend factors become the first-source ones and the pixel stage is not converted for dual-source output. 0 restores the old behaviour. Ported from arabdogwater/Madeira b03d0108a and 1b1f18f27 (GPL-3.0).", choices: [], sources: ["madeira-d3d12/src/pe/madeira_d3d12.c"]),
+         ConfigOption(key: "pool", title: "JIT pool size (MB)", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "madeira.cfg pool: the JIT pool size in MB (256 to 1152); wins over the size above. The game's own file wins over madeira.cfg, so a game can size the pool to fit a free run above its executable window and pair it with pool-low.", choices: [], sources: ["app/Madeira/ContentView.swift"]),
+         ConfigOption(key: "pool-low", title: "JIT code buffers below the executable window", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "1: a free run below the 0x140000000 executable window (less pool-low-margin) becomes a third debugger region for the emulator's code buffers, so the whole JIT pool is left to DLL copies (GTA V: about 300 MB more). Needs the pool above the window; costs the region's size in memory. Off by default; read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "pool-low-margin", title: "Code-buffer region: MB left free below the window", kind: .int, defaultValue: "128", category: "Memory & JIT pool", note: "With pool-low on: how much of the free run below the executable window stays free for programs that load there (child processes' main executables). A run with a free run at least this large below it keeps none. 128 by default.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
