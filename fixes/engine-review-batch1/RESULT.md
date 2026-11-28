@@ -31,3 +31,9 @@ Names checked: ThreadCreationMutex, Threads (macros at Module.cpp:279/285), IosS
 
 ## wow64-hot-smc-check — Compile: not possible here (FEX). Review: PASS
 Adds the WOW64 IsHotSMCCodePage override ARM64EC already has (Module.cpp:1513), converting guest to host with GuestWindow::ToHost (Module.cpp:305/321), against the same InvalidationTracker (:357). 32-bit games with hot SMC pages now get per-instruction checks (slower blocks there, correct code). Off: MADEIRA_WOW_HOT_SMC_CHECK=0.
+
+## FEX compile update 2026-11-28T18:44Z: PASS
+The laptop now configures FEX itself (cmake 4.5.1 + ninja 1.13.2 + Linux llvm-mingw 20260421, with build/fex-arm64ec/build.sh's and build/fex-wow64/build.sh's own cmake flags) on the tree with all 12 fixes applied.
+- ec-thread-term-keep: Source/Windows/ARM64EC/Module.cpp.obj (arm64ecfex) compiles: no errors, no warnings.
+- wow64-hot-smc-check: Source/Windows/WOW64/Module.cpp.obj (wow64fex, aarch64-w64-mingw32) compiles: no errors, no warnings.
+Not linked. The generated headers the laptop made (ConfigValues.inl, ConfigOptions.inl, IRDefines.inc, IRDefines_Dispatch.inc) are byte-identical to the PC's fex-arm64ec-generated.tar.gz.
