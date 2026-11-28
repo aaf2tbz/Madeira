@@ -1,0 +1,340 @@
+From 96a0460ca988af51ed876a3be5e9c4ac7fb81f11 Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:39:58 +0000
+Subject: [PATCH 08/19] Dock: a shared launcher already in the prefix is not
+ installed again, and its game's session gets the launcher's line (Ubisoft
+ Connect)
+
+Every Ubisoft game's Steam install script runs Ubisoft Connect's
+installer, and the Dock records install-script runs per game, so each
+Ubisoft game ran it again although the prefix is shared and the launcher
+was already there (willfaust/Madeira#189 reports the same for
+Trackmania).
+
+DockInstallers.sharedLauncherInstallers is a small table: an installer's
+file name, the programs any one of which says the launcher is there, and
+the lines the launcher needs in its game's session. It has one entry,
+Ubisoft Connect (ubisoftconnectinstaller.exe; UbisoftConnect.exe or
+upc.exe), and is the second documented exception to "nothing is decided
+by program name", beside the .NET Framework setups.
+
+- A new plan status, provided: when one of those programs is a file in
+  drive_c, prepare records the run done for this game, as Valve's client
+  would, counts it as a third-party install (the session's
+  service-manager decision reads that count) and the sheet names it
+  ("Provided by the installed launcher, not run").
+  env.MADEIRA_INSTALL_SKIP_LAUNCHER = 0 runs the installer.
+- The game then starts Ubisoft Connect in its Dock session, whose game
+  starter needs env.MADEIRA_APC_BUSY_QUEUE = 1: otherwise an I/O
+  completion for a busy thread can go to another waiting thread or be
+  dropped, and the game starter never starts the play session
+  ("Gamestarter must be initialized before game can be launched").
+  startDock sets the table's lines for such a session; a start without
+  such a launcher clears them, and madeira.cfg's and the game's own lines
+  win. The busy queue stays off for every other game.
+
+check-dock-installers.py covers the table, prepare's wiring, the plan
+and its note, and the session lines (compiled, --require-swift);
+check-dock-contract.py allows the table's names in DockInstallers.swift.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |  1 +
+ app/Madeira/ContentView.swift             |  8 +++
+ app/Madeira/DockInstallers.swift          | 87 ++++++++++++++++++++++-
+ app/Madeira/WineProcessBridge.m           |  1 +
+ tests/host/check-dock-contract.py         |  6 +-
+ tests/host/check-dock-installers.py       | 44 ++++++++++--
+ 6 files changed, 137 insertions(+), 10 deletions(-)
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 13444e8..ae53ef1 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -606,6 +606,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_DOWNLOAD_NOTIFICATIONS", title: "", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "Local notifications when a Steam download finishes, fails or pauses while Madeira is in the background (permission asked at the first download). 0: none, and no permission request.", choices: [], sources: ["app/Madeira/SteamDownloadBackground.swift"]),
+         ConfigOption(key: "env.MADEIRA_INSTALL_DEFAULT_KEY", title: "", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "The install scripts' programs of a game: its own folder (one level down) and the shared redistributables Steam keeps next to it, and how many scripts were read.", choices: [], sources: ["app/Madeira/DockInstallers.swift"]),
+         ConfigOption(key: "env.MADEIRA_INSTALL_SKIP_DOTNET", title: "", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "0: .NET Framework setups run too", choices: [], sources: ["app/Madeira/DockInstallers.swift"]),
++        ConfigOption(key: "env.MADEIRA_INSTALL_SKIP_LAUNCHER", title: "", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "0: a shared launcher's installer runs again when the launcher is in the prefix", choices: [], sources: ["app/Madeira/DockInstallers.swift"]),
+         ConfigOption(key: "env.MADEIRA_LIBRARY_COLLAPSE", title: "", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "MADEIRA_LIBRARY_COLLAPSE=0: the section titles do not collapse.", choices: [], sources: ["app/Madeira/SteamGames.swift"]),
+         ConfigOption(key: "env.MADEIRA_ONBOARDING", title: "First-run Steam setup", kind: .bool, defaultValue: "1", category: "Steam & Dock", note: "`env.MADEIRA_ONBOARDING = 0` (madeira.cfg or the environment) never opens setup and hides \"Run setup again\". On by default.", choices: [], sources: ["app/Madeira/Onboarding.swift"]),
+         ConfigOption(key: "env.MADEIRA_STEAM_ALLOW_CRASHPAD", title: "Steam web helper: allow its crash reporter", kind: .bool, defaultValue: "0", category: "Steam & Dock", note: "ml2210: 1 (the Steam Big Picture list) lets steamwebhelper.exe start exactly one kind of child, --type=crashpad-handler, with its command line unchanged; without it the 32-bit web helper ends itself at start (crash server failed to launch). Every other --type= child stays refused. Off (default): all are refused.", choices: [], sources: ["build/ntdll-unix/process_ios.c"]),
+diff --git a/app/Madeira/ContentView.swift b/app/Madeira/ContentView.swift
+index 0c85315..da50ad7 100644
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -3655,6 +3655,14 @@ struct ContentView: View {
+             } else {
+                 unsetenv("MADEIRA_MADSYNC_SESSION")
+             }
++            // A game whose install script runs a shared launcher's installer (Ubisoft Connect) runs that
++            // launcher in its session, so it gets the launcher's lines (DockInstallers.sharedLauncherInstallers);
++            // a start without one clears them. madeira.cfg's and the game's own lines are exported later and win.
++            for name in DockInstallers.sharedLauncherSessionNames where DockInstallers.launcherSessionEnv[name] == nil { unsetenv(name) }
++            for (name, value) in DockInstallers.launcherSessionEnv.sorted(by: { $0.key < $1.key }) {
++                setenv(name, value, 1)
++                logStore.log("[dock-installers] the game's install script runs a shared launcher: \(name)=\(value) for this session")
++            }
+             // A Dock session starts 64-bit (explorer, then the host), but the programs it starts
+             // later are often 32-bit: one-time installers and the 32-bit games Valve's client
+             // launches. win32u decides once, when the session's first program initialises it,
+diff --git a/app/Madeira/DockInstallers.swift b/app/Madeira/DockInstallers.swift
+index b88d4fc..24cd8aa 100644
+--- a/app/Madeira/DockInstallers.swift
++++ b/app/Madeira/DockInstallers.swift
+@@ -424,6 +424,7 @@ enum DockInstallStatus: String, Sendable {
+     case missing       // the program is not on disk
+     case unsupported   // this build cannot run it (see DockInstallers.runnable)
+     case pending       // runs in the session before the host
++    case provided      // what it installs is already in the prefix (a shared launcher): recorded done, not run
+     case limit         // over the per-start limit; runs at a later start
+ }
+ 
+@@ -513,11 +514,13 @@ enum DockInstallScripts {
+     /// at most `limit` programs run per start.
+     static func plan(_ found: [SteamInstallProcess], limit: Int = 8,
+                      done: (SteamInstallRun) -> Bool, exists: (String) -> Bool,
+-                     runnable: (SteamInstallProcess) -> String? = { _ in nil }) -> [DockInstallPlanItem] {
++                     runnable: (SteamInstallProcess) -> String? = { _ in nil },
++                     provided: (SteamInstallProcess) -> Bool = { _ in false }) -> [DockInstallPlanItem] {
+         var result: [DockInstallPlanItem] = []
+         var queued = 0
+         for process in found {
+             if done(process.run) { result.append(DockInstallPlanItem(process: process, status: .done)); continue }
++            if provided(process) { result.append(DockInstallPlanItem(process: process, status: .provided)); continue }
+             if !exists(process.executable) { result.append(DockInstallPlanItem(process: process, status: .missing)); continue }
+             if let reason = runnable(process) {
+                 result.append(DockInstallPlanItem(process: process, status: .unsupported, reason: reason)); continue
+@@ -543,6 +546,7 @@ enum DockInstallScripts {
+         var parts: [String] = []
+         if !names(.pending).isEmpty { parts.append("Runs first: " + names(.pending)) }
+         if !names(.done).isEmpty { parts.append("Already done: " + names(.done)) }
++        if !names(.provided).isEmpty { parts.append("Provided by the installed launcher, not run: " + names(.provided)) }
+         if !names(.missing).isEmpty { parts.append("Installer file missing: " + names(.missing)) }
+         if !names(.unsupported).isEmpty { parts.append("Cannot run in this build: " + names(.unsupported)) }
+         if !names(.limit).isEmpty { parts.append("Next start: " + names(.limit)) }
+@@ -715,6 +719,9 @@ struct DockInstallLedger: Codable, Equatable, Sendable {
+ /// - `MADEIRA_DOTNET_FUSION`: place Wine's fusion.dll in the .NET 2.0 folder when missing.
+ /// - `MADEIRA_INSTALL_SKIP_DOTNET`: .NET Framework 2.0-4.x setups are left out (Wine's own
+ ///   .NET answers for them; off: they run like any other program).
++/// - `MADEIRA_INSTALL_SKIP_LAUNCHER`: a shared launcher's installer (sharedLauncherInstallers)
++///   is recorded done instead of run when the launcher is already in the prefix (off: it runs
++///   for every game that lists it).
+ /// - `MADEIRA_DOCK_INSTALL_SEPARATE` (madeira-bcd): a start that runs installers runs only
+ ///   them; the game starts after Madeira is restarted (off: the host follows in the same session).
+ /// - `MADEIRA_DOCK_RESET_CLEAN` (madeira-bcd): Reset also moves what the installers put into
+@@ -778,6 +785,10 @@ enum DockInstallers {
+     }
+     /// This start runs installers and turns madsync off for its session.
+     private(set) static var serverSync = false
++    /// The lines this start's session gets for a shared launcher its game's install script runs,
++    /// whether its installer runs now or the launcher is installed (sharedLauncherInstallers).
++    /// Empty for other games, and when MADEIRA_DOCK_INSTALLERS=0.
++    private(set) static var launcherSessionEnv: [String: String] = [:]
+     /// This start's plan in words (the Dock sheet's status), nil when there is nothing to say.
+     private(set) static var note: String?
+     /// When poll first read the batch's end: the host starts next. nil before, and
+@@ -911,6 +922,60 @@ enum DockInstallers {
+         return machine == 0x14c && !has32Bit ? "32-bit installer" : nil
+     }
+ 
++    /// The installers of a launcher that several games share: the installer's file name (lower
++    /// case), the programs any one of which says the launcher is already in the prefix, and the
++    /// lines the launcher needs in the session of a game that runs it. Every Ubisoft game's Steam
++    /// install script runs Ubisoft Connect's ~250 MB installer (Far Cry 3's "ubisoft connect pc
++    /// client", Far Cry 4's "uplaylauncher"), and the record of a run is per game, so each game ran
++    /// it again in a session of its own, although the prefix is one for every Dock game. The game
++    /// then starts Ubisoft Connect in its Dock session, whose game starter needs
++    /// env.MADEIRA_APC_BUSY_QUEUE = 1 there: without it an I/O completion for a busy thread was
++    /// handed to another waiting thread or dropped ([apc-requeue]) and the game starter never
++    /// started the play session ("Gamestarter must be initialized before game can be launched").
++    struct SharedLauncher: Sendable {
++        let installer: String
++        let programs: [String]
++        let sessionEnv: [String: String]
++    }
++    nonisolated static let sharedLauncherInstallers: [SharedLauncher] = [
++        SharedLauncher(installer: "ubisoftconnectinstaller.exe",
++                       programs: ["C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\UbisoftConnect.exe",
++                                  "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe"],
++                       sessionEnv: ["MADEIRA_APC_BUSY_QUEUE": "1"]),
++    ]
++
++    /// The shared launcher a program installs, by its file name.
++    nonisolated static func sharedLauncher(_ process: SteamInstallProcess) -> SharedLauncher? {
++        let file = process.executable.split(separator: "\\").last.map { $0.lowercased() } ?? ""
++        return sharedLauncherInstallers.first { $0.installer == file }
++    }
++
++    /// Whether the program is a shared launcher's installer and the launcher is a file in the
++    /// prefix (any case of the names; a folder of that name does not count).
++    nonisolated static func installsPresentLauncher(_ process: SteamInstallProcess, drive: URL) -> Bool {
++        guard let launcher = sharedLauncher(process) else { return false }
++        return launcher.programs.contains { path in
++            var folder: ObjCBool = false
++            guard let url = resolve(path, drive: drive) else { return false }
++            return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && !folder.boolValue
++        }
++    }
++
++    /// The session lines of the shared launchers among a game's install-script programs, whether
++    /// their installers run at this start or the launchers are already installed.
++    nonisolated static func launcherLines(_ processes: [SteamInstallProcess]) -> [String: String] {
++        var env: [String: String] = [:]
++        for process in processes {
++            for (name, value) in sharedLauncher(process)?.sessionEnv ?? [:] where env[name] == nil { env[name] = value }
++        }
++        return env
++    }
++
++    /// Every name a shared launcher's session lines set (a start without such a launcher clears them).
++    nonisolated static var sharedLauncherSessionNames: [String] {
++        Array(Set(sharedLauncherInstallers.flatMap { $0.sessionEnv.keys })).sorted()
++    }
++
+     /// A .NET Framework 2.0-4.x setup: its file name (as Microsoft and
+     /// Steam's _CommonRedist\DotNet ship them) or the Framework's own setup key as the
+     /// entry's HasRunKey.
+@@ -1075,6 +1140,7 @@ enum DockInstallers {
+                         has32Bit: Bool = DockInstallers.bundleHas32Bit, hasMsiexec: Bool = DockInstallers.bundleHasMsiexec,
+                         fusionSource: URL? = Bundle.main.resourceURL?.appendingPathComponent("i386-windows/fusion.dll")) {
+         script = nil; serverSync = false; note = nil; finishedAt = nil; logged = []; runningSince = nil; installsOnly = false
++        launcherSessionEnv = [:]
+         allSucceeded = false; thirdPartyInstalls = 0
+         let app = game.id
+         let batchFile = drive.appendingPathComponent(scriptName)
+@@ -1094,7 +1160,9 @@ enum DockInstallers {
+         }
+         let defaultKey = flag("MADEIRA_INSTALL_DEFAULT_KEY")
+         let skipDotNet = flag("MADEIRA_INSTALL_SKIP_DOTNET")   // 0: .NET Framework setups run too
++        let skipLauncher = flag("MADEIRA_INSTALL_SKIP_LAUNCHER")   // 0: a shared launcher's installer runs again when the launcher is in the prefix
+         let (found, scripts) = Self.found(game, drive: drive, defaultKey: defaultKey)
++        launcherSessionEnv = launcherLines(found)
+         // A Record as done / Reset request saved since the last start, before the plan reads
+         // the registry.
+         applyRequest(game, found: found, prefix: prefix, drive: drive, others: others)
+@@ -1122,10 +1190,23 @@ enum DockInstallers {
+                                             done: { DockInstallScripts.marked($0, in: registry[$0.hive] ?? "") },
+                                             exists: { resolve($0, drive: drive) != nil },
+                                             runnable: { runnable($0, drive: drive, has32Bit: has32Bit, hasMsiexec: hasMsiexec,
+-                                                                 skipDotNet: skipDotNet) })
++                                                                 skipDotNet: skipDotNet) },
++                                            provided: { skipLauncher && installsPresentLauncher($0, drive: drive) })
++        // A shared launcher already in the prefix: its installer's run is recorded done for this
++        // game, as Valve's client would after running it, so later starts see it done.
++        let provided = items.filter { $0.status == .provided }.map(\.process.run)
++        if !provided.isEmpty {
++            do {
++                let written = try SteamInstallScripts.mark(provided, prefix: prefix)
++                LogStore.shared.log("[dock-installers] app=\(app) programs=\(provided.map { DockInstallScripts.label($0) }.joined(separator: ",")) " +
++                                    "skipped: the launcher it installs is already in the prefix (recorded as done, values=\(written))")
++            } catch {
++                LogStore.shared.log("[dock-installers] app=\(app) a provided program not recorded: \(error.localizedDescription)", level: .error)
++            }
++        }
+         // ml2020: a publisher's program the script installed (or installs now), by its record's
+         // key: the game session's service-manager decision (DockGameSession) reads the count.
+-        thirdPartyInstalls = items.filter { [.done, .pending, .limit].contains($0.status)
++        thirdPartyInstalls = items.filter { [.done, .provided, .pending, .limit].contains($0.status)
+                                             && !DockGameSession.isMicrosoftKey($0.process.run.key) }.count
+         var pending = items.filter { $0.status == .pending }.map(\.process)
+         var ledger = DockInstallLedger.load(prefix: prefix)
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index af9ad62..f961aa9 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2768,6 +2768,7 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook-zone and self-write choices end with its session */
+         /* the code-buffer policy and the launched program's folder are per launch */
+         unsetenv("MADEIRA_POOL_CARVE_MERGE"); unsetenv("MADEIRA_POOL_CODE_FOREGROUND"); unsetenv("MADEIRA_GAME_FOLDER");
++        unsetenv("MADEIRA_APC_BUSY_QUEUE");    /* the Dock sets it for a Ubisoft game's session (ContentView.startDock) */
+         unsetenv("MADEIRA_KILL_REAP"); unsetenv("MADEIRA_UBI_CEF");   /* a game's teardown rule, and its 0, are its own */
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+diff --git a/tests/host/check-dock-contract.py b/tests/host/check-dock-contract.py
+index e21c4bd..d81ec14 100644
+--- a/tests/host/check-dock-contract.py
++++ b/tests/host/check-dock-contract.py
+@@ -39,8 +39,10 @@ for name, text in [('MadeiraDock.swift', dock), ('MadeiraDockView.swift', view),
+     literals = set(re.findall(r'"([^"\n]*?\.exe)\\?"', text)) | set(re.findall(r'\\"([^"\n]*?\.exe)\\"', text))
+     names = {l.replace('/', '\\').split('\\')[-1].lower() for l in literals}
+     # DockInstallers.swift checks the ".exe" suffix of install-script programs and whether the
+-    # bundle has Windows Installer (msiexec.exe); it keys nothing on a program's name.
+-    require(names <= {'dockhost.exe', 'explorer.exe', 'steam.exe', '.exe', 'msiexec.exe'}, f'{name}: no program-name list ({sorted(names)})')
++    # bundle has Windows Installer (msiexec.exe); it keys nothing on a program's name, except its
++    # table of shared launchers' installers (sharedLauncherInstallers: Ubisoft Connect's).
++    launcher = {'ubisoftconnectinstaller.exe', 'ubisoftconnect.exe', 'upc.exe'} if name == 'DockInstallers.swift' else set()
++    require(names <= {'dockhost.exe', 'explorer.exe', 'steam.exe', '.exe', 'msiexec.exe'} | launcher, f'{name}: no program-name list ({sorted(names)})')
+     for line in text.splitlines():
+         if re.search(r'SteamLog\.(event|trace)|LogStore|print\(|NSLog', line):
+             require(re.search(r'\\\((account|token|signIn|secret|data|url|name)\b', line) is None,
+diff --git a/tests/host/check-dock-installers.py b/tests/host/check-dock-installers.py
+index 6a22db4..68ffd8a 100644
+--- a/tests/host/check-dock-installers.py
++++ b/tests/host/check-dock-installers.py
+@@ -51,16 +51,29 @@ madsync = (root / 'build/madsync/madsync.c').read_text(encoding='utf-8')
+ 
+ # ------------------------------------------------------------------ static rules
+ lower = installers.lower()
+-# One documented exception: .NET Framework setups (isDotNetFramework, env.MADEIRA_INSTALL_SKIP_DOTNET),
+-# which do not finish under Wine's own .NET. Outside that function no name decides anything.
++# Two documented exceptions: .NET Framework setups (isDotNetFramework, env.MADEIRA_INSTALL_SKIP_DOTNET),
++# which do not finish under Wine's own .NET, and the installers of a launcher several games share
++# (sharedLauncherInstallers, env.MADEIRA_INSTALL_SKIP_LAUNCHER). Outside those no name decides anything.
+ named = re.sub(r'nonisolated static func isdotnetframework.*?\n    \}\n', '', lower, flags=re.S)
+-require('func isdotnetframework' in lower and 'dotnetfx' not in named and
++named = re.sub(r'    /// the installers of a launcher that several games share.*?\n    \]\n', '', named, flags=re.S)
++require('func isdotnetframework' in lower and 'dotnetfx' not in named and 'ubisoft' not in named and
++        'static let sharedlauncherinstallers' in lower and
+         not any(n in lower for n in ('dxsetup', 'vcredist', 'vc_redist', 'dxwebsetup', 'physx', 'ndp4')),
+-        'no redistributable names: nothing is decided by program name, except the .NET Framework setups')
++        'no redistributable names: nothing is decided by program name, except the .NET Framework setups and the shared launcher table')
++require('provided: { skipLauncher && installsPresentLauncher($0, drive: drive) })' in installers and
++        'try SteamInstallScripts.mark(provided, prefix: prefix)' in installers and
++        '[.done, .provided, .pending, .limit].contains($0.status)' in installers,
++        'prepare plans a present launcher\'s installer as provided, records it done and counts it as a third-party install')
++bridge = (app / 'WineProcessBridge.m').read_text(encoding='utf-8')
++require('sessionEnv: ["MADEIRA_APC_BUSY_QUEUE": "1"]' in installers and 'launcherSessionEnv = launcherLines(found)' in installers and
++        re.search(r'unsetenv\("MADEIRA_MADSYNC_SESSION"\)\n\s+\}\n(?:\s*//[^\n]*\n)+\s+for name in DockInstallers\.sharedLauncherSessionNames '
++                  r'where DockInstallers\.launcherSessionEnv\[name\] == nil \{ unsetenv\(name\) \}', content) and
++        'unsetenv("MADEIRA_APC_BUSY_QUEUE");' in bridge,
++        'a game whose script runs a shared launcher gets its session lines (Ubisoft Connect: MADEIRA_APC_BUSY_QUEUE=1), set after the madsync choice and cleared at the end')
+ require('SteamSignIn.flag(name, default: true)' in installers, 'every installer switch defaults on and reads env.NAME')
+ for switch in ('MADEIRA_DOCK_INSTALLERS', 'MADEIRA_INSTALL_DEFAULT_KEY', 'MADEIRA_DOCK_INSTALL_CHOICE',
+                'MADEIRA_DOCK_INSTALL_SCM', 'MADEIRA_DOCK_INSTALL_SERVER_SYNC', 'MADEIRA_DOTNET_FUSION',
+-               'MADEIRA_INSTALL_SKIP_DOTNET', 'MADEIRA_DOCK_INSTALL_REGISTRY'):
++               'MADEIRA_INSTALL_SKIP_DOTNET', 'MADEIRA_INSTALL_SKIP_LAUNCHER', 'MADEIRA_DOCK_INSTALL_REGISTRY'):
+     require(f'flag("{switch}")' in installers, f'switch {switch} is read')
+ require('reg.exe' not in installers, 'the batch never writes the registry (no reg.exe in the bundle)')
+ require(content.count('setenv("MADEIRA_MADSYNC_SESSION", "0", 1)') == 1 and
+@@ -366,6 +379,27 @@ func pe(_ url: URL, machine: UInt16) throws {
+         require(!DockInstallers.isDotNetFramework(setup("C:\\x\\windowsdesktop-runtime-8.0.11-win-x64.exe")) &&
+                 !DockInstallers.isDotNetFramework(setup("C:\\x\\DXSETUP.exe", key: "Software\\Valve\\Steam\\Apps\\CommonRedist\\DirectX\\Jun2010")) &&
+                 !DockInstallers.isDotNetFramework(tool), "  newer .NET, DirectX and other programs still run")
++        // A shared launcher's installer (Ubisoft Connect's, in every Ubisoft game's script): provided
++        // once the launcher is a file in the prefix, any case of its names; a folder does not count.
++        let ubi = SteamInstallProcess(run: SteamInstallRun(name: "uplaylauncher", hive: .machine, key: "Software\\Valve\\Steam\\Apps\\298110", value: 1),
++                                      executable: "C:\\Games\\FC4\\Support\\Ubisoft\\UbisoftConnectInstaller.exe", arguments: "/S")
++        let launcher = drive.appendingPathComponent("Program Files (x86)/Ubisoft/Ubisoft Game Launcher")
++        require(!DockInstallers.installsPresentLauncher(ubi, drive: drive), "a shared launcher's installer runs while the launcher is absent")
++        try? FileManager.default.createDirectory(at: launcher.appendingPathComponent("upc.exe"), withIntermediateDirectories: true)
++        require(!DockInstallers.installsPresentLauncher(ubi, drive: drive), "  a folder named upc.exe does not count")
++        try? FileManager.default.removeItem(at: launcher.appendingPathComponent("upc.exe"))
++        _ = FileManager.default.createFile(atPath: launcher.appendingPathComponent("UPC.EXE").path, contents: Data())
++        require(DockInstallers.installsPresentLauncher(ubi, drive: drive) && !DockInstallers.installsPresentLauncher(tool, drive: drive),
++                "  provided once the launcher is in the prefix (any case), and only for a listed installer")
++        let shared = DockInstallScripts.plan([ubi, tool], done: { _ in false }, exists: { _ in true },
++                                             provided: { DockInstallers.installsPresentLauncher($0, drive: drive) })
++        require(shared.map(\.status) == [.provided, .pending] &&
++                DockInstallScripts.note(shared)?.contains("Provided by the installed launcher, not run: uplaylauncher") == true,
++                "  planned as provided (not run), named in the note; the other program still runs")
++        require(DockInstallers.launcherLines([tool, ubi]) == ["MADEIRA_APC_BUSY_QUEUE": "1"] && DockInstallers.launcherLines([tool]).isEmpty &&
++                DockInstallers.sharedLauncherSessionNames == ["MADEIRA_APC_BUSY_QUEUE"],
++                "  a game that runs the launcher gets its session line, another game none")
++        try? FileManager.default.removeItem(at: drive.appendingPathComponent("Program Files (x86)/Ubisoft"))
+         let (found, scripts) = DockInstallers.found(game, drive: drive, defaultKey: true)
+         require(scripts == 2 && found.map(\.run.name) == ["runtime a", "tool", "package", "gone", "shared runtime"], "game and shared scripts (\(found.map(\.run.name)))")
+         require(found[4].executable == "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Steamworks Shared\\_CommonRedist\\Shared\\2015\\setup.exe",
+-- 
+2.43.0
+

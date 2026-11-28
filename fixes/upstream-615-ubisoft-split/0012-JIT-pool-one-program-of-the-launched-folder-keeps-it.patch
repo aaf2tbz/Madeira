@@ -1,0 +1,360 @@
+From 39ec65b1e473622ee71fbf3c33078d4e159e2e4f Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:40:39 +0000
+Subject: [PATCH 12/19] JIT pool: one program of the launched folder keeps its
+ code buffers (MADEIRA_POOL_CODE_FOREGROUND_PROGRAM), for Ubisoft Connect from
+ the library
+
+Started from the library, with no game in front, Ubisoft Connect's
+client (upc.exe), UplayService.exe and the browser's UplayWebCore.exe
+processes are all in the launched folder, so pool-fg holds none of them,
+they take full-size code buffers, and upc.exe runs out while loading its
+main window ("JIT pool exhausted"), with the split pool too.
+
+env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM names the one program of the
+folder that keeps the budget (an image file name, ASCII case ignored);
+the folder's other programs are held to 16 MB as behind a game. Unset or
+empty keeps the folder rule; cleared at the session end. Ubisoft
+Connect's list sets it to upc.exe with POOL_CODE_FOREGROUND = 1. A game
+started from Ubisoft Connect's window runs with that list and is held as
+well; docs/UBISOFT.md says to start games from their own entries.
+
+tests/host/check-pool-code-policy.py covers the program rule (the name,
+case, separators, non-ASCII, unset and empty) and its wiring. Device-
+tested: Ubisoft Connect from the library opened its main window in 3 of
+3 starts.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |  1 +
+ app/Madeira/GameRecommendations.swift     | 17 +++--
+ app/Madeira/WineProcessBridge.m           |  7 +-
+ build/ntdll-unix/virtual_ios.c            | 59 ++++++++++++-----
+ build/tools/gen-config-catalog.py         |  7 ++
+ docs/UBISOFT.md                           |  9 ++-
+ tests/host/check-pool-code-policy.py      | 80 +++++++++++++++++------
+ 7 files changed, 132 insertions(+), 48 deletions(-)
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 1f4a3f4..f9202c8 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -476,6 +476,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_DEFER_FREE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "0: a FEX code buffer released while a thread runs in it is refused and stays live, as before", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_EXIT_RECLAIM", title: "Return an exited program's code buffers", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "On by default. When a program of the session exits (a launcher restarting itself, RockstarService.exe, a setup step), the emulator's code buffers it held go back to the JIT pool: reusable 3 seconds later, once no thread runs in them. Before, they stayed in use until Madeira closed, and a game started after many such exits got 16 MB code buffers and ran slowly. 0 keeps them in use, as before.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_FOREGROUND", title: "Code buffers for the program you launched", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: programs outside the launched program's folder (env.MADEIRA_GAME_FOLDER: a launcher, its helpers, Steam's client) get FEX code buffers of at most 16 MB, also from free ones; a buffer the launched program freed or left at exit is kept for it for 120 s; and env.MADEIRA_POOL_CARVE_MERGE is on. For a game behind a launcher whose helpers would otherwise fill the pool first (Far Cry 3 and Far Cry 4 behind Ubisoft Connect). Set it in the game's own file; read at each new buffer; [pool-fg] logs each program's class.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM", title: "The launched folder's one program that keeps its code buffers", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "Unset: every program in the launched folder keeps its code buffers (env.MADEIRA_POOL_CODE_FOREGROUND). An image file name, such as upc.exe: only that program does, and the folder's other programs are held to 16 MB as well, for a launcher started on its own whose helpers share its folder (Ubisoft Connect). Set it in the program's own file; read at each new buffer; cleared when the session ends.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_KEEP_BIG", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "0: a code buffer request takes the smallest free buffer that fits, however much larger, as before", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_HEAD_RESERVE_MB", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "48 to 256 MB of image headroom in the FEX pool-tail budget; 48/default keeps the existing policy. Region C is unchanged.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_LOW_IMAGES", title: "Small images in spare code-buffer space", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. If the normal JIT image allocation fails, copies up to 16 MB may use unallocated region C, preserving 4 MB for code buffers. Requires pool-low; 64-bit processes only. Does not shrink live buffers or the pool-low-margin.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index 2ac2d3c..6dbe0a3 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -1582,13 +1582,14 @@ extension GameRecommendations {
+         avx: true, nvidia: false, wineVCRT: false)
+ 
+     /// Ubisoft Connect (UbisoftConnect.exe, which starts the 32-bit upc.exe), on its own or as the launcher a Ubisoft
+-    /// game's Steam install script installs (docs/UBISOFT.md). Device-tested on an iPhone18,2 (2026-11-10): it signs in
+-    /// and starts Far Cry 3 and Far Cry 4. Its write into its own code (env.MADEIRA_SELF_WRITE) and its Chromium switches
+-    /// (env.MADEIRA_UBI_CEF) are on by default. WOA_RECHECK re-checks an infinite wait on an address every second, so a
+-    /// wake the 32-bit client misses only delays it. Started from the library, it opened only in the Wine desktop with
+-    /// Windows services started first (launchMode, startServices), and in one 592 MB pool region it ran out of code
+-    /// buffers right after signing in (2 of 3 starts, "JIT pool exhausted"); with pool-split (864 MB in two regions) it
+-    /// did not.
++    /// game's Steam install script installs (docs/UBISOFT.md). Device-tested on an iPhone18,2 (2026-11-11): it signs in
++    /// and starts Far Cry 3 and Far Cry 4. It opens only in the Wine desktop with Windows services started first
++    /// (launchMode, startServices). With no game in front, its UplayService.exe and UplayWebCore.exe helpers would take
++    /// full-size code buffers until upc.exe runs out ("JIT pool exhausted"): POOL_CODE_FOREGROUND with
++    /// POOL_CODE_FOREGROUND_PROGRAM = upc.exe keeps the client's budget and holds the others to 16 MB, as behind a game.
++    /// WOA_RECHECK keeps a wake-up the 32-bit client misses from stopping it. env.MADEIRA_SELF_WRITE and
++    /// env.MADEIRA_UBI_CEF, which it needs, are on by default. A game started from its window runs with this list, its
++    /// code buffers held to 16 MB as well.
+     static let ubisoftConnect = GameRecommendation(
+         id: "ubisoft-connect", title: "Ubisoft Connect", version: 1,
+         config: """
+@@ -1597,6 +1598,8 @@ extension GameRecommendations {
+         pool-split = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         env.MADEIRA_WOA_RECHECK = 1
++        env.MADEIRA_POOL_CODE_FOREGROUND = 1
++        env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM = upc.exe
+         # The defaults this list was tested with (upstream's differ).
+         env.MADEIRA_FREE_DELAY_MS = 2000
+         env.MADEIRA_CTX_CPU_AREA = 2
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 66ac4e9..a7210de 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2768,9 +2768,10 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook-zone and self-write choices end with its session */
+         /* the code-buffer policy and the launched program's folder are per launch */
+         unsetenv("MADEIRA_POOL_CARVE_MERGE"); unsetenv("MADEIRA_POOL_CODE_FOREGROUND"); unsetenv("MADEIRA_GAME_FOLDER");
+-        unsetenv("MADEIRA_APC_BUSY_QUEUE");    /* the Dock sets it for a Ubisoft game's session (ContentView.startDock) */
+-        unsetenv("MADEIRA_KILL_REAP"); unsetenv("MADEIRA_UBI_CEF");   /* a game's teardown rule, and its 0, are its own */
+-        unsetenv("MADEIRA_SLEEP_KERNEL_APC"); unsetenv("MADEIRA_WOA_RECHECK");   /* a game's sleep and wait rules are its own */
++        unsetenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM");   /* set by a launcher's own list (Ubisoft Connect) */
++        unsetenv("MADEIRA_APC_BUSY_QUEUE");    /* the Dock sets it for a shared launcher's session (ContentView.startDock) */
++        unsetenv("MADEIRA_KILL_REAP"); unsetenv("MADEIRA_UBI_CEF");   /* a game's kill-reap and ubi-cef choices end with its session */
++        unsetenv("MADEIRA_SLEEP_KERNEL_APC"); unsetenv("MADEIRA_WOA_RECHECK");   /* a game's sleep and wait rules end with its session */
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+         /* madeira-bcd: the server's per-launch switches end with the session */
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 6a97ab1..de67a7c 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -346,17 +346,18 @@ static size_t ios_pool_code_cap( size_t total, size_t head, size_t tail,
+ /* pool-code-policy-test:begin (tests/host/check-pool-code-policy.py compiles this region) */
+ /* pool-fg (env.MADEIRA_POOL_CODE_FOREGROUND = 1; default off): code buffers for the program being played.
+  *
+- * ios_pool_code_cap above is first come, first served: it sees the pool's cursors and nothing about who is asking. With a launcher
+- * in front of the game, the launcher's helpers start first and take 64 to 128 MB buffers each, and the game, which starts last, is
+- * capped at 16 MB or does not fit at all (Ubisoft Connect with Far Cry 3: about 450 MB of code buffers held by the launcher stack
+- * when the game asked; with Far Cry 4 the pool's image head and code tail met while the game loaded its DLLs).
+- *
+- * The app knows which program the player launched: it publishes that program's folder for the session in MADEIRA_GAME_FOLDER (a Steam
+- * game's install folder, else the folder of the library entry's program). With the switch, a process whose image lies inside it
+- * keeps the pool's budget cap, and the cap lift for a ready free carve; every other process of the session is held to
+- * IOS_POOL_OTHER_MAX per buffer, free carves included (the switch turns on MADEIRA_POOL_CARVE_MERGE's cut as well, so such a request
+- * gets a piece of that size from a larger free carve). A buffer the program being played freed, or left behind when it exited, is not
+- * handed to another program for IOS_POOL_FG_HOLD_SEC: its next generation, or the game's restart through a launcher, takes it back. */
++ * ios_pool_code_cap above is first come, first served, so a launcher's helpers, which start first, take buffers of up to 128 MB
++ * and leave the game 16 MB or nothing (Ubisoft Connect with Far Cry 3). With the switch, a process whose image lies in
++ * MADEIRA_GAME_FOLDER (the app publishes it: a Steam game's install folder, else the folder of the library entry's program)
++ * keeps the budget cap and the cap lift for a ready free carve; every other process gets at most IOS_POOL_OTHER_MAX per buffer,
++ * free carves included (the switch also turns on MADEIRA_POOL_CARVE_MERGE's cut, so such a request gets a piece of that size
++ * from a larger free carve). A buffer the program being played freed, or left behind when it exited, is not handed to another
++ * program for IOS_POOL_FG_HOLD_SEC, so its next generation, or the game's restart through a launcher, takes it back.
++ *
++ * env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM names one program of the folder (an image file name, "upc.exe") for a launcher started
++ * on its own, whose helpers share its folder: only that program keeps the budget and the folder's other programs are held as well
++ * (Ubisoft Connect from the library, whose UplayService.exe and UplayWebCore.exe otherwise fill the tail before upc.exe has
++ * loaded its main window). */
+ #define IOS_POOL_OTHER_MAX   (16u << 20)
+ #define IOS_POOL_FG_HOLD_SEC 120
+ 
+@@ -399,6 +400,28 @@ static int ios_pool_path_in_folder( const WCHAR *path, size_t len, const char *f
+     return path[n] == '\\' || path[n] == '/';
+ }
+ 
++/* 1 when the last component of the image path `path` (len WCHARs) is `name`, ASCII case ignored. A name that is empty, holds a
++ * separator or a character outside ASCII matches nothing. */
++static int ios_pool_path_is_program( const WCHAR *path, size_t len, const char *name )
++{
++    size_t n, k, base = 0;
++
++    if (!path || !name || !(n = strlen( name ))) return 0;
++    for (k = 0; k < n; k++)
++        if ((unsigned char)name[k] >= 0x80 || name[k] == '\\' || name[k] == '/') return 0;
++    for (k = 0; k < len; k++) if (path[k] == '\\' || path[k] == '/') base = k + 1;
++    if (len - base != n) return 0;
++    for (k = 0; k < n; k++)
++    {
++        WCHAR c = path[base + k], w = (unsigned char)name[k];
++
++        if (c >= 'A' && c <= 'Z') c += 32;
++        if (w >= 'A' && w <= 'Z') w += 32;
++        if (c != w) return 0;
++    }
++    return 1;
++}
++
+ /* 1 when a free carve last handed to the program being played (carve_fg), freed or retired at `freed_at`, is held back from the
+  * caller, another program of a session with the policy on (caller_other). */
+ static int ios_pool_fg_held( int caller_other, int carve_fg, time_t freed_at, time_t now )
+@@ -5615,11 +5638,11 @@ USHORT ios_cur_image_info_machine(void)
+     return ios_cur_image_info()->Machine;
+ }
+ 
+-/* pool-fg: the calling pseudo-process's class for its code buffers: IOS_POOL_FG_OFF when the policy is off for this session
+- * (no env.MADEIRA_POOL_CODE_FOREGROUND = 1, or no usable game folder in MADEIRA_GAME_FOLDER), else IOS_POOL_FG_GAME when its image lies in
+- * the game folder and IOS_POOL_FG_OTHER when not. Its image path is read lock-free from its own PEB, as ios_thread_stack_floor does;
+- * an unreadable path counts as another program. Both variables are read at each new carve (a few hundred per session), so a later
+- * session of the same app run sees its own. One [pool-fg] line per process. */
++/* pool-fg: the calling pseudo-process's class for its code buffers: IOS_POOL_FG_OFF when the policy is off for this session (no
++ * env.MADEIRA_POOL_CODE_FOREGROUND = 1, or no usable folder in MADEIRA_GAME_FOLDER), else IOS_POOL_FG_GAME when its image lies in
++ * the game folder (and, with env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM, is that program) and IOS_POOL_FG_OTHER when not or when
++ * the path cannot be read. The image path is read lock-free from its own PEB, as ios_thread_stack_floor does. The variables are
++ * read at each new carve, so a later session of the same app run sees its own. One [pool-fg] line per process. */
+ enum { IOS_POOL_FG_OFF = 0, IOS_POOL_FG_OTHER = 1, IOS_POOL_FG_GAME = 2 };
+ static int ios_pool_fg_class(void)
+ {
+@@ -5627,6 +5650,7 @@ static int ios_pool_fg_class(void)
+     static ULONG logged_pid[64];
+     static unsigned int logged_n;
+     const char *on = getenv( "MADEIRA_POOL_CODE_FOREGROUND" ), *env = getenv( "MADEIRA_GAME_FOLDER" );
++    const char *program = getenv( "MADEIRA_POOL_CODE_FOREGROUND_PROGRAM" );
+     char folder[1024], name[48];
+     size_t n, len = 0, k, base = 0;
+     const WCHAR *path = NULL;
+@@ -5642,7 +5666,8 @@ static int ios_pool_fg_class(void)
+     if (!(n = ios_pool_game_folder_len( folder ))) return IOS_POOL_FG_OFF;
+     pp = peb ? peb->ProcessParameters : NULL;
+     if (pp) { path = pp->ImagePathName.Buffer; len = pp->ImagePathName.Length / sizeof(WCHAR); }
+-    cls = ios_pool_path_in_folder( path, len, folder, n ) ? IOS_POOL_FG_GAME : IOS_POOL_FG_OTHER;
++    cls = ios_pool_path_in_folder( path, len, folder, n ) &&
++          (!program || !*program || ios_pool_path_is_program( path, len, program )) ? IOS_POOL_FG_GAME : IOS_POOL_FG_OTHER;
+     pthread_mutex_lock( &log_lock );
+     for (i = 0; i < logged_n && logged_pid[i] != pid; i++) ;
+     if (i == logged_n && logged_n < 64)
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 8910ff9..f199024 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -835,6 +835,13 @@ OVERLAY = {
+                         "the pool first (Far Cry 3 and Far Cry 4 behind Ubisoft Connect). Set it in the game's own file; "
+                         "read at each new buffer; [pool-fg] logs each program's class.",
+                 "sources": ["build/ntdll-unix/virtual_ios.c"]},
++    "env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM": {"category": "Memory & JIT pool", "kind": "text", "default": "",
++                "title": "The launched folder's one program that keeps its code buffers",
++                "note": "Unset: every program in the launched folder keeps its code buffers (env.MADEIRA_POOL_CODE_FOREGROUND). "
++                        "An image file name, such as upc.exe: only that program does, and the folder's other programs are held "
++                        "to 16 MB as well, for a launcher started on its own whose helpers share its folder (Ubisoft Connect). "
++                        "Set it in the program's own file; read at each new buffer; cleared when the session ends.",
++                "sources": ["build/ntdll-unix/virtual_ios.c"]},
+     "env.MADEIRA_GAME_FOLDER": {"category": "Memory & JIT pool",
+                 "note": "Set by the app at each launch: the folder of the program the player launched (a Steam game's "
+                         "install folder, else the folder of the library entry's program), for "
+diff --git a/docs/UBISOFT.md b/docs/UBISOFT.md
+index 980afbe..5a2356c 100644
+--- a/docs/UBISOFT.md
++++ b/docs/UBISOFT.md
+@@ -30,7 +30,14 @@ Ubisoft Connect can also be added to the library on its own
+ (`C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe`),
+ for example to sign in before a game. Its list starts it in the Wine desktop
+ with Windows services first; without them it did not open. It is slow, and
+-the first sign-in can take a while.
++the first sign-in can take a while. With no game in front, its client
++(`upc.exe`), the two UplayService.exe processes and the browser's
++UplayWebCore.exe processes all took full-size code buffers, and the client ran
++out of them while loading its main window. So the list keeps the client's
++budget and holds the launcher's other programs to 16 MB, as in a game session
++(`env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM = upc.exe`). Start games from their
++own entry: a game started from this window runs with Ubisoft Connect's
++settings, its code buffers held to 16 MB as well.
+ 
+ The games and Ubisoft Connect's processes together need more code buffers than
+ one JIT pool region holds, so the three lists turn on the split pool
+diff --git a/tests/host/check-pool-code-policy.py b/tests/host/check-pool-code-policy.py
+index 9205de9..bf664c2 100755
+--- a/tests/host/check-pool-code-policy.py
++++ b/tests/host/check-pool-code-policy.py
+@@ -10,25 +10,23 @@ are at most 16 MB, and a buffer the game freed or left behind is held for it for
+ buffer a relaunched Far Cry 4 needs.
+ 
+ Checks:
+-  1. the pool-code-policy-test region and ios_pool_fg_class, with a scripted TEB/PEB per process: OFF unless
+-     env.MADEIRA_POOL_CODE_FOREGROUND is exactly "1" and MADEIRA_GAME_FOLDER is usable (not unset, empty, a drive root, non-ASCII
+-     or too long); GAME for an image inside the folder (ASCII case ignored, '/' and '\\' alike, a separator must follow:
+-     "Far Cry 3" does not hold "Far Cry 3 Blood Dragon"), else OTHER (also with no TEB or no process parameters); both
+-     variables read at each call; one [pool-fg] line per process; the hold ends at exactly 120 s;
+-  2. the real EC_CODE allocation prefix, MEM_RELEASE carve block, merge, cut and exit retire with the real class, on a model of
+-     the pool (-Wall -Wextra -Werror, and ASan + UBSan): another program is clamped to 16 MB before the budget, gets no cap
+-     lift for a ready free 128 MB carve but a 16 MB piece cut from it, while the game gets the lift (and so does everyone with
+-     the switch unset or no game folder); region C's room is no way past the 16 MB either; a carve the game freed is not
+-     another program's for 120 s, the game takes it back at once; a run merged from the game's carve and another program's
+-     keeps the hold until the game's carve's own 120 s end, and a spent hold is not renewed by such a merge; a new or reused carve takes its
+-     holder's class; Far Cry 4 relaunched through Ubisoft Connect: FarCry4.exe #1 exits leaving 128 MB, upc.exe asks 22 s
+-     later and gets 16 MB elsewhere, FarCry4.exe #2 gets the 128 MB back (with the switch unset upc.exe takes it, the game
+-     starts on 16 MB);
+-  3. wiring: every new carve of the tail and region C paths takes the caller's class (the model's tail stands in for the
+-     production one); the catalog documents the key (off by default), a list may set it, the session end clears it and
+-     MADEIRA_GAME_FOLDER.
+-NOT covered: the app's launch paths beyond the lines that publish the folder; reading a live PEB; fresh tail placement (a model: bump down
+-from the pool's end, no holes); thread scans (stubs); the log text beyond the [pool-fg] count; a device run.
++  1. ios_pool_fg_class and the pool-code-policy-test region, with a scripted TEB/PEB per process: OFF unless the switch is
++     exactly "1" and MADEIRA_GAME_FOLDER is usable (set, not a drive root, ASCII, not too long); GAME for an image inside the
++     folder (ASCII case ignored, '/' and '\\' alike, a separator must follow: "Far Cry 3" does not hold "Far Cry 3 Blood
++     Dragon"), else OTHER (also with no TEB or no process parameters); with env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM only that
++     file name inside the folder is GAME, and a name with a separator or outside ASCII matches nothing; both variables read at
++     each call; one [pool-fg] line per process; the hold ends at exactly 120 s;
++  2. the real EC_CODE allocation prefix, MEM_RELEASE carve block, merge, cut and exit retire on a model of the pool
++     (-Wall -Wextra -Werror, and ASan + UBSan): another program is clamped to 16 MB before the budget (no cap lift, and region
++     C's room does not lift it) and gets a 16 MB piece of a free 128 MB carve, while the game, and everyone with the policy
++     off, gets the lift; a carve the game freed is held from other programs for 120 s, also across a merge, and a spent hold
++     is not renewed; a new or reused carve takes its holder's class; Far Cry 4 relaunched through Ubisoft Connect gets its
++     128 MB back (with the switch unset upc.exe takes it and the game starts on 16 MB);
++  3. wiring: every new carve of the tail and region C paths takes the caller's class; both keys in the catalog and cleared at
++     the session end with MADEIRA_GAME_FOLDER; the app publishes the game folder; Ubisoft Connect's list sets the program key.
++Not covered: the app's launch paths beyond the lines that publish the folder; reading a live PEB; fresh tail placement (a
++model: bump down from the pool's end, no holes); thread scans (stubs); the log text beyond the [pool-fg] count.
++Needs python3 and a C compiler.
+ """
+ from pathlib import Path
+ import os, re, shutil, subprocess, sys, tempfile
+@@ -88,7 +86,8 @@ enum { STATUS_NO_MEMORY = -1, STATUS_SUCCESS = 0, FALLBACK_TAIL = 2, FALL_THROUG
+ #define LOW (64 * MB)
+ #define FC4_DIR "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Far Cry 4"
+ #define FC4_EXE FC4_DIR "\\bin\\FarCry4.exe"
+-#define UPC_EXE "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe"
++#define UC_DIR "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher"
++#define UPC_EXE UC_DIR "\\upc.exe"
+ ''' + define("IOS_POOL_LOW_CARVE_MAX") + define("IOS_POOL_REUSE_GRACE_SEC") + r'''
+ static time_t fake_now;
+ static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
+@@ -232,6 +231,42 @@ static void free_128_at_floor(void)   /* a ready free 128 MB carve; the budget a
+ static struct proc game, upc, fc4b;
+ static int class_of(TEB *teb) { cur = teb; return ios_pool_fg_class(); }
+ 
++/* env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM: Ubisoft Connect from the library, whose helpers live in its own folder. */
++static void program_rule(void)
++{
++    static const char *const nothing[] = { "x\\upc.exe", "u/pc.exe", "upc.ex", "pc.exe", "\xc3\xbcpc.exe" };
++    static struct proc client, service, renderer, other_upc, longer;
++    unsigned k;
++
++    make(&client, 0x3b0, UPC_EXE);
++    make(&service, 0x3b4, UC_DIR "\\UplayService.exe");
++    make(&renderer, 0x3b8, UC_DIR "\\UplayWebCore.exe");
++    make(&other_upc, 0x3bc, "C:\\Other\\upc.exe");
++    make(&longer, 0x3c0, UC_DIR "\\xupc.exe");
++    setenv("MADEIRA_GAME_FOLDER", UC_DIR, 1);
++    unsetenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM");
++    CHECK(class_of(&client.teb) == IOS_POOL_FG_GAME && class_of(&service.teb) == IOS_POOL_FG_GAME);
++    setenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM", "", 1);
++    CHECK(class_of(&service.teb) == IOS_POOL_FG_GAME && class_of(&renderer.teb) == IOS_POOL_FG_GAME);
++    setenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM", "upc.exe", 1);
++    CHECK(class_of(&client.teb) == IOS_POOL_FG_GAME);
++    CHECK(class_of(&service.teb) == IOS_POOL_FG_OTHER && class_of(&renderer.teb) == IOS_POOL_FG_OTHER);
++    CHECK(class_of(&other_upc.teb) == IOS_POOL_FG_OTHER && class_of(&longer.teb) == IOS_POOL_FG_OTHER);
++    CHECK(class_of(NULL) == IOS_POOL_FG_OTHER);
++    setenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM", "UPC.EXE", 1);
++    CHECK(class_of(&client.teb) == IOS_POOL_FG_GAME && class_of(&service.teb) == IOS_POOL_FG_OTHER);
++    for (k = 0; k < sizeof(nothing) / sizeof(nothing[0]); k++)
++    {
++        setenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM", nothing[k], 1);
++        CHECK(class_of(&client.teb) == IOS_POOL_FG_OTHER && class_of(&service.teb) == IOS_POOL_FG_OTHER);
++    }
++    CHECK(ios_pool_path_is_program(client.path, client.pp.ImagePathName.Length / sizeof(WCHAR), "upc.exe") && !ios_pool_path_is_program(NULL, 0, "upc.exe"));
++    unsetenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM");
++    puts("PASS: with a program named, only that program of the folder is the game (its file name, ASCII case ignored); the "
++         "folder's other programs, the same name elsewhere and a name with a separator or outside ASCII are not; unset or "
++         "empty keeps the folder rule");
++}
++
+ static void classes(void)
+ {
+     static const char *const off[] = { "", "0", "11", "1 ", " 1", "true" };
+@@ -285,6 +320,7 @@ static void classes(void)
+         CHECK(class_of(NULL) == IOS_POOL_FG_OTHER);
+     }
+     CHECK(fg_lines - lines == 7);                             /* one line per process, however often asked */
++    program_rule();
+     unsetenv("MADEIRA_POOL_CODE_FOREGROUND");
+     CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF);
+     puts("PASS: the class: only \"1\" with a usable game folder; inside it (case, '/' and '\\' alike, a separator after) "
+@@ -472,6 +508,10 @@ check("the catalog documents the key, off by default; the session end clears it
+       re.search(r'"env\.MADEIRA_POOL_CODE_FOREGROUND": \{[^}]*"default": "0"', gen) is not None
+       and re.search(r'key: "env\.MADEIRA_POOL_CODE_FOREGROUND"[^\n]*defaultValue: "0"', cat) is not None
+       and 'unsetenv("MADEIRA_POOL_CODE_FOREGROUND");' in bridge and 'unsetenv("MADEIRA_GAME_FOLDER");' in bridge)
++check("the program key: in the catalog (unset by default), cleared at the session end, set by Ubisoft Connect's list",
++      re.search(r'key: "env\.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM"[^\n]*defaultValue: ""', cat) is not None
++      and 'unsetenv("MADEIRA_POOL_CODE_FOREGROUND_PROGRAM");' in bridge
++      and "env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM = upc.exe" in (root / "app/Madeira/GameRecommendations.swift").read_text())
+ check("the app publishes the game folder: a library launch (set or cleared), a Dock start (the game's install folder)",
+       'if let gameFolder { setenv("MADEIRA_GAME_FOLDER", gameFolder, 1) } else { unsetenv("MADEIRA_GAME_FOLDER") }' in lib
+       and 'return steamAppID != nil ? windowsPath : Self.folder(of: launchWindowsPath)' in lib
+-- 
+2.43.0
+

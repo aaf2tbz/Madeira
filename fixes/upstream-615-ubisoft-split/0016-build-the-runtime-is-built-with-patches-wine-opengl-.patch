@@ -1,0 +1,269 @@
+From 2065cf09c6b42d6bf867af4f8a9a6830d7eec6be Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Tue, 10 Nov 2026 01:43:43 +0000
+Subject: [PATCH 16/19] build: the runtime is built with
+ patches/wine-opengl-winios.patch
+
+docs/BUILDING.md had this patch as a step by hand ("Before step 3,
+apply the Wine patch"), and no script applied it, so the CI runtime
+built opengl32 from the pinned tree without it:
+- the ARM64EC opengl32.dll of a CI IPA keeps Wine's 0x7a800000 image
+  base (the tracked DLL, built with the patch, has 0x180000000), the
+  base the patch notes as the one where its thunks lost the TEB;
+- the 32-bit thunks of opengl32's unix side dereference guest addresses
+  without the window base: Far Cry 3's 32-bit updater faults in
+  wow64_thread_attach on its first opengl32 load, reading its guest
+  TEB's address as a host one.
+
+patches/apply.sh applies patches/wine-*.patch to the wine working tree,
+as build/dxmt-patches/apply.sh does for dxmt: an applied patch is
+skipped, one that does not apply fails the build, and --revert takes
+them out. build/windows-runtime/build.sh runs it before building Wine,
+build/ntdll-unix/build.sh before compiling opengl32's unix side, and the
+Windows runtime's cache key covers patches/. docs/BUILDING.md says so.
+
+check-wine-patches.py: both calls and their order, the cache key, the
+script against a scratch repository (apply, skip, revert, a patch that
+does not apply), and the patch against the checked-out wine.
+check-runtime-components.py passes.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ build/ntdll-unix/build.sh           |   5 +-
+ build/windows-runtime/build.sh      |   2 +
+ docs/BUILDING.md                    |   4 +-
+ patches/apply.sh                    |  41 +++++++++++
+ tests/host/check-wine-patches.py    | 110 ++++++++++++++++++++++++++++
+ tools/build/runtime-components.json |   1 +
+ 6 files changed, 160 insertions(+), 3 deletions(-)
+ create mode 100755 patches/apply.sh
+ create mode 100644 tests/host/check-wine-patches.py
+
+diff --git a/build/ntdll-unix/build.sh b/build/ntdll-unix/build.sh
+index 2a43bd4..51ba55b 100755
+--- a/build/ntdll-unix/build.sh
++++ b/build/ntdll-unix/build.sh
+@@ -168,7 +168,10 @@ if [ ${#GNUTLS_DEFS[@]} -gt 0 ]; then
+     done
+ fi
+ # OpenGL: opengl32's unix side (wrappers + generated thunks). It dispatches to
+-# win32u's WGL layer, whose iOS driver is build/win32u-unix/opengl_ios.c.
++# win32u's WGL layer, whose iOS driver is build/win32u-unix/opengl_ios.c. The
++# wow64 thunks convert guest pointers only with patches/wine-opengl-winios.patch,
++# which patches/apply.sh puts in the wine working tree (skipped when present).
++bash "$REPO_ROOT/patches/apply.sh"
+ compile_unixlib "$WINE_SRC/dlls/opengl32/unix_wgl.c" "opengl32_wgl" "opengl32" \
+     -I"$WINE_SRC/dlls/opengl32"
+ compile_unixlib "$WINE_SRC/dlls/opengl32/unix_thunks.c" "opengl32_thunks" "opengl32" \
+diff --git a/build/windows-runtime/build.sh b/build/windows-runtime/build.sh
+index 1307e2e..d081df0 100755
+--- a/build/windows-runtime/build.sh
++++ b/build/windows-runtime/build.sh
+@@ -6,6 +6,8 @@ R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ TC="$R/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin"
+ export PATH="$TC:$PATH"
+ export JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
++# This repository's Wine changes (patches/apply.sh): opengl32.dll's image base.
++bash "$R/patches/apply.sh"
+ bash "$R/tools/build/build-wine.sh"
+ modules=()
+ while IFS= read -r name; do
+diff --git a/docs/BUILDING.md b/docs/BUILDING.md
+index 3f446d7..e8d6631 100644
+--- a/docs/BUILDING.md
++++ b/docs/BUILDING.md
+@@ -93,14 +93,14 @@ git-ignored and consumed by the app project.
+ 6. App: `xcodebuild -project app/Madeira.xcodeproj -scheme Madeira -destination 'generic/platform=iOS' -allowProvisioningUpdates build` (Debug is the configuration that runs the games; Release builds have crashed the guest), then zip `Payload/Madeira.app` into an IPA and sideload. Verified this session on the development machine.
+ 7. WoW64 (32-bit programs, optional): `build/wine-i386/build.sh` (i386 Wine farm
+ 6. OpenGL and LOVE games:
+-   - Before step 3, apply the Wine patch: `git -C wine apply ../patches/wine-opengl-winios.patch`. Then rebuild the tracked `opengl32.dll` with `build/wine-pe/build-modules.sh opengl32`.
++   - The Wine patch `patches/wine-opengl-winios.patch` is applied to the wine working tree by `patches/apply.sh`, which `build/windows-runtime/build.sh` and `build/ntdll-unix/build.sh` (step 3) run first; a patch already applied is skipped, and `patches/apply.sh --revert` takes it out. To rebuild only the tracked `opengl32.dll`, run `patches/apply.sh`, then `build/wine-pe/build-modules.sh opengl32`.
+    - `build/luajit-x64/build.sh` -> `app/Madeira/compat/love/lua51.dll`, needed for LOVE games.
+    - `build/moltenvk-ios/build.sh`, then `build/mesa-ios/build.sh` -> `app/Madeira/gl/`, the desktop OpenGL backend. Optional: without it the app uses OpenGL ES. The script applies every file in `build/mesa-ios/patches` once (a `.madeira-applied-*` marker in the Mesa source records it), so an existing Mesa tree picks up a new patch on the next run.
+    - 32-bit OpenGL games (id Tech 3: Jedi Academy, Jedi Outcast, Quake III) need all of: the regenerated wow64 thunks in `wine-opengl-winios.patch` (from `dlls/opengl32/make_opengl`; to regenerate, run `perl make_opengl` in `wine/dlls/opengl32`, which downloads the pinned Khronos registry files into `~/.cache/wine`), `build/ntdll-unix` rebuilt, and Mesa patch `0004` (Zink on MoltenVK: fragment inputs Metal can link, and no crash when a pipeline fails). They need the desktop OpenGL (Zink) backend; fixed-function OpenGL does not exist in OpenGL ES. A 32-bit process gets `GL_EXTENSIONS` cut to 3072 bytes, because these engines copy it into a fixed buffer; `env.MADEIRA_GL_EXTENSIONS_MAX` in madeira.cfg sets another limit (0 = none).
+    - Each script says what source to download if it is missing. Verified on the development machine.
+    `faultrep.dll` (Windows Error Reporting stubs; Wine's faultrep lacks `WerReportHang`, and Ghost of Tsushima imports it): `build/faultrep/build.sh`.
+ 6. OpenGL games:
+-   - Before step 3, apply the Wine patch: `git -C wine apply ../patches/wine-opengl-winios.patch`. Then rebuild the tracked `opengl32.dll` with `build/wine-pe/build-modules.sh opengl32`.
++   - The Wine patch `patches/wine-opengl-winios.patch` is applied to the wine working tree by `patches/apply.sh`, which `build/windows-runtime/build.sh` and `build/ntdll-unix/build.sh` (step 3) run first; a patch already applied is skipped, and `patches/apply.sh --revert` takes it out. To rebuild only the tracked `opengl32.dll`, run `patches/apply.sh`, then `build/wine-pe/build-modules.sh opengl32`.
+    - `build/moltenvk-ios/build.sh`, then `build/mesa-ios/build.sh` -> `app/Madeira/gl/`, the desktop OpenGL backend. Optional: without it the app uses OpenGL ES. The script applies every file in `build/mesa-ios/patches` once (a `.madeira-applied-*` marker in the Mesa source records it), so an existing Mesa tree picks up a new patch on the next run.
+    - 32-bit OpenGL games (id Tech 3: Jedi Academy, Jedi Outcast, Quake III) need all of: the regenerated wow64 thunks in `wine-opengl-winios.patch` (from `dlls/opengl32/make_opengl`; to regenerate, run `perl make_opengl` in `wine/dlls/opengl32`, which downloads the pinned Khronos registry files into `~/.cache/wine`), `build/ntdll-unix` rebuilt, and Mesa patch `0004` (Zink on MoltenVK: fragment inputs Metal can link, and no crash when a pipeline fails). They need the desktop OpenGL (Zink) backend; fixed-function OpenGL does not exist in OpenGL ES. A 32-bit process gets `GL_EXTENSIONS` cut to 3072 bytes, because these engines copy it into a fixed buffer; `env.MADEIRA_GL_EXTENSIONS_MAX` in madeira.cfg sets another limit (0 = none).
+    - Each script says what source to download if it is missing. Verified on the development machine.
+diff --git a/patches/apply.sh b/patches/apply.sh
+new file mode 100755
+index 0000000..e149602
+--- /dev/null
++++ b/patches/apply.sh
+@@ -0,0 +1,41 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++#
++# Applies this repository's Wine changes (patches/wine-*.patch, in order) to the
++# wine checkout before build/windows-runtime/build.sh and build/ntdll-unix/build.sh
++# build from it (patches/wine-opengl-winios.patch: opengl32.dll's image base and
++# the guest pointers of its 32-bit thunks).
++# As with build/dxmt-patches/apply.sh, the wine submodule and its repository are
++# not changed: the patches only touch the working tree, and a patch already
++# applied is skipped, so every build script can call this. `apply.sh --revert`
++# takes them out again. See docs/BUILDING.md.
++set -eu
++R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
++S="$R/wine"
++shopt -s nullglob
++patches=("$R"/patches/wine-*.patch)
++# Nothing to do without patches (and bash 3.2 under set -u rejects "${patches[@]}" when empty).
++[ ${#patches[@]} -gt 0 ] || exit 0
++if [ "${1:-}" = --revert ]; then
++    for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
++        p="${patches[$i]}"
++        if git -C "$S" apply --reverse --check "$p" 2>/dev/null; then
++            git -C "$S" apply --reverse "$p"
++            echo "wine-patches: reverted $(basename "$p")"
++        fi
++    done
++    exit 0
++fi
++for p in "${patches[@]}"; do
++    if git -C "$S" apply --reverse --check "$p" 2>/dev/null; then
++        echo "wine-patches: $(basename "$p") already applied"
++    elif git -C "$S" apply --check "$p" 2>/dev/null; then
++        git -C "$S" apply "$p"
++        echo "wine-patches: applied $(basename "$p")"
++    else
++        echo "wine-patches: $(basename "$p") does not apply on wine $(git -C "$S" rev-parse --short HEAD)" >&2
++        exit 1
++    fi
++done
+diff --git a/tests/host/check-wine-patches.py b/tests/host/check-wine-patches.py
+new file mode 100644
+index 0000000..0199ae4
+--- /dev/null
++++ b/tests/host/check-wine-patches.py
+@@ -0,0 +1,110 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""patches/apply.sh: this repository's Wine changes are built into the runtime.
++
++patches/apply.sh applies patches/wine-*.patch to the wine working tree before
++the runtime builds opengl32; without patches/wine-opengl-winios.patch the
++ARM64EC opengl32.dll keeps Wine's 0x7a800000 image base and the 32-bit thunks
++dereference guest addresses without the window base.
++
++Checks, without building Wine:
++  - build/windows-runtime/build.sh runs patches/apply.sh before it builds Wine,
++    and build/ntdll-unix/build.sh before it compiles opengl32's unix side;
++  - the Windows runtime's cache key covers patches/;
++  - apply.sh against a scratch git repository: applies, skips an applied
++    patch, reverts, and fails on a patch that does not apply;
++  - with the wine submodule checked out: the patch applies to the pinned
++    tree (or is already applied), and it carries the guest-pointer
++    conversion for get_teb64 and the ARM64EC image base.
++Needs python3, git and bash.
++"""
++from pathlib import Path
++import json
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++
++root = Path(__file__).resolve().parents[2]
++failures = 0
++
++
++def require(condition, label):
++    global failures
++    print(('PASS: ' if condition else 'FAIL: ') + label)
++    if not condition:
++        failures += 1
++
++
++apply_sh = root / 'patches/apply.sh'
++windows = (root / 'build/windows-runtime/build.sh').read_text(encoding='utf-8')
++unix = (root / 'build/ntdll-unix/build.sh').read_text(encoding='utf-8')
++patch = (root / 'patches/wine-opengl-winios.patch').read_text(encoding='utf-8')
++components = json.loads((root / 'tools/build/runtime-components.json').read_text(encoding='utf-8'))
++
++require(apply_sh.is_file() and os.access(apply_sh, os.X_OK), 'patches/apply.sh is there and executable')
++call = 'bash "$R/patches/apply.sh"\n'
++require(windows.count(call) == 1 and windows.index(call) < windows.index('bash "$R/tools/build/build-wine.sh"'),
++        'the Windows runtime applies the Wine patches before it builds Wine')
++call = 'bash "$REPO_ROOT/patches/apply.sh"\n'
++require(unix.count(call) == 1 and
++        unix.index(call) < unix.index('compile_unixlib "$WINE_SRC/dlls/opengl32/unix_wgl.c"') and
++        unix.index(call) < unix.index('compile_unixlib "$WINE_SRC/dlls/opengl32/unix_thunks.c"'),
++        'the iOS unix side applies them before it compiles opengl32')
++require('patches/**' in components['windows']['inputs'], "the Windows runtime's cache key covers patches/")
++require('-static inline TEB *get_teb64( ULONG teb32 )' in patch and
++        '+    TEB32 *teb32_ptr = ios_wow_host_ptr( teb32 );' in patch and
++        '-EXTRADLLFLAGS = -Wl,--image-base,0x7a800000' in patch,
++        'the OpenGL patch converts the guest TEB address and limits the low image base to x86 builds')
++
++
++def run(*args, cwd=None, check=True):
++    return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, check=check)
++
++
++# ---- apply.sh against a scratch repository laid out like this one
++with tempfile.TemporaryDirectory(prefix='madeira-wine-patches-') as tmp:
++    tmp = Path(tmp)
++    (tmp / 'patches').mkdir()
++    shutil.copy(apply_sh, tmp / 'patches/apply.sh')
++    wine = tmp / 'wine'
++    wine.mkdir()
++    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
++    subprocess.run(['git', 'init', '-q'], cwd=wine, check=True)
++    (wine / 'a.c').write_text('one\ntwo\n')
++    subprocess.run(['git', 'add', 'a.c'], cwd=wine, check=True)
++    subprocess.run(['git', 'commit', '-q', '-m', 'base'], cwd=wine, check=True, env=env)
++    (wine / 'a.c').write_text('one\nTWO\n')
++    diff = run('git', 'diff', cwd=wine).stdout
++    run('git', 'checkout', '--', 'a.c', cwd=wine)
++    (tmp / 'patches/wine-one.patch').write_text(diff)
++    first = run('bash', str(tmp / 'patches/apply.sh'), check=False)
++    require(first.returncode == 0 and 'applied wine-one.patch' in first.stdout and
++            (wine / 'a.c').read_text() == 'one\nTWO\n', 'applies a patch to the working tree')
++    again = run('bash', str(tmp / 'patches/apply.sh'), check=False)
++    require(again.returncode == 0 and 'already applied' in again.stdout and (wine / 'a.c').read_text() == 'one\nTWO\n',
++            'skips a patch already applied')
++    back = run('bash', str(tmp / 'patches/apply.sh'), '--revert', check=False)
++    require(back.returncode == 0 and (wine / 'a.c').read_text() == 'one\ntwo\n' and
++            run('git', 'status', '--porcelain', cwd=wine).stdout == '', '--revert leaves the tree as committed')
++    (wine / 'a.c').write_text('changed\n')
++    bad = run('bash', str(tmp / 'patches/apply.sh'), check=False)
++    require(bad.returncode != 0 and 'does not apply' in bad.stderr, 'a patch that does not apply fails the build')
++
++# ---- the pinned wine tree
++wine = root / 'wine'
++if (wine / 'dlls/opengl32/unix_private.h').is_file():
++    p = str(root / 'patches/wine-opengl-winios.patch')
++    forward = run('git', '-C', str(wine), 'apply', '--check', p, check=False).returncode == 0
++    applied = run('git', '-C', str(wine), 'apply', '--reverse', '--check', p, check=False).returncode == 0
++    require(forward or applied, 'the OpenGL patch applies to the checked-out wine (or is applied)')
++else:
++    print('SKIP: wine not checked out; the patch was not tried against the pin')
++
++if failures:
++    print('FAILURES: %d' % failures)
++    sys.exit(1)
++print('PASS: all Wine patch checks')
+diff --git a/tools/build/runtime-components.json b/tools/build/runtime-components.json
+index 81df841..1354c1f 100644
+--- a/tools/build/runtime-components.json
++++ b/tools/build/runtime-components.json
+@@ -43,6 +43,7 @@
+       "tools/build/build-llvm-ios.sh",
+       "build/dxmt-ios/build.sh",
+       "build/dxmt-patches/**",
++      "patches/**",
+       "madeira-d3d12/third_party/**",
+       "app/Madeira/d3d12/**",
+       "tools/build/build-runtime-component.sh",
+-- 
+2.43.0
+

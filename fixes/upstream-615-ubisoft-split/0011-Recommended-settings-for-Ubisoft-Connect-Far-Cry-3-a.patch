@@ -1,0 +1,285 @@
+From 0372f6f2b452935dae9e28b827a9702c4dbb7ad8 Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:40:28 +0000
+Subject: [PATCH 11/19] Recommended settings for Ubisoft Connect, Far Cry 3 and
+ Far Cry 4, and docs/UBISOFT.md
+
+Three lists in GameRecommendations.swift, recognised through
+steamTitles: Ubisoft Connect by its programs (UbisoftConnect.exe,
+upc.exe), Far Cry 3 by App ID 220240, its folder or FC3UpdaterSteam.exe
+inside a Steam library, and Far Cry 4 by App ID 298110, its folder or
+FarCry4.exe inside a Steam library. Each list's comment says why each
+line is there:
+- Ubisoft Connect: the split pool, the wait-on-address re-check, and
+  the Wine desktop with Windows services started first, without which it
+  does not open from the library;
+- Far Cry 3: DXMT's DXGI reporting an AMD adapter (with Apple's id the
+  game draws dark rectangles over the scene, DXVK issue 3758), the split
+  pool, no audio lead (its FAudio voices break up with it), and the
+  launcher lines: the launched program's code buffers, I/O completions
+  during sleeps, the re-check and the teardown of the copy the game
+  starter ends;
+- Far Cry 4: the same launcher lines, pure-x64 images without a pool
+  copy, the hook zone, the Xbox 360 controller identity, the split pool
+  and no audio lead.
+They end with the defaults they were tested with.
+
+docs/UBISOFT.md describes playing, the recommended lines, what is on by
+default, what is not supported, where the code lives and the checks.
+check-game-recommendations.py knows the three ids, the totals (55
+titles, 81 lists), their recognition, and that Far Cry 3 and 4 may turn
+the audio lead off.
+
+Device-tested on an iPhone18,2 (iOS 27.2) with Steam copies through the
+Dock: Far Cry 3 and Far Cry 4 sign in through Ubisoft Connect and play.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/GameRecommendations.swift    | 88 ++++++++++++++++++++++++
+ docs/UBISOFT.md                          | 86 +++++++++++++++++++++++
+ tests/host/check-game-recommendations.py | 16 +++--
+ 3 files changed, 186 insertions(+), 4 deletions(-)
+ create mode 100644 docs/UBISOFT.md
+
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index cd82989..2ac2d3c 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -1426,6 +1426,12 @@ extension GameRecommendations {
+                    programs: ["gmod.exe"], steamPrograms: [], list: garrysMod),
+         SteamTitle(appIDs: [2161700], folders: ["p3r"],
+                    programs: ["p3r.exe"], steamPrograms: [], list: persona3Reload),
++        SteamTitle(appIDs: [], folders: [],
++                   programs: ["ubisoftconnect.exe", "upc.exe"], steamPrograms: [], list: ubisoftConnect),
++        SteamTitle(appIDs: [220240], folders: ["far cry 3"],
++                   programs: [], steamPrograms: ["fc3updatersteam.exe"], list: farCry3),
++        SteamTitle(appIDs: [298110], folders: ["far cry 4"],
++                   programs: [], steamPrograms: ["farcry4.exe"], list: farCry4),
+         SteamTitle(appIDs: [980610], folders: ["quaver"],
+                    programs: ["quaver.exe"], steamPrograms: [], list: quaver),
+         SteamTitle(appIDs: [239140], folders: ["dying light"],
+@@ -1575,6 +1581,88 @@ extension GameRecommendations {
+         """,
+         avx: true, nvidia: false, wineVCRT: false)
+ 
++    /// Ubisoft Connect (UbisoftConnect.exe, which starts the 32-bit upc.exe), on its own or as the launcher a Ubisoft
++    /// game's Steam install script installs (docs/UBISOFT.md). Device-tested on an iPhone18,2 (2026-11-10): it signs in
++    /// and starts Far Cry 3 and Far Cry 4. Its write into its own code (env.MADEIRA_SELF_WRITE) and its Chromium switches
++    /// (env.MADEIRA_UBI_CEF) are on by default. WOA_RECHECK re-checks an infinite wait on an address every second, so a
++    /// wake the 32-bit client misses only delays it. Started from the library, it opened only in the Wine desktop with
++    /// Windows services started first (launchMode, startServices), and in one 592 MB pool region it ran out of code
++    /// buffers right after signing in (2 of 3 starts, "JIT pool exhausted"); with pool-split (864 MB in two regions) it
++    /// did not.
++    static let ubisoftConnect = GameRecommendation(
++        id: "ubisoft-connect", title: "Ubisoft Connect", version: 1,
++        config: """
++        # Madeira's recommended settings for Ubisoft Connect.
++        # Reset to Recommended, at the bottom of the game's settings, brings them back.
++        pool-split = 1
++        env.MADEIRA_EC_HOOK_TRACE = 0
++        env.MADEIRA_WOA_RECHECK = 1
++        # The defaults this list was tested with (upstream's differ).
++        env.MADEIRA_FREE_DELAY_MS = 2000
++        env.MADEIRA_CTX_CPU_AREA = 2
++        env.MADEIRA_WAIT_CHILDREN = 1
++        env.MADEIRA_JIT_DUMP = 0
++        """,
++        launchMode: "desktop", startServices: true)
++
++    /// Far Cry 3 (Steam App ID 220240, 32-bit), started through Madeira Dock and Ubisoft Connect (docs/UBISOFT.md).
++    /// Device-tested on an iPhone18,2 (2026-11-11): it signs in and plays. The dxmt line reports an AMD adapter to its
++    /// Direct3D 11 renderer, which with Apple's id draws dark rectangles over the scene (a vendor-dependent clear, DXVK
++    /// issue 3758); set Overall Quality to Custom first, since the Optimal preset reads the detected GPU. pool-split:
++    /// the game and Ubisoft Connect need more code buffers than one pool region holds. No audio lead: its FAudio voices
++    /// break up with it. The rest is for Ubisoft Connect in front: the game keeps its code buffers
++    /// (POOL_CODE_FOREGROUND), its launcher-pipe read completes during a sleep (SLEEP_KERNEL_APC), the client's waits
++    /// are re-checked (WOA_RECHECK), and the copy the game starter ends releases what it held (KILL_REAP).
++    static let farCry3 = GameRecommendation(
++        id: "far-cry-3", title: "Far Cry 3", version: 1,
++        config: """
++        # Madeira's recommended settings for Far Cry 3.
++        # Reset to Recommended, at the bottom of the game's settings, brings them back.
++        dxmt = dxgi.customVendorId=1002;dxgi.customDeviceId=7340
++        pool-split = 1
++        env.MADEIRA_EC_HOOK_TRACE = 0
++        env.MADEIRA_AUDIO_LEAD_MS = 0
++        env.MADEIRA_POOL_CODE_FOREGROUND = 1
++        env.MADEIRA_SLEEP_KERNEL_APC = 1
++        env.MADEIRA_WOA_RECHECK = 1
++        env.MADEIRA_KILL_REAP = 1
++        # The defaults this list was tested with (upstream's differ).
++        env.MADEIRA_FREE_DELAY_MS = 2000
++        env.MADEIRA_CTX_CPU_AREA = 2
++        env.MADEIRA_WAIT_CHILDREN = 1
++        env.MADEIRA_JIT_DUMP = 0
++        """)
++
++    /// Far Cry 4 (Steam App ID 298110, 64-bit), started through Madeira Dock and Ubisoft Connect (docs/UBISOFT.md).
++    /// Device-tested on an iPhone18,2 (2026-11-10): it signs in and plays, about 53 minutes at its 40 fps cap. FC64.dll
++    /// hooks ntdll and needs free address space right above it (X64_HOOK_ZONE). The game starter ends a suspended copy
++    /// of the game (KILL_REAP releases what it held), and the game keeps its code buffers while Ubisoft Connect's
++    /// processes get at most 16 MB each (POOL_CODE_FOREGROUND); pool-split, as for Far Cry 3. The game reads a controller
++    /// through XInput only after it finds an Xbox controller among the devices: PAD_MODE = xbox360 adds the device
++    /// Windows lists beside a wired Xbox 360 pad. Its audio breaks up with the audio lead, as Far Cry 3's. Ubisoft
++    /// Connect's lines are as Far Cry 3's.
++    static let farCry4 = GameRecommendation(
++        id: "far-cry-4", title: "Far Cry 4", version: 1,
++        config: """
++        # Madeira's recommended settings for Far Cry 4.
++        # Reset to Recommended, at the bottom of the game's settings, brings them back.
++        pool-split = 1
++        env.MADEIRA_EC_HOOK_TRACE = 0
++        env.MADEIRA_X64_IMAGE_NOCOPY = 1
++        env.MADEIRA_X64_HOOK_ZONE = 1
++        env.MADEIRA_POOL_CODE_FOREGROUND = 1
++        env.MADEIRA_SLEEP_KERNEL_APC = 1
++        env.MADEIRA_WOA_RECHECK = 1
++        env.MADEIRA_KILL_REAP = 1
++        env.MADEIRA_PAD_MODE = xbox360
++        env.MADEIRA_AUDIO_LEAD_MS = 0
++        # The defaults this list was tested with (upstream's differ).
++        env.MADEIRA_FREE_DELAY_MS = 2000
++        env.MADEIRA_CTX_CPU_AREA = 2
++        env.MADEIRA_WAIT_CHILDREN = 1
++        env.MADEIRA_JIT_DUMP = 0
++        """)
++
+     /// Garry's Mod (Steam App ID 4000). Device-tested on an iPhone 17 Pro Max (2026-10-31): multiplayer works on Steam's
+     /// x86-64 branch (64-bit gmod.exe, 60 FPS against 17-53 on the 32-bit default branch) with the launch option
+     /// -nochromium, since the Chromium menu's helpers don't start yet. The pool lines make room for the 64-bit
+diff --git a/docs/UBISOFT.md b/docs/UBISOFT.md
+new file mode 100644
+index 0000000..980afbe
+--- /dev/null
++++ b/docs/UBISOFT.md
+@@ -0,0 +1,86 @@
++# Ubisoft Connect
++
++Ubisoft's PC games start through Ubisoft Connect, Ubisoft's launcher: a Steam
++copy of Far Cry 3 or Far Cry 4 hands over to it, and its game starter starts
++the game again. Madeira runs the launcher itself, in the game's Wine session,
++as Windows would. Sign-in, ownership and licences are not changed or skipped:
++the launcher signs in to Ubisoft's servers and starts the game as it does on
++Windows. Madeira adds what the launcher and the games need from Windows that
++Wine on iOS does not otherwise provide.
++
++Tested with Ubisoft Connect 175.0.13393 and the Steam copies of Far Cry 3 and
++Far Cry 4, started through Madeira Dock.
++
++## Playing
++
++1. Install the game in Madeira Dock and start it there. Its Steam install
++   script runs Ubisoft Connect's installer once; for the next Ubisoft game the
++   Dock sees the launcher in the prefix and records that step as done.
++2. The game hands over to Ubisoft Connect. Sign in to your Ubisoft account the
++   first time; the launcher then starts the game. The game's recommended
++   settings apply on first sight (Game details › Reset to Recommended brings
++   them back).
++3. In Far Cry 3, set Overall Quality to Custom before changing the graphics
++   options: the Optimal preset reads the detected GPU.
++
++If a session runs out of code buffers ("JIT pool exhausted" in the log), start
++it again.
++
++Ubisoft Connect can also be added to the library on its own
++(`C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe`),
++for example to sign in before a game. Its list starts it in the Wine desktop
++with Windows services first; without them it did not open. It is slow, and
++the first sign-in can take a while.
++
++The games and Ubisoft Connect's processes together need more code buffers than
++one JIT pool region holds, so the three lists turn on the split pool
++(`pool-split = 1`; about 860 to 880 MB in two regions in the tested sessions).
++If a session still runs out ("JIT pool exhausted" in the log), start it
++again.
++
++## Not supported
++
++- Ubisoft Connect's in-game overlay: the game starter's injection does not take,
++  and the game runs without it.
++- Far Cry 4 offline: with the Dock's offline logon the game ends at its own
++  "Logging in" step. Ubisoft Connect's offline mode is untested.
++- A libcef.dll build the table in `ios_ubi_cef_patch` does not list: the log
++  names it, and the launcher's browser runs with Chromium's defaults (more
++  processes, which may not fit in the session's 32-bit windows). Adding a build
++  is one table row once its site is checked.
++- Other Ubisoft games are untested.
++
++## Source
++
++- `build/ntdll-unix/virtual_ios.c`: `ios_self_write`; the hook zone
++  (`ios_hook_zone_*`, requested from `loader_ios.c`); `ios_ubi_cef_patch`; the
++  code-buffer rules (`ios_pool_fg_class`, the tail-carve merge and cut);
++  `mmap_add_reserved_area`, which keeps a FEX or thin reserved area whole when
++  a generic range bridges it.
++- `build/ntdll-unix/process_ios.c`: the browser's command line
++  (`ubi_cef_kind`, `ubi_cef_cmdline`) and the teardown of a process another
++  one ends (`env.MADEIRA_KILL_REAP`).
++- `wine`: `dlls/ntdll/unix/sync.c` (`env.MADEIRA_SLEEP_KERNEL_APC`),
++  `dlls/ntdll/sync.c` (`env.MADEIRA_WOA_RECHECK`) and `dlls/dxdiagn`.
++- `build/hidpad/hidpad_ids.h`, `build/hidpad/hidpad_reports.h`: the Xbox 360
++  controller identity and its report.
++- `app/Madeira/DockInstallers.swift`: `sharedLauncherInstallers`.
++- `app/Madeira/GameRecommendations.swift`: the three lists.
++
++## Checks
++
++    python3 tests/host/check-self-write.py
++    python3 tests/host/check-x64-hook-zone.py
++    python3 tests/host/check-reserved-area-merge.py
++    python3 tests/host/check-ubi-cef.py
++    python3 tests/host/check-kill-reap.py
++    python3 tests/host/check-pool-carve-merge.py
++    python3 tests/host/check-pool-code-policy.py
++    python3 tests/host/check-sleep-kernel-apc.py
++    python3 tests/host/check-woa-recheck.py
++    python3 tests/host/check-hidpad.py
++    python3 tests/host/check-dock-installers.py
++    python3 tests/host/check-game-recommendations.py
++
++They compile the production code on the host (ASan/UBSan) against models of
++what it calls; the Swift parts need `swiftc`. None of them runs a game.
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index 494d3f8..05d64c8 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -74,7 +74,8 @@ MERGED = {'msfs-2024', 'counter-strike-2', 'breakneck', 'spelunky-2', 'albion-on
+           'batman-arkham-city-goty', 'trails-in-the-sky-1st-chapter', 'subnautica-2', 'rdr1-steam', 'resident-evil-requiem', 'resident-evil-requiem-demo',
+           'life-is-strange-remastered', 'life-is-strange-2', 'project-zomboid', 'spiderheck', 'rounds', 'plateup',
+           'final-fantasy-tactics-ivalice-chronicles', 'jetboard-joust', 'dead-as-disco', 'tung', 'sekiro-shadows-die-twice', 'stardew-valley',
+-          'glyphica-typing-survival', 'the-adventures-of-elliot', 'the-escapists-2', 'garrys-mod', 'persona-3-reload'}
++          'glyphica-typing-survival', 'the-adventures-of-elliot', 'the-escapists-2', 'garrys-mod', 'persona-3-reload',
++          'ubisoft-connect', 'far-cry-3', 'far-cry-4'}
+ assert set(presets) == {'rdr2-steam', 'rdr2-other', 'gta5e-steam', 'gta5e-other', 'gta5l-steam', 'gta5l-other', 'gta4-steam',
+                         'ghost-of-tsushima', 'god-of-war', 'horizon-zero-dawn', 'horizon-forbidden-west', 'ratchet-clank-rift-apart',
+                         'crysis-remastered', 'crysis-2-remastered', 'crysis-3-remastered', 'rockstar-launcher', 'rockstar-launcher-setup',
+@@ -286,8 +287,9 @@ assert standard['tested'] == ['env.MADEIRA_EC_HOOK_TRACE = 0'] and standard['swi
+ bo2 = presets['black-ops-2']
+ assert bo2['tested'] == ['env.MADEIRA_AUDIO_LEAD_MS = 150', 'env.MADEIRA_EC_HOOK_TRACE = 0'] and bo2['switches'] == '' \
+     and bo2['version'] == 1, bo2
+-assert not any(line.startswith('env.MADEIRA_AUDIO_LEAD_MS')
+-               for p in presets.values() if p is not bo2 for line in p['lines']), 'the 150 ms audio lead is Black Ops II\'s only'
++assert not any(line.startswith('env.MADEIRA_AUDIO_LEAD_MS') and not (p['title'].startswith('Far Cry') and line == 'env.MADEIRA_AUDIO_LEAD_MS = 0')
++               for p in presets.values() if p is not bo2 for line in p['lines']), \
++    'the 150 ms audio lead is Black Ops II\'s only; Far Cry 3 and 4 turn the lead off (their FAudio voices break up with it)'
+ # Borderlands 2 (owner's test, 2026-11-02): the standard list it ran with, no switches.
+ bl2 = presets['borderlands-2']
+ assert bl2['tested'] == ['env.MADEIRA_EC_HOOK_TRACE = 0'] and bl2['switches'] == '' and bl2['version'] == 1, bl2
+@@ -804,7 +806,13 @@ check(id(steam + #"\GarrysMod"#, 4000) == "garrys-mod" && id(steam + #"\GarrysMo
+       "Garry's Mod by App ID and folder (either branch) and by its 64-bit program")
+ check(id(steam + #"\P3R"#, 2161700) == "persona-3-reload" && id(steam + #"\P3R\P3R\Binaries\Win64\P3R.exe"#) == "persona-3-reload",
+       "Persona 3 Reload by App ID, folder and program")
+-check(R.steamTitles.count == 52 && R.all.count == 78, "52 merged titles, 78 lists")
++check(id(#"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe"#) == "ubisoft-connect"
++      && id(#"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe"#) == "ubisoft-connect", "Ubisoft Connect by its programs")
++check(id(steam + #"\Far Cry 3"#, 220240) == "far-cry-3" && id(steam + #"\Far Cry 3\bin\FC3UpdaterSteam.exe"#) == "far-cry-3"
++      && id(#"C:\Games\Far Cry 3\bin\FC3UpdaterSteam.exe"#) == "none", "Far Cry 3 by App ID, folder and its Steam updater (inside Steam only)")
++check(id(steam + #"\Far Cry 4"#, 298110) == "far-cry-4" && id(steam + #"\Far Cry 4\bin\FarCry4.exe"#) == "far-cry-4"
++      && id(#"C:\Games\Far Cry 4\bin\FarCry4.exe"#) == "none", "Far Cry 4 by App ID, folder and its program (inside Steam only)")
++check(R.steamTitles.count == 55 && R.all.count == 81, "55 merged titles, 81 lists")
+ check(id(#"C:\Games\Foo\foo.exe"#) == "none" && id(steam + #"\Portal 2"#, 620) == "none", "other games")
+ check(id("") == "none" && id("C:\\") == "none", "no path")
+ print("PASS: Steam games by App ID or steamapps\\common folder, GTA V Enhanced and RDR2 inside and outside Steam, GoT, GoW, the Horizon games, Rift Apart and the three Crysis Remastered games by their programs, GTA V Legacy outside Steam, the 51 merged Steam titles, others none")
+-- 
+2.43.0
+

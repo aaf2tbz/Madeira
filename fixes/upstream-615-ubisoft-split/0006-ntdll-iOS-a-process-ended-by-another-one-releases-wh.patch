@@ -1,0 +1,240 @@
+From d0dcfdc53ecc6ad8a311de477f49c6572264ed3c Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:39:37 +0000
+Subject: [PATCH 06/19] ntdll iOS: a process ended by another one releases what
+ it held (MADEIRA_KILL_REAP)
+
+A process that another process ends with NtTerminateProcess( its handle )
+never runs process_exit_wrapper here (the server's SIGQUIT does not
+arrive on iOS and its threads end in abort_thread), so its FEX code
+buffers, guest window, fd cache and child-table slot stay allocated for
+the rest of the session. Ubisoft Connect's game starter ends a suspended
+copy of the game this way at every start, and that copy's code buffers
+and window then count against the real game.
+
+With env.MADEIRA_KILL_REAP = 1, NtTerminateProcess reads the target's
+PEB before the request and, once the server has accepted the kill, runs
+the teardown the storm guard uses for a child ended from outside
+(ios_end_child_process_async, which claims a live child's socket with a
+compare-and-swap, so a racing exit is torn down once). Never for the
+caller itself or the owner of the fixed-base image. One [kill-reap] line
+each. Default off; read at each such call, cleared at the session end.
+
+tests/host/check-kill-reap.py runs the switch per value and checks the
+order around the server request.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |  1 +
+ app/Madeira/WineProcessBridge.m           |  1 +
+ build/ntdll-unix/process_ios.c            | 37 ++++++++++
+ build/tools/gen-config-catalog.py         |  8 +++
+ tests/host/check-kill-reap.py             | 84 +++++++++++++++++++++++
+ 5 files changed, 131 insertions(+)
+ create mode 100755 tests/host/check-kill-reap.py
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 0b51eb0..1b10a03 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -758,6 +758,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_JIT_ENV_INHERIT", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "0: a child's environment stays as its creator built it", choices: [], sources: ["build/ntdll-unix/process_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_JITLESS", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "Interpreted V8 costs 5-20x on all of Steam's UI JavaScript, so this is the largest single startup lever we have. MADEIRA_JITLESS=0 turns it off; default stays ON (unchanged). ml2230 (device logs 111-112, Big Picture): CEF's verbose file ...", choices: [], sources: ["build/ntdll-unix/process_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_KEYED_EVENT_PER_PROCESS", title: "A default keyed event per process", kind: .bool, defaultValue: "1", category: "Wine core (ntdll)", note: "On (default): each Windows process gets its own keyed event for the waits and wakes that pass no handle (RtlRunOnce among them), created on first use. 0: every process uses the one the first process created, as before, whose handle is not valid in the others (Slay the Spire 2 failed in RtlRunOnceComplete). Read once per app run.", choices: [], sources: ["build/ntdll-unix/loader_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_KILL_REAP", title: "A killed program's resources are released as an exit's", kind: .bool, defaultValue: "0", category: "Wine core (ntdll)", note: "Default off. 1: a program another one ends with TerminateProcess releases its FEX code buffers, window and handles as its own exit would, instead of holding them until the session ends (Ubisoft Connect's game starter ends a suspended copy of the game this way). Set it in the game's own file; read at each such call; logged as [kill-reap].", choices: [], sources: ["build/ntdll-unix/process_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_LOCK_ORPHAN", title: "Orphan-lock reaper mode", kind: .choice, defaultValue: "", category: "Wine core (ntdll)", note: "Default and stamped: only a lock seen held by FEX can be released, after three monitor cycles with the same lock word and no live owner stamp. Guest locks are never released. 0: no orphan-lock releases. The dead-thread reaper is unchanged. Restart the session after changing it.", choices: [("", "Only stamped locks (default)"), ("stamped", "Only stamped locks"), ("0", "Off")], sources: ["wine/dlls/ntdll/unix/sync.c"]),
+         ConfigOption(key: "env.MADEIRA_LOG_THROTTLE", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "", choices: [], sources: ["build/ntdll-unix/loader_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_NLS_EXTRA", title: "Extra code page tables", kind: .bool, defaultValue: "0", category: "Wine core (ntdll)", note: "Default off. 1: a code page table that is not loaded for every game (932, 936, 949, 950, 874, 1250, 1251, 1253-1258) is read from the app's nls/extra folder when the game asks for it; without the line such a request fails (GetCPInfo and MultiByteToWideChar return an error), as before. For a game that converts its text in one of those pages. Logged as [nls-extra]; [nls-missing] names a table that was not found. Read at every request.", choices: [], sources: ["build/ntdll-unix/env_ios.c"]),
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 7d95ee8..19a0e5a 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2768,6 +2768,7 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook-zone and self-write choices end with its session */
+         /* the code-buffer policy and the launched program's folder are per launch */
+         unsetenv("MADEIRA_POOL_CARVE_MERGE"); unsetenv("MADEIRA_POOL_CODE_FOREGROUND"); unsetenv("MADEIRA_GAME_FOLDER");
++        unsetenv("MADEIRA_KILL_REAP");         /* a game's teardown rule is its own */
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+         /* madeira-bcd: the server's per-launch switches end with the session */
+diff --git a/build/ntdll-unix/process_ios.c b/build/ntdll-unix/process_ios.c
+index 3239fbf..8ae0b05 100644
+--- a/build/ntdll-unix/process_ios.c
++++ b/build/ntdll-unix/process_ios.c
+@@ -3863,6 +3863,20 @@ static int ios_dump_guest_instruction( HANDLE handle, LONG exit_code, uint64_t r
+ }
+ #endif
+ 
++#ifdef WINE_IOS
++/* kill-reap (env.MADEIRA_KILL_REAP = 1; default off; read at each call): a process that another process ends with
++ * NtTerminateProcess( its handle ) never runs process_exit_wrapper (the server's SIGQUIT does not arrive on iOS and its threads
++ * end in abort_thread), so its FEX code buffers, guest window, fd cache and child-table slot stay allocated for the rest of the
++ * session. With the switch the caller, once the server has accepted the kill, runs the storm guard's teardown for a child ended
++ * from outside (ios_end_child_process_async), as an exit would. */
++static int ios_kill_reap_enabled(void)
++{
++    const char *e = getenv( "MADEIRA_KILL_REAP" );
++
++    return e && e[0] == '1' && !e[1];
++}
++#endif
++
+ /******************************************************************************
+  *              NtTerminateProcess  (NTDLL.@)
+  */
+@@ -3870,6 +3884,9 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
+ {
+     unsigned int ret;
+     BOOL self;
++#ifdef WINE_IOS
++    void *reap_peb = NULL;   /* kill-reap: the PEB of the process this call ends from outside */
++#endif
+ 
+ #ifdef WINE_IOS
+     if ((unsigned int)exit_code == 0xE0000008u && handle == NtCurrentProcess())
+@@ -4078,6 +4095,14 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
+         exit_process( exit_code );
+         /* noreturn */
+     }
++#endif
++#ifdef WINE_IOS
++    if (handle && handle != NtCurrentProcess() && ios_kill_reap_enabled())
++    {   /* kill-reap: ask the server who it is BEFORE it dies */
++        PROCESS_BASIC_INFORMATION pbi;
++
++        if (!NtQueryInformationProcess( handle, ProcessBasicInformation, &pbi, sizeof(pbi), NULL )) reap_peb = pbi.PebBaseAddress;
++    }
+ #endif
+     SERVER_START_REQ( terminate_process )
+     {
+@@ -4087,6 +4112,18 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
+         self = reply->self;
+     }
+     SERVER_END_REQ;
++#ifdef WINE_IOS
++    if (reap_peb && !ret && !self && reap_peb != NtCurrentTeb()->Peb)
++    {   /* kill-reap: release what the ended process held, as its exit would have (a live child only: the call
++         * claims it, so a racing exit is not torn down twice; never the owner of the fixed-base image) */
++        extern int ios_exe_win_owned_by( void *peb );
++        extern int ios_end_child_process_async( void *peb, int status );
++
++        if (!ios_exe_win_owned_by( reap_peb ) && ios_end_child_process_async( reap_peb, (int)exit_code ))
++            dprintf( 2, "[kill-reap] process peb=%p ended by another process (exit code 0x%x): its code buffers, "
++                        "window and handles are released as an exit would\n", reap_peb, (unsigned int)exit_code );
++    }
++#endif
+     if (self)
+     {
+ #ifdef WINE_IOS
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 6b04c5e..71f8389 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -528,6 +528,14 @@ OVERLAY = {
+                 "note": "set by the library for one launch of a game from another store; not a setting"},
+     "env.MADEIRA_THREAD_REAP_CHECKED": {"category": "Exceptions & threads", "title": "Check the previous exited thread before freeing it", "kind": "bool", "default": "1",
+                 "note": "ml2290: on (default): a thread that exits frees the previous exited thread's stacks only after finding that thread, by its process, thread id and pthread, in the live TEB list (the hand-off env.MADEIRA_EA_CEF = 1 already used). 32-bit processes started one after another can get the same window and TEB addresses; the unchecked hand-off then made a new thread free its own kernel stack at exit and hang there holding the memory lock (testers' log, 2026-10-31: a launcher installer's second VC++ redistributable, the installer waiting on that thread forever). 0: the upstream hand-off, unless MADEIRA_EA_CEF = 1."},
++    # A process ended by another one (build/ntdll-unix/process_ios.c NtTerminateProcess; Ubisoft Connect's game starter).
++    "env.MADEIRA_KILL_REAP": {"category": "Wine core (ntdll)", "title": "A killed program's resources are released as an exit's",
++                "kind": "bool", "default": "0",
++                "note": "Default off. 1: a program another one ends with TerminateProcess releases its FEX code buffers, "
++                        "window and handles as its own exit would, instead of holding them until the session ends "
++                        "(Ubisoft Connect's game starter ends a suspended copy of the game this way). Set it in the game's "
++                        "own file; read at each such call; logged as [kill-reap].",
++                "sources": ["build/ntdll-unix/process_ios.c"]},
+     "env.MADEIRA_EC_NATIVE_CHILD": {"category": "Wine core (ntdll)", "title": "Start aarch64 programs in a 64-bit x86 session", "kind": "bool", "default": "0",
+                 "note": "ml2280: off (default): an aarch64 program (services.exe, cmd.exe, conhost.exe) started in a session whose first program is 64-bit x86 (ARM64EC) is refused and CreateProcess fails at once. The session's ntdll loads the emulator into it and its threads have no CPU area, so it crashed at its first executable allocation and its exception path faulted until the storm handler ended it (testers' log, 2026-10-28: services.exe started on demand for a launcher installer, twice, 20 s each). A game that needs one starts in the Wine desktop. 1: starts them anyway; MADEIRA_EC_CONHOST=1 still lets conhost.exe through."},
+     "env.MADEIRA_SCM_ON_DEMAND": {"category": "Wine libraries", "title": "Start the service manager when a program needs it", "kind": "bool", "default": "1",
+diff --git a/tests/host/check-kill-reap.py b/tests/host/check-kill-reap.py
+new file mode 100755
+index 0000000..1951f89
+--- /dev/null
++++ b/tests/host/check-kill-reap.py
+@@ -0,0 +1,84 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""env.MADEIRA_KILL_REAP = 1: a process ended by another one releases what it held, as an exit does (process_ios.c NtTerminateProcess).
++
++On iOS a process ended by another one's NtTerminateProcess never runs process_exit_wrapper, so its FEX code buffers, guest
++window, fd cache and child-table slot stay allocated for the session. With the switch, once the server accepts the kill the
++caller runs the storm guard's teardown (server_ios.c ios_end_child_process_async, which claims a live child's socket with a
++compare-and-swap, so a racing exit is torn down once).
++
++Checks:
++  1. the switch, compiled and run per value: only "1" turns it on; it is read at each call;
++  2. NtTerminateProcess asks for the target's PEB only with the switch and another process's handle, before the server
++     request; it runs the teardown through ios_end_child_process_async only after a successful request for another process
++     (not the caller's own PEB, never the fixed-base image's owner) and logs [kill-reap] only when it started;
++  3. the catalog documents the key (off by default) and the session end clears it.
++Not covered: process_ios.c does not build on a host; the teardown itself is the storm guard's.
++Needs python3 and a C compiler.
++"""
++from pathlib import Path
++import os, re, shutil, subprocess, sys, tempfile
++
++root = Path(__file__).resolve().parents[2]
++src = (root / "build/ntdll-unix/process_ios.c").read_text()
++cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
++ok = True
++
++
++def check(what, cond, detail=""):
++    global ok
++    print(("PASS: " if cond else "FAIL: ") + what + (("\n      " + str(detail)[:1500]) if detail and not cond else ""))
++    ok = ok and bool(cond)
++
++
++def cut(text, start, end="\n}\n"):
++    at = text.index(start)
++    return text[at:text.index(end, at) + len(end)]
++
++
++# 1. the switch
++switch = cut(src, "static int ios_kill_reap_enabled(void)")
++if cc:
++    with tempfile.TemporaryDirectory() as tmp:
++        c, exe = Path(tmp) / "k.c", Path(tmp) / "k"
++        c.write_text("#include <stdio.h>\n#include <stdlib.h>\n" + switch +
++                     "int main( void ) { printf( \"%d\", ios_kill_reap_enabled() ); return 0; }\n")
++        r = subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(c)], capture_output=True, text=True)
++        check("the switch compiles (-Wall -Wextra -Werror)", r.returncode == 0, r.stderr)
++        if r.returncode == 0:
++            got = {}
++            for v in (None, "", "0", "1", "11", "yes"):
++                env = {k: x for k, x in os.environ.items() if k != "MADEIRA_KILL_REAP"}
++                if v is not None:
++                    env["MADEIRA_KILL_REAP"] = v
++                got[v] = subprocess.run([str(exe)], capture_output=True, text=True, env=env).stdout
++            check("only '1' turns it on", got == {None: "0", "": "0", "0": "0", "1": "1", "11": "0", "yes": "0"}, got)
++else:
++    check("a C compiler for the host test", False)
++check("the switch is read at each call (no cached value)", "static int cached" not in switch and "getenv( \"MADEIRA_KILL_REAP\" )" in switch)
++
++# 2. NtTerminateProcess
++fn = cut(src, "NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )")
++ask = "if (handle && handle != NtCurrentProcess() && ios_kill_reap_enabled())"
++query = "if (!NtQueryInformationProcess( handle, ProcessBasicInformation, &pbi, sizeof(pbi), NULL )) reap_peb = pbi.PebBaseAddress;"
++req = "SERVER_START_REQ( terminate_process )"
++after = "if (reap_peb && !ret && !self && reap_peb != NtCurrentTeb()->Peb)"
++reap = "if (!ios_exe_win_owned_by( reap_peb ) && ios_end_child_process_async( reap_peb, (int)exit_code ))"
++check("the PEB is asked for only with the switch and another process's handle, before the server request",
++      fn.count(ask) == 1 and fn.count(query) == 1 and fn.index(ask) < fn.index(query) < fn.index(req))
++check("the teardown runs after a successful request for another process, never for the fixed-base image's owner",
++      fn.count(after) == 1 and fn.count(reap) == 1 and fn.index(req) < fn.index("SERVER_END_REQ;") < fn.index(after) < fn.index(reap)
++      < fn.index("    if (self)\n"))
++check("[kill-reap] is logged only when the teardown started", re.search(re.escape(reap) + r"\n\s+dprintf\( 2, \"\[kill-reap\]", fn) is not None)
++
++# 3. settings
++gen = (root / "build/tools/gen-config-catalog.py").read_text()
++cat = (root / "app/Madeira/ConfigCatalog.generated.swift").read_text()
++bridge = (root / "app/Madeira/WineProcessBridge.m").read_text()
++check("the catalog documents the key, off by default; the session end clears it",
++      re.search(r'"env\.MADEIRA_KILL_REAP": \{[^}]*"default": "0"', gen, re.S) is not None and 'key: "env.MADEIRA_KILL_REAP"' in cat
++      and 'unsetenv("MADEIRA_KILL_REAP");' in bridge)
++print("PASS: kill-reap" if ok else "FAILED: kill-reap")
++sys.exit(0 if ok else 1)
+-- 
+2.43.0
+

@@ -1,0 +1,129 @@
+From ecb4ecc17725f0b0f23834b279ff6705bde0a22c Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Tue, 10 Nov 2026 00:38:16 +0000
+Subject: [PATCH 18/19] Dock: a game on an external folder runs its one-time
+ installs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A folder added under Settings › External drives is linked as
+C:\External\<name>, a link out of drive_c to the folder that was
+picked. DockInstallers.inside resolved links and accepted only paths in
+drive_c, so for a game in a Steam library on such a folder found() read
+no install script, registryValues() wrote nothing and resolve() turned
+down every program: the Dock started the game with none of its one-time
+installs. Far Cry 3 then exited at once (FC3UpdaterSteam.exe:
+c0000135, mfc100.dll missing; the log said "[dock-installers]
+app=220240 scripts=0 programs=0"), and Far Cry 4's FarCry4.exe read a
+null _acmdln from Wine's own msvcr100.dll (its script installs the
+VC++ 2010 runtime).
+
+inside now also accepts a path in one of the folders opened this launch
+(ExternalDrives.openedRoots, read under the class's lock from any
+thread). A link to anywhere else still does not resolve, and a folder
+that is registered but not opened this launch counts for nothing.
+
+check-dock-installers.py: a game in a library behind
+C:\External\<name>; not opened, nothing is read; opened, its scripts,
+programs and Registry value are found, and a link elsewhere still does
+not resolve. The new check fails on the old code. Run here with the
+Swift 6.1.2 Linux toolchain (--require-swift), with
+check-dock-reset.py, check-dock-game-session.py and
+check-external-storage.py.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/DockInstallers.swift    | 14 ++++++++++++--
+ app/Madeira/ExternalDrives.swift    |  3 +++
+ tests/host/check-dock-installers.py | 24 ++++++++++++++++++++++++
+ 3 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/app/Madeira/DockInstallers.swift b/app/Madeira/DockInstallers.swift
+index ca9fa87..66e4801 100644
+--- a/app/Madeira/DockInstallers.swift
++++ b/app/Madeira/DockInstallers.swift
+@@ -872,12 +872,22 @@ enum DockInstallers {
+         enabled ? found(game, drive: drive).processes.count : 0
+     }
+ 
++    /// Whether a path, links resolved, stays inside drive_c or inside a folder added under
++    /// Settings › External drives and opened this launch. Such a folder is linked as
++    /// C:\External\<name>, a link out of drive_c: a game in a Steam library there has its
++    /// install scripts, their programs and Steam's shared redistributables behind it.
+     nonisolated static func inside(_ url: URL, drive: URL) -> Bool {
+-        url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(drive.resolvingSymlinksInPath().standardizedFileURL.path + "/")
++        func real(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
++        let path = real(url)
++        if path.hasPrefix(real(drive) + "/") { return true }
++        return ExternalDrives.openedRoots.contains { root in
++            let folder = real(root)
++            return path == folder || path.hasPrefix(folder + "/")
++        }
+     }
+ 
+     /// A C:\ path resolved on disk the way Wine resolves it (case-insensitive), staying
+-    /// inside drive_c; nil when it does not exist.
++    /// inside drive_c or an opened external folder (inside); nil when it does not exist.
+     nonisolated static func resolve(_ windowsPath: String, drive: URL) -> URL? {
+         guard windowsPath.uppercased().hasPrefix("C:\\"), windowsPath.utf8.count < 1024 else { return nil }
+         let parts = windowsPath.dropFirst(3).split(separator: "\\", omittingEmptySubsequences: false).map(String.init)
+diff --git a/app/Madeira/ExternalDrives.swift b/app/Madeira/ExternalDrives.swift
+index 69f5deb..964306e 100644
+--- a/app/Madeira/ExternalDrives.swift
++++ b/app/Madeira/ExternalDrives.swift
+@@ -44,6 +44,9 @@ final class ExternalDrives: ObservableObject {
+     static var steamInstallLibrary: String? { lock.lock(); defer { lock.unlock() }; return installTarget }
+     /// The name of the drive Steam downloads go to when it is not connected.
+     static var steamInstallMissing: String? { lock.lock(); defer { lock.unlock() }; return installMissing }
++    /// The folders opened this launch, as picked. DockInstallers.inside reads them (from
++    /// any thread) for the install scripts of a game on one.
++    static var openedRoots: [URL] { lock.lock(); defer { lock.unlock() }; return opened.values.map(\.root) }
+     /// Where Steam libraries are looked for inside a picked folder.
+     private static let libraryFolders = ["", "SteamLibrary", "Steam", "Program Files (x86)/Steam", "Program Files/Steam"]
+ 
+diff --git a/tests/host/check-dock-installers.py b/tests/host/check-dock-installers.py
+index c160ead..3decdde 100644
+--- a/tests/host/check-dock-installers.py
++++ b/tests/host/check-dock-installers.py
+@@ -135,6 +135,8 @@ struct LogEntry { enum Level { case info, success, error, debug } }
+     func log(_ message: String, level: LogEntry.Level = .info) { lines.append(message) }
+ }
+ enum MadeiraDock { static let executable = "C:\\windows\\system32\\dockhost.exe" }
++// ExternalDrives.swift: the folders opened this launch (Settings › External drives).
++enum ExternalDrives { nonisolated(unsafe) static var openedRoots: [URL] = [] }
+ ''' + game_src
+ 
+ checks = r'''
+@@ -427,6 +429,28 @@ func pe(_ url: URL, machine: UInt16) throws {
+                 "MADEIRA_INSTALL_DEFAULT_KEY=0: entries without a key are ignored")
+         require(DockInstallers.programCount(game, drive: drive) == 5, "the sheet's program count")
+ 
++        // A game in a Steam library on a folder added under External drives: C:\External\<name>
++        // is a link out of drive_c to the picked folder, so only an opened folder counts.
++        let picked = base.appendingPathComponent("picked folder")
++        try write(picked.appendingPathComponent("steamapps/common/Away Game/installscript.vdf"), script)
++        try pe(picked.appendingPathComponent("steamapps/common/Away Game/Redist/Tool.EXE"), machine: 0x8664)
++        try FileManager.default.createDirectory(at: drive.appendingPathComponent("External"), withIntermediateDirectories: true)
++        try FileManager.default.createSymbolicLink(at: drive.appendingPathComponent("External/SSD"), withDestinationURL: picked)
++        let away = DockGame(id: 7009, name: "Away", installDir: "Away Game", library: "External/SSD/steamapps", installed: true, customExecutables: false)
++        let awayTool = "C:\\External\\SSD\\steamapps\\common\\Away Game\\redist\\tool.exe"
++        require(DockInstallers.found(away, drive: drive).scripts == 0 && DockInstallers.resolve(awayTool, drive: drive) == nil &&
++                DockInstallers.registryValues(away, drive: drive).isEmpty, "a folder not opened this launch: nothing behind its link is read")
++        ExternalDrives.openedRoots = [picked]
++        let awayFound = DockInstallers.found(away, drive: drive, defaultKey: true)
++        require(awayFound.scripts == 1 && awayFound.processes.map(\.run.name) == ["runtime a", "tool", "package", "gone"] &&
++                awayFound.processes[1].executable == awayTool &&
++                DockInstallers.resolve(awayTool, drive: drive)?.lastPathComponent == "Tool.EXE" &&
++                DockInstallers.registryValues(away, drive: drive).count == 1,
++                "an opened external folder: the game's install scripts, their programs and its Registry values (\(awayFound.processes.map(\.run.name)))")
++        require(DockInstallers.resolve(dir + "\\link\\wine", drive: drive) == nil, "  a link to anywhere else still does not resolve")
++        ExternalDrives.openedRoots = []
++        try FileManager.default.removeItem(at: drive.appendingPathComponent("External"))
++
+         // ---- prepare(): a first start on a bundle without 32-bit support or msiexec
+         MadeiraConfig.values["inproc-sync"] = "1"   // madsync chosen: the per-session request applies
+         setenv("MADEIRA_DOCK_INSTALL_SEPARATE", "0", 1)   // the same session; the installs-only default is checked below
+-- 
+2.43.0
+
