@@ -1,0 +1,2 @@
+# CHECK: dxmt-enqueue-setevent
+DXMT EnqueueSetEvent signals via Flush1 instead of returning E_FAIL. Credit gamesir-labs/dxmt 0405de7043 (LGPL; credit must stay). Off switch env.MADEIRA_DXMT_ENQUEUE_SETEVENT = 0. Apply on the 0.2.180 DXMT tree; compile/syntax check if possible; review. Same DXMT area as dxmt-d3d11-tex-trace and repo-backbuffer-probe-v2: check overlap. GMod CEF GPU-crash suspect, unproven. RESULT.md "Compile:" and "Review:" PASS or FAIL.

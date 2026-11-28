@@ -1,0 +1,22 @@
+--- a/src/d3d11/d3d11_device.cpp	2026-11-28 16:53:44.133588360 +0000
++++ b/src/d3d11/d3d11_device.cpp	2026-11-28 16:53:44.147843414 +0000
+@@ -1477,7 +1477,18 @@
+   }
+ 
+   HRESULT STDMETHODCALLTYPE EnqueueSetEvent(HANDLE hEvent) override {
+-    return E_FAIL;
++    // Ported from gamesir-labs/dxmt 0405de7043 (xiaoyi1212, LGPL-2.1+):
++    // signal hEvent once the GPU work queued so far has finished, through
++    // the immediate context's Flush1 (same path as ID3D11DeviceContext3::Flush1).
++    // Chromium/CEF GPU processes treat a failure here as an unusable device.
++    // Off: MADEIRA_DXMT_ENQUEUE_SETEVENT=0 (old: always E_FAIL).
++    static const bool enqueue_fix = env::getEnvVar("MADEIRA_DXMT_ENQUEUE_SETEVENT") != "0";
++    if (!enqueue_fix)
++      return E_FAIL;
++    if (!hEvent)
++      return E_INVALIDARG;
++    d3d11_device_.GetImmediateContextPrivate()->Flush1(D3D11_CONTEXT_TYPE_ALL, hEvent);
++    return S_OK;
+   }
+ 
+   void STDMETHODCALLTYPE Trim() override { WARN("DXGIDevice3::Trim: no-op"); };
