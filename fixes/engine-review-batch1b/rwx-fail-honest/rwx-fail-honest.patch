@@ -1,0 +1,148 @@
+diff -ru a/app/Madeira/madeira-jit.js b/app/Madeira/madeira-jit.js
+--- a/app/Madeira/madeira-jit.js	2026-11-28 18:01:57.438421174 +0000
++++ b/app/Madeira/madeira-jit.js	2026-11-28 18:02:45.065498151 +0000
+@@ -81,6 +81,7 @@
+ let faultRepeats = 0;
+ let faultLogs = 0;
+ let sigLogs = 0;
++let unknownX16Logged = false;   // ml-er8
+ // Hard ceiling on UI log lines: each log() drives a SwiftUI update, and it is
+ // scene-update stalls that the watchdog kills for. Use ulog() everywhere
+ // inside the stop loop; bare log() only for the few startup lines.
+@@ -270,15 +271,24 @@
+             let addr = x0;
+             if (x0 === 0n && x1 !== 0n) {
+                 let allocResp = send_command(`_M${x1.toString(16)},rx`);
+-                if (allocResp && allocResp.length > 0) {
++                // ml-er8: only a hex address is one; "Exx" is the GDB error reply (E08 would
++                // parse as 0xe08). Anything else leaves addr 0, so x0 = 0 tells Wine it failed.
++                if (allocResp && /^[0-9a-f]+$/i.test(allocResp) && !/^E[0-9a-f]{2}$/i.test(allocResp)) {
+                     addr = BigInt(`0x${allocResp}`);
+                     ulog(`Madeira JIT: allocated at 0x${addr.toString(16)}`);
++                } else {
++                    ulog(`Madeira JIT: allocation FAILED (reply "${allocResp}") -> x0 = 0 (ml-er8)`);
+                 }
+             }
+ 
+             if (addr !== 0n && x1 !== 0n) {
+                 let prepResp = prepare_memory_region(addr, x1);
+                 ulog(`Madeira JIT: prepared = ${prepResp}`);
++                // ml-er8: StikDebug and StikJIT return "OK", and "" when the prepare failed
++                if (!prepResp) {
++                    ulog(`Madeira JIT: prepare FAILED at 0x${addr.toString(16)} -> x0 = 0 (ml-er8)`);
++                    addr = 0n;
++                }
+             }
+ 
+             send_command(`P0=${numberToLittleEndianHexString(addr)};thread:${tid};`);
+@@ -318,13 +328,21 @@
+             }
+ 
+             send_command(`P0=${numberToLittleEndianHexString(success)};thread:${tid};`);
++
++        } else {
++            // ml-er8: a command this script does not know: x0 = 0 (failure), not the caller's x0
++            if (!unknownX16Logged) {
++                unknownX16Logged = true;
++                ulog(`Madeira JIT: unknown x16 = ${x16Num} -> x0 = 0 (ml-er8, logged once)`);
++            }
++            send_command(`P0=${numberToLittleEndianHexString(0n)};thread:${tid};`);
+         }
+ 
+     } else if (brkImm === 0x69) {
+         // Legacy protocol
+         ulog(`Madeira JIT: legacy BRK 0x69, x0=0x${x0.toString(16)}`);
+         if (x0 !== 0n) {
+-            prepare_memory_region(x0, x0);
++            prepare_memory_region(x0, x1);   // ml-er8: x1 is the size (was x0), as in StikDebug's legacy.js
+         }
+         send_command(`P0=${numberToLittleEndianHexString(x0)};thread:${tid};`);
+     }
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:01:57.435361294 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:02:23.456186890 +0000
+@@ -3796,6 +3796,48 @@
+     return off;
+ }
+ 
++/* ml-er8: env.MADEIRA_RWX_FAIL_HONEST. 1 (default): an anon RWX request whose vm_remap or
++ * vm_protect(R+X) fails returns -1/ENOMEM instead of 0 (success). 0: returns 0 as before.
++ * Read once. */
++static int ios_rwx_fail_honest(void)
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_RWX_FAIL_HONEST" );
++        on = (e && !strcmp( e, "0" )) ? 0 : 1;
++    }
++    return on;
++}
++
++/* ml-er8: give back a range ios_pool_alloc_range just handed to the current process
++ * and nothing uses yet: its ledger entry goes and the range goes on the freelist
++ * (ios_pool_free_put, the reuse grace applies), as ios_jit_reclaim_process would at
++ * exit. A range in the big-image slot, or one the freelist has no room for, keeps
++ * its ledger entry and is reclaimed at process exit as before. */
++static void ios_pool_unalloc_range( size_t off, size_t size )
++{
++    void *peb = ios_jit_current_peb();
++    int i, put = 0;
++
++    pthread_mutex_lock( &ios_pool_lock );
++    if (!(ios_pool_big_size && off < ios_pool_big_off + ios_pool_big_size && off + size > ios_pool_big_off))
++        for (i = ios_pool_ledger_count - 1; i >= 0; i--)
++            if (ios_pool_ledger[i].off == off && ios_pool_ledger[i].size == size && ios_pool_ledger[i].peb == peb)
++            {
++                if (ios_pool_free_put( ios_pool_freelist, &ios_pool_free_count, IOS_POOL_FREE_MAX,
++                                       off, size, time( NULL ), ios_pool_range_clean ))
++                {
++                    ios_pool_ledger[i] = ios_pool_ledger[--ios_pool_ledger_count];
++                    put = 1;
++                }
++                break;
++            }
++    pthread_mutex_unlock( &ios_pool_lock );
++    dprintf( 2, "[jit-pool] ml-er8 off=0x%lx size=0x%lx %s\n", (unsigned long)off, (unsigned long)size,
++             put ? "given back to the freelist" : "kept until the process exits" );
++}
++
+ /* Total bytes reserved from the pool TAIL by NtAllocateVirtualMemoryEx for
+  * FEX EC_CODE buffers. File-scope so head and tail allocators can refuse to
+  * cross each other: on 2026-07-06 (Thumper under desktop) the head cursor
+@@ -21253,6 +21295,16 @@
+                     ERR("iOS JIT: anon RWX vm_remap failed kr=%d %p+0x%lx\n",
+                         kr, base, (unsigned long)alloc_size);
+                     mprotect( base, size, PROT_READ );
++                    if (ios_rwx_fail_honest())
++                    {
++                        /* ml-er8: the remap did not happen, so nothing maps the range: give it back
++                         * and fail like the refused paths above (env.MADEIRA_RWX_FAIL_HONEST=0: success) */
++                        dprintf(2, "[jit-pool] ml-er8 anon RWX %p+0x%lx vm_remap kr=%d: failing the request\n",
++                                base, (unsigned long)alloc_size, kr);
++                        ios_pool_unalloc_range( offset, alloc_size );
++                        errno = ENOMEM;
++                        return -1;
++                    }
+                     return 0;
+                 }
+ 
+@@ -21268,6 +21320,18 @@
+                     {
+                         ERR("iOS JIT: anon RWX vm_protect(R+X) failed kr=%d %p+0x%lx\n",
+                             pkr, base, (unsigned long)alloc_size);
++                        if (ios_rwx_fail_honest())
++                        {
++                            /* ml-er8: not executable, so not registered as code. `base` now maps the
++                             * pool range, so the range is not given back here: it stays in the ledger
++                             * until the process exits, as on the ml630 register failure below. */
++                            dprintf(2, "[jit-pool] ml-er8 anon RWX %p+0x%lx vm_protect(R+X) kr=%d: failing the "
++                                       "request (pool off=0x%lx kept until the process exits)\n",
++                                    base, (unsigned long)alloc_size, pkr, (unsigned long)offset);
++                            mprotect( base, size, PROT_READ );
++                            errno = ENOMEM;
++                            return -1;
++                        }
+                     }
+                 }
+ 

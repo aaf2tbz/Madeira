@@ -1,0 +1,241 @@
+diff -ru a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+--- a/app/Madeira/GameRecommendations.swift	2026-11-28 18:06:13.288484535 +0000
++++ b/app/Madeira/GameRecommendations.swift	2026-11-28 18:06:25.514274547 +0000
+@@ -204,7 +204,6 @@
+         env.DXMT_WSI_MODE_TABLE = 1
+         env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
+         env.MADEIRA_EXECREQ_LEAVE = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
+         env.MADEIRA_PRELOAD_DLLS = xinput1_4.dll
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+@@ -273,7 +272,6 @@
+         env.DXMT_WSI_MODE_TABLE = 1
+         env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
+         env.MADEIRA_EXECREQ_LEAVE = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
+         env.MADEIRA_PRELOAD_DLLS = xinput1_4.dll
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+@@ -352,7 +350,6 @@
+         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTA5_Enhanced.exe
+         env.MADEIRA_EXECREQ_LEAVE = 1
+         env.MADEIRA_KMT_ADAPTER = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+@@ -417,7 +414,6 @@
+         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTA5.exe
+         env.MADEIRA_EXECREQ_LEAVE = 1
+         env.MADEIRA_KMT_ADAPTER = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+@@ -466,7 +462,6 @@
+         env.MADEIRA_CHILD_ARGS = PlayGTAV.exe -nobattleye
+         env.MADEIRA_EXECREQ_LEAVE = 1
+         env.MADEIRA_KMT_ADAPTER = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+@@ -539,7 +534,6 @@
+         env.MADEIRA_DOCK_GAME_SCM = 1
+         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTAIV.exe
+         env.MADEIRA_EXECREQ_LEAVE = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+@@ -607,7 +601,6 @@
+         env.MADEIRA_CHILD_ARGS = PlayGTAV.exe -nobattleye
+         env.MADEIRA_EXECREQ_LEAVE = 1
+         env.MADEIRA_KMT_ADAPTER = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+@@ -804,7 +797,6 @@
+         env.DXMT_WSI_MODE_TABLE = 1
+         env.MADEIRA_INPUT_FOREGROUND = 1
+         env.MADEIRA_WGI_HOST_PADS = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_SRV_FGETPATH = 1
+         env.WINEDEBUG = fixme-input
+         # The defaults this list was tested with (upstream's differ).
+@@ -850,7 +842,6 @@
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+         pool-split = 1
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_PAD_EARLY_SLOT = 1
+         env.MADEIRA_CONTROLS_XBOX_DEFAULT = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+@@ -971,7 +962,6 @@
+         env.MADEIRA_SWAP_RESERVE_MAX_MB = 9216
+         env.MADEIRA_INPUT_FOREGROUND = 1
+         env.MADEIRA_WGI_HOST_PADS = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_SRV_FGETPATH = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         env.MADEIRA_FREE_DELAY_MS = 0
+@@ -1028,7 +1018,6 @@
+         env.MADEIRA_SWAP_RESERVE_MAX_MB = 9216
+         env.MADEIRA_INPUT_FOREGROUND = 1
+         env.MADEIRA_WGI_HOST_PADS = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_SRV_FGETPATH = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         env.MADEIRA_FREE_DELAY_MS = 0
+@@ -1251,7 +1240,6 @@
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
+         env.MADEIRA_EXECREQ_LEAVE = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+@@ -1320,7 +1308,6 @@
+         pool-split = 1
+         pool-low = 1
+         env.MADEIRA_SWAP_COVERAGE = broad
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_TOUCH_MOUSE = 1
+         env.MADEIRA_WOW_MIN_FREE_GB = 2
+         env.MADEIRA_WOW_PLACEHOLDERS = 1
+@@ -1408,7 +1395,6 @@
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_GDI_SHARED_SECTION = 1
+         env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1
+         env.MADEIRA_CEF_VERBOSE = 0
+@@ -2101,7 +2087,6 @@
+         env.MADEIRA_DOCK_GAME_SCM = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         env.MADEIRA_EXECREQ_LEAVE = 1
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+         env.MADEIRA_POOL_LOW_IMAGES = 1
+         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+@@ -3137,7 +3122,6 @@
+         # Madeira's recommended settings for InnerSpace.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+         env.MADEIRA_EC_HOOK_TRACE = 0
+-        env.MADEIRA_LOCK_ORPHAN = stamped
+         env.MADEIRA_SC_PA_POOLS = 2
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         pool-low = 1
+diff -ru a/app/Madeira/MadeiraConfig.swift b/app/Madeira/MadeiraConfig.swift
+--- a/app/Madeira/MadeiraConfig.swift	2026-11-28 18:06:13.288449619 +0000
++++ b/app/Madeira/MadeiraConfig.swift	2026-11-28 18:06:13.326686217 +0000
+@@ -231,11 +231,13 @@
+     }
+ 
+     /// An app-side switch spelled like the native ones: `env.NAME = value` in
+-    /// madeira.cfg, else the process environment, else `fallback`. Any value
+-    /// other than "0" means on.
++    /// madeira.cfg, else the process environment, else `fallback`. "0", "off",
++    /// "no" and "false" (any case) mean off; any other value means on (ml-er9: was
++    /// every value but "0").
+     static func flag(_ name: String, fallback: Bool = true) -> Bool {
+-        if presentCached, let v = all()["env." + name] { return v != "0" }
+-        return getenv(name).map { String(cString: $0) != "0" } ?? fallback
++        func on(_ v: String) -> Bool { !["0", "off", "no", "false"].contains(v.lowercased()) }
++        if presentCached, let v = all()["env." + name] { return on(v) }
++        return getenv(name).map { on(String(cString: $0)) } ?? fallback
+     }
+ 
+     /// One-time migration: with no madeira.cfg and at least one legacy file,
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:06:13.286535128 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:06:13.324200554 +0000
+@@ -19867,7 +19867,7 @@
+     }
+     if (cached != -2 && !reread) return cached;
+     s = getenv( "MADEIRA_X64_RWX_PLAIN" );
+-    v = !s || !*s ? -1 : (*s == '0') ? 0 : 1;
++    v = !s ? -1 : !strcmp( s, "1" ) ? 1 : !strcmp( s, "0" ) ? 0 : -1;   /* ml-er9: "1" on, "0" off, else auto (was: all but "0" on) */
+     if (v != cached)
+     {
+         cached = v;
+@@ -27460,7 +27460,11 @@
+ {
+     static int disabled = -1;
+ 
+-    if (disabled < 0) disabled = getenv( "MADEIRA_WIDE_USER_VA" ) ? 1 : 0;
++    if (disabled < 0)
++    {
++        const char *e = getenv( "MADEIRA_WIDE_USER_VA" );
++        disabled = (e && !strcmp( e, "1" )) ? 1 : 0;   /* ml-er9: only "1" (was: set to anything, "0" too) */
++    }
+     if (disabled) return;
+     if (!host_addr_space_limit || user_space_limit <= host_addr_space_limit) return;
+ 
+@@ -41033,7 +41037,11 @@
+     unsigned gen;
+     unsigned int status;
+ 
+-    if (disabled < 0) disabled = getenv( "MADEIRA_NO_IMAGE_RETIRE" ) ? 1 : 0;
++    if (disabled < 0)
++    {
++        const char *e = getenv( "MADEIRA_NO_IMAGE_RETIRE" );
++        disabled = (e && !strcmp( e, "1" )) ? 1 : 0;   /* ml-er9: only "1" (was: set to anything, "0" too) */
++    }
+     if (disabled || !dying_peb) return;
+ 
+     pthread_mutex_lock( &ios_exewin_lock );
+diff -ru a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+--- a/tests/host/check-game-recommendations.py	2026-11-28 18:06:13.291411208 +0000
++++ b/tests/host/check-game-recommendations.py	2026-11-28 18:06:47.894632619 +0000
+@@ -278,7 +278,6 @@
+ env.DXMT_WSI_MODE_TABLE = 1
+ env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
+ env.MADEIRA_EXECREQ_LEAVE = 1
+-env.MADEIRA_LOCK_ORPHAN = stamped
+ env.MADEIRA_PIN_GRAPHICS_DLLS = 1
+ env.MADEIRA_PRELOAD_DLLS = xinput1_4.dll
+ env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+@@ -359,8 +358,10 @@
+     'display: "fit"', 'resolution: "1280x720", display: "fit", launchMode: "desktop"'), gta_other['switches']
+ # Version 2 of both GTA lists (2026-10-12): the orphan-lock reaper's stamped mode, as RDR2 and
+ # Horizon Zero Dawn have. The default mode released a busy SocialClubHelper.exe lock at Story Mode.
+-for ident in ('gta5e-steam', 'gta5e-other', 'rdr2-steam', 'rdr2-other', 'horizon-zero-dawn'):
+-    assert 'env.MADEIRA_LOCK_ORPHAN = stamped' in presets[ident]['lines'], ident
++# ml-er9 (engine review 2026-11-28): stamped is now the reaper's default (sync.c tests only for "0"),
++# so the line did nothing and is gone from every list.
++assert not any(line == 'env.MADEIRA_LOCK_ORPHAN = stamped' for p in presets.values() for line in p['lines']), \
++    'env.MADEIRA_LOCK_ORPHAN = stamped is the default and in no list'
+ # Version 3 of the Steam list (build 514): the VC++ setup's elevated engine is not started, as for RDR2.
+ # Version 4 / 3 (2026-10-26): new pipelines are built off the render thread (pso-async).
+ # Version 5 / 4: compiled pipelines kept in archives of our own (pso-archive).
+@@ -425,7 +426,7 @@
+                             'swap-mb = 6144', 'swap-mode = 2', 'swap-min-mb = 1',
+                             'env.DXMT_WSI_MONITOR_IDENTITY = 1', 'env.DXMT_WSI_MODE_TABLE = 1',
+                             'env.MADEIRA_INPUT_FOREGROUND = 1', 'env.MADEIRA_WGI_HOST_PADS = 1',
+-                            'env.MADEIRA_LOCK_ORPHAN = stamped', 'env.MADEIRA_SRV_FGETPATH = 1',
++                            'env.MADEIRA_SRV_FGETPATH = 1',
+                             'env.WINEDEBUG = fixme-input'], hzd['lines']
+ hfw = presets['horizon-forbidden-west']
+ rca = presets['ratchet-clank-rift-apart']
+@@ -466,7 +467,7 @@
+ HFW_GENERAL = ['vram-mb = 3072', 'swap-mb = 8192', 'swap-mode = 2', 'swap-min-mb = 1', 'swap-images = 1']
+ HFW_ENV = ['env.MADEIRA_DXGI_BUDGET_EVENTS = 1', 'env.MADEIRA_SWAP_MIN_KB = 64',
+            'env.MADEIRA_SWAP_RESERVE_MAX_MB = 9216', 'env.MADEIRA_INPUT_FOREGROUND = 1',
+-           'env.MADEIRA_WGI_HOST_PADS = 1', 'env.MADEIRA_LOCK_ORPHAN = stamped', 'env.MADEIRA_SRV_FGETPATH = 1',
++           'env.MADEIRA_WGI_HOST_PADS = 1', 'env.MADEIRA_SRV_FGETPATH = 1',
+            'env.MADEIRA_EC_HOOK_TRACE = 0', 'env.MADEIRA_FREE_DELAY_MS = 0', 'env.MADEIRA_X64_IMAGE_NOCOPY = 1',
+            'env.MADEIRA_PAD_MODE = hid', 'env.MADEIRA_LEAN_DIAG = 1', 'env.WINEDEBUG = err+all,err-virtual,fixme-all']
+ assert hfw['tested'] == HFW_GENERAL + ['typed-view-align = 16', 'typed-view-shadow = 1', 'typed-view-rgb32 = 1',
+@@ -513,7 +514,7 @@
+     'env.MADEIRA_SC_PA_POOLS = 2', 'env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe',
+     'env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless '
+     '--disable-features=PartitionAllocBackupRefPtr', 'env.MADEIRA_CEF_CMDLINE = 1'], presets['beamng-drive']['lines']
+-print('PASS: RDR2 (Steam) is the owner\'s 463 list plus the 466, 467, 470, 472, 475, 476, 480 and 514 test lines (v10), line for line with its switches (720 lines of this screen), and outside Steam the same without the Dock lines, with the ec-hook reporter off (v1); GTA V Enhanced keeps its tested lines plus the stamped orphan-lock mode (v2) and, from Steam, the VC++ engine block (v3), GoW its tested lines; Horizon Zero Dawn has build 491\'s proven list plus build 494\'s frame-rate switches (v16), GoT the owner\'s build 515 list (v3); every other game and the Desktop the standard list (v3)')
++print('PASS: RDR2 (Steam) is the owner\'s 463 list plus the 466, 467, 470, 472, 475, 476, 480 and 514 test lines (v10), line for line with its switches (720 lines of this screen), and outside Steam the same without the Dock lines, with the ec-hook reporter off (v1); GTA V Enhanced keeps its tested lines (the v2 stamped orphan-lock line is the default now, ml-er9) and, from Steam, the VC++ engine block (v3), GoW its tested lines; Horizon Zero Dawn has build 491\'s proven list plus build 494\'s frame-rate switches (v16), GoT the owner\'s build 515 list (v3); every other game and the Desktop the standard list (v3)')
+ 
+ # Crysis Remastered, version 1 (community build 528, 2026-10-13 22:08, it ran perfectly): the
+ # standard list's line and the fork defaults it ran with, every switch off, at Fit.

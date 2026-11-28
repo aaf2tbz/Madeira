@@ -1,0 +1,482 @@
+diff -ru a/build/ntdll-unix/loader_ios.c b/build/ntdll-unix/loader_ios.c
+--- a/build/ntdll-unix/loader_ios.c	2026-11-28 18:00:16.445335572 +0000
++++ b/build/ntdll-unix/loader_ios.c	2026-11-28 18:01:44.580184579 +0000
+@@ -360,6 +360,13 @@
+      * same publish order the append path uses, for the same lock-free readers. */
+     for (i = 0; i < ios_proc_ident_count; i++)
+         if (!ios_proc_idents[i].peb) { idx = i; break; }
++    {   /* ml-er3: a stale entry for this same PEB (a reused PEB address) is
++         * replaced rather than shadowing the new one, since lookups take the first match */
++        extern int ios_slot_reuse_on(void);
++        if (ios_slot_reuse_on())
++            for (i = 0; i < ios_proc_ident_count; i++)
++                if (ios_proc_idents[i].peb == peb_id) { idx = i; break; }
++    }
+ 
+     if (idx >= IOS_MAX_PROC_IDENTS)
+     {
+@@ -404,6 +411,24 @@
+     dprintf(2, "[proc-ident] release: peb=%p was not registered\n", peb_id);
+ }
+ 
++/* ml-er3: an exited child's identity goes with its fd cache (server_ios.c,
++ * process_exit_wrapper and storm-end). Before, only the 32-bit guest-window
++ * teardown released a slot, so 64-bit children filled the table. A 32-bit
++ * child's entry is left for that teardown, as before. */
++void ios_proc_ident_release_exit( void *peb_id )
++{
++    int i, n = ios_proc_ident_count;
++
++    if (!peb_id) return;
++    for (i = 0; i < n; i++)
++        if (ios_proc_idents[i].peb == peb_id)
++        {
++            if (ios_proc_idents[i].info.Machine == IMAGE_FILE_MACHINE_I386) return;
++            ios_proc_ident_release( peb_id );
++            return;
++        }
++}
++
+ /* X3c: attach a private ntdll image + entry points to a registered ident. */
+ static void ios_set_proc_ntdll( void *peb_id, void *module, const struct ios_ntdll_funcs *funcs )
+ {
+@@ -3189,6 +3214,7 @@
+  * back to the one global.
+  */
+ static pthread_mutex_t ios_keyed_event_lock = PTHREAD_MUTEX_INITIALIZER;
++extern int ios_slot_reuse_on(void);   /* ml-er3, server_ios.c */
+ static struct { void *peb; ULONG_PTR pid; HANDLE handle; } ios_keyed_events[64];
+ static unsigned ios_keyed_event_next;
+ 
+@@ -3197,12 +3223,39 @@
+     unsigned i;
+     for (i = 0; i < ARRAY_SIZE(ios_keyed_events); i++)
+         if (ios_keyed_events[i].peb == peb && ios_keyed_events[i].pid == pid) break;
++    if (i == ARRAY_SIZE(ios_keyed_events) && ios_slot_reuse_on())
++    {   /* ml-er3: an empty entry, else one of an exited process, before round-robin */
++        extern int ios_peb_is_dead( const void *peb );
++        for (i = 0; i < ARRAY_SIZE(ios_keyed_events); i++)
++            if (!ios_keyed_events[i].handle) break;
++        if (i == ARRAY_SIZE(ios_keyed_events))
++            for (i = 0; i < ARRAY_SIZE(ios_keyed_events); i++)
++                if (ios_peb_is_dead( ios_keyed_events[i].peb )) break;
++    }
+     if (i == ARRAY_SIZE(ios_keyed_events)) i = ios_keyed_event_next++ % ARRAY_SIZE(ios_keyed_events);
+     ios_keyed_events[i].peb = peb;
+     ios_keyed_events[i].pid = pid;
+     ios_keyed_events[i].handle = handle;
+ }
+ 
++/* ml-er3: an exited process's entry is emptied (server_ios.c calls this where
++ * its fd cache is released). The handle is not closed: it belonged to the dead
++ * process's handle table, which the server drops with that process. */
++void ios_default_keyed_event_release( void *peb )
++{
++    unsigned i;
++    if (!peb) return;
++    pthread_mutex_lock( &ios_keyed_event_lock );
++    for (i = 0; i < ARRAY_SIZE(ios_keyed_events); i++)
++        if (ios_keyed_events[i].peb == peb)
++        {
++            ios_keyed_events[i].peb = NULL;
++            ios_keyed_events[i].pid = 0;
++            ios_keyed_events[i].handle = 0;
++        }
++    pthread_mutex_unlock( &ios_keyed_event_lock );
++}
++
+ void ios_default_keyed_event_register( HANDLE handle )
+ {
+     TEB *teb = NtCurrentTeb();
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:00:16.441006574 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 18:01:21.234817148 +0000
+@@ -403,6 +403,19 @@
+  * Not done here: ios_retire_own_fixed_base_image (it needs the owning thread's server connection); the caller does not use this
+  * path for a process that owns the fixed-base image. The process's other threads are left as an ordinary exit leaves them: the
+  * ones that wake into reclaimed memory are ended one by one by the [zombie] rule in signal_arm64_ios.c. */
++/* ml-er3: an exited child's slots in the loader's per-process tables (process
++ * identity, default keyed event), released where its fd cache is released.
++ * Not done with MADEIRA_SLOT_REUSE=0. */
++static void ios_exit_release_slots( void *peb )
++{
++    extern int ios_slot_reuse_on(void);
++    extern void ios_proc_ident_release_exit( void *peb_id );
++    extern void ios_default_keyed_event_release( void *peb );
++    if (!peb || !ios_slot_reuse_on()) return;
++    ios_proc_ident_release_exit( peb );
++    ios_default_keyed_event_release( peb );
++}
++
+ struct ios_storm_end { void *peb; int status; };
+ static struct ios_storm_end ios_storm_end_args[8];   /* no malloc on the Mach exception thread; a few at a time at most */
+ static unsigned ios_storm_end_next;
+@@ -445,6 +458,7 @@
+     ios_child_slot_note_exit( a.peb, a.status );
+     ios_dead_pebs[__sync_fetch_and_add( &ios_dead_peb_next, 1 ) % IOS_DEAD_PEB_MAX] = a.peb;
+     ios_fd_cache_release( a.peb );
++    ios_exit_release_slots( a.peb );   /* ml-er3 */
+     ios_subfloor_release_owner( a.peb );
+     ios_jit_reclaim_process( a.peb );
+     ios_wow_window_release( a.peb );
+@@ -5381,16 +5395,50 @@
+ static pthread_mutex_t ios_fd_cache_alloc_lock = PTHREAD_MUTEX_INITIALIZER;
+ static struct ios_fd_cache ios_fd_cache_fallback;   /* last resort, see below */
+ 
++/* ml-er3: env.MADEIRA_SLOT_REUSE (read once). Default 1: the fixed-size
++ * per-process tables (this fd cache, the process identity and keyed-event
++ * tables in loader_ios.c, the hold-release and low-address tables in
++ * virtual_ios.c) hand a freed slot to the next process. Before, a slot was
++ * taken at the high-water mark and never given back, so the 65th process a
++ * session ever created had no slot however few were alive. "0" restores that. */
++int ios_slot_reuse_on(void)
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_SLOT_REUSE" );
++        int v = 1;
++        if (e && !strcmp( e, "0" )) v = 0;
++        else if (e && !strcmp( e, "1" )) v = 1;
++        if (!v) dprintf( 2, "[slot-reuse] ml-er3 MADEIRA_SLOT_REUSE=0: freed table slots are not reused (old behaviour)\n" );
++        on = v;
++    }
++    return on;
++}
++
++/* ml-er3: a released slot's PEB. Never a PEB (PEBs are page aligned), so a
++ * freed slot matches no process, not even a late thread of the one that left. */
++#define IOS_FD_CACHE_DEAD_PEB ((void *)1)
++
+ static struct ios_fd_cache *ios_get_fd_cache(void)
+ {
+     void *cur = ios_jit_current_peb();
+     int i, n = __sync_fetch_and_add( &ios_fd_cache_count, 0 );
++    int reuse = ios_slot_reuse_on(), slot = -1;
+ 
+-    /* Fast path: lock-free scan. Safe because a slot is only ever published
+-     * by bumping the count LAST, after peb+cache are visible. */
++    /* Fast path: lock-free scan. An appended slot is published by bumping the
++     * count LAST. ml-er3: a reused slot (below the count) is published by
++     * cache, then peb, then in_use = 1, each a release store; the reader takes
++     * them with acquire loads and checks the peb again after reading the
++     * cache, so it never pairs one owner's peb with the next owner's cache. */
+     for (i = 0; i < n && i < IOS_MAX_FD_CACHES; i++)
+-        if (ios_fd_caches[i].in_use && ios_fd_caches[i].peb == cur)
+-            return ios_fd_caches[i].cache;
++    {
++        struct ios_fd_cache *c;
++        if (!__atomic_load_n( &ios_fd_caches[i].in_use, __ATOMIC_ACQUIRE )) continue;
++        if (__atomic_load_n( &ios_fd_caches[i].peb, __ATOMIC_ACQUIRE ) != cur) continue;
++        c = __atomic_load_n( &ios_fd_caches[i].cache, __ATOMIC_ACQUIRE );
++        if (c && __atomic_load_n( &ios_fd_caches[i].peb, __ATOMIC_ACQUIRE ) == cur) return c;
++    }
+ 
+     pthread_mutex_lock( &ios_fd_cache_alloc_lock );
+     n = ios_fd_cache_count;                       /* re-check under the lock */
+@@ -5400,17 +5448,35 @@
+             pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
+             return ios_fd_caches[i].cache;
+         }
+-    if (n < IOS_MAX_FD_CACHES)
++    if (reuse)
++    {
++        /* ml-er3: a late thread of an exited process must not take a new slot
++         * (release already ran, so nothing would ever free it); it gets the
++         * fallback, which add_fd_to_cache refuses to fill, so it is uncached. */
++        if (cur && ios_peb_is_dead( cur ))
++        {
++            pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
++            return &ios_fd_cache_fallback;
++        }
++        for (i = 0; i < n && i < IOS_MAX_FD_CACHES; i++)
++            if (!ios_fd_caches[i].in_use) { slot = i; break; }
++    }
++    if (slot < 0 && n < IOS_MAX_FD_CACHES) slot = n;
++    if (slot >= 0)
+     {
+         struct ios_fd_cache *c = calloc( 1, sizeof(*c) );
+         if (c)
+         {
+-            ios_fd_caches[n].cache = c;
+-            ios_fd_caches[n].peb   = cur;
+-            ios_fd_caches[n].in_use = 1;
+-            __sync_synchronize();                 /* publish before the count */
+-            __sync_fetch_and_add( &ios_fd_cache_count, 1 );
+-            dprintf( 2, "[fd-cache] rev=ml571 new PEB-keyed cache slot=%d peb=%p\n", n, cur );
++            __atomic_store_n( &ios_fd_caches[slot].cache, c, __ATOMIC_RELEASE );
++            __atomic_store_n( &ios_fd_caches[slot].peb, cur, __ATOMIC_RELEASE );
++            __atomic_store_n( &ios_fd_caches[slot].in_use, 1, __ATOMIC_RELEASE );
++            if (slot == n)
++            {
++                __sync_synchronize();             /* publish before the count */
++                __sync_fetch_and_add( &ios_fd_cache_count, 1 );
++            }
++            dprintf( 2, "[fd-cache] rev=ml571 new PEB-keyed cache slot=%d peb=%p%s\n", slot, cur,
++                     slot < n ? " (reused, ml-er3)" : "" );
+             pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
+             return c;
+         }
+@@ -5419,26 +5485,43 @@
+     {
+         static int warned;
+         if (!warned++)
+-            dprintf( 2, "[fd-cache] rev=ml571 SLOTS FULL (%d) — peb=%p falls back to "
+-                        "UNCACHED fds (correct, just slower)\n", IOS_MAX_FD_CACHES, cur );
++            dprintf( 2, "[fd-cache] rev=ml571 SLOTS FULL (%d) — peb=%p falls back to %s\n",
++                     IOS_MAX_FD_CACHES, cur,
++                     reuse ? "UNCACHED fds (ml-er3: 64 LIVE processes; correct, just slower)"
++                           : "the one SHARED cache (MADEIRA_SLOT_REUSE=0; handles can collide)" );
+     }
+     pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
+     /* Never return NULL: the fd_cache/fd_cache_initial_block macros dereference
+-     * this directly, so NULL would be an immediate crash. Falling back to one
+-     * shared cache reintroduces cross-process handle collisions — the very bug
+-     * this keying exists to prevent — so it is loudly logged above and only
+-     * reachable after 64 live pseudo-processes or a calloc failure. A shared
+-     * cache is wrong; a NULL deref is fatal. */
++     * this directly, so NULL would be an immediate crash. With MADEIRA_SLOT_REUSE=0
++     * this is one shared cache (cross-process handle collisions, logged above).
++     * ml-er3: by default add_fd_to_cache never stores into it, so it stays empty
++     * and every lookup through it misses: no fd is shared. Reached with 64 LIVE
++     * pseudo-processes, a calloc failure, or a late thread of an exited one. */
+     return &ios_fd_cache_fallback;
+ }
+ 
+ /* ml571: drop a dead pseudo-process's cache and close every fd still in it.
+  * The thread-local caches had no destructor at all, so each dead thread leaked
+- * its cached fds and pinned the unlinked inodes behind them. */
++ * its cached fds and pinned the unlinked inodes behind them.
++ * ml-er3 (default): a late thread of the dead process may still be inside a
++ * lookup on this cache (part10 finding 2), so every entry is cleared with an
++ * atomic exchange before its fd is closed, and the memory is parked in a ring
++ * of IOS_FD_CACHE_LIMBO and freed only when IOS_FD_CACHE_LIMBO later releases
++ * have happened (the sync.c in-process cache keeps its blocks for the same reason). */
++#define IOS_FD_CACHE_LIMBO 16
++static void ios_fd_cache_free_mem( struct ios_fd_cache *c )
++{
++    int i;
++    for (i = 0; i < FD_CACHE_ENTRIES; i++)
++        if (c->blocks[i] && c->blocks[i] != c->initial_block)
++            munmap( c->blocks[i], FD_CACHE_BLOCK_SIZE * sizeof(union fd_cache_entry) );
++    free( c );
++}
++
+ void ios_fd_cache_release( void *peb )
+ {
+     { extern void ios_inproc_cache_release( void *peb ); ios_inproc_cache_release( peb ); }   /* ml1058 */
+-    int i, j, n, closed = 0;
++    int i, j, n, closed = 0, reuse = ios_slot_reuse_on();
+     struct ios_fd_cache *c = NULL;
+ 
+     pthread_mutex_lock( &ios_fd_cache_alloc_lock );
+@@ -5447,8 +5530,10 @@
+         if (ios_fd_caches[i].in_use && ios_fd_caches[i].peb == peb)
+         {
+             c = ios_fd_caches[i].cache;
+-            ios_fd_caches[i].in_use = 0;
+-            ios_fd_caches[i].cache = NULL;
++            __atomic_store_n( &ios_fd_caches[i].in_use, 0, __ATOMIC_RELEASE );
++            /* ml-er3: the slot matches nobody before it can be handed on */
++            if (reuse) __atomic_store_n( &ios_fd_caches[i].peb, IOS_FD_CACHE_DEAD_PEB, __ATOMIC_RELEASE );
++            __atomic_store_n( &ios_fd_caches[i].cache, NULL, __ATOMIC_RELEASE );
+             break;
+         }
+     pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
+@@ -5487,11 +5572,16 @@
+              * FD_TYPE_INVALID entries do not hold a descriptor at all -- they
+              * cache an NTSTATUS ("if fd type is invalid, fd stores an error
+              * value"), so closing them closes an arbitrary number. Skip them. */
+-            int stored = block[j].s.fd;
++            union fd_cache_entry ent;
++            int stored;
+             int real_fd;
+ 
++            /* ml-er3: take the entry out first, so a late lookup misses it
++             * instead of getting an fd that is closed (and maybe reused) below */
++            ent.data = reuse ? interlocked_xchg64( &block[j].data, 0 ) : block[j].data;
++            stored = ent.s.fd;
+             if (!stored) continue;                              /* unset entry      */
+-            if (block[j].s.type == FD_TYPE_INVALID) continue;   /* cached NTSTATUS  */
++            if (ent.s.type == FD_TYPE_INVALID) continue;        /* cached NTSTATUS  */
+             real_fd = stored - 1;
+             ios_fdt_note_close( real_fd, "fd-cache-release", peb );
+             close( real_fd );
+@@ -5502,10 +5592,22 @@
+          * pointer is undefined and corrupts the malloc heap. Only the enclosing
+          * cache object below belongs to free(); initial_block is an inline
+          * array inside *c and is released with it. */
+-        if (block != c->initial_block)
++        if (!reuse && block != c->initial_block)   /* ml-er3: parked below instead */
+             munmap( block, FD_CACHE_BLOCK_SIZE * sizeof(union fd_cache_entry) );
+     }
+-    free( c );
++    if (reuse)
++    {
++        /* ml-er3: park this cache; free the one parked IOS_FD_CACHE_LIMBO releases ago */
++        static struct ios_fd_cache *limbo[IOS_FD_CACHE_LIMBO];
++        static unsigned limbo_next;
++        struct ios_fd_cache *old;
++        pthread_mutex_lock( &ios_fd_cache_alloc_lock );
++        old = limbo[limbo_next % IOS_FD_CACHE_LIMBO];
++        limbo[limbo_next++ % IOS_FD_CACHE_LIMBO] = c;
++        pthread_mutex_unlock( &ios_fd_cache_alloc_lock );
++        if (old) ios_fd_cache_free_mem( old );
++    }
++    else free( c );
+     dprintf( 2, "[fd-cache] rev=ml961 released peb=%p, closed %d cached fd(s) (decoded fd+1; "
+              "skipped FD_TYPE_INVALID; munmap for secondary blocks)\n", peb, closed );
+ }
+@@ -5536,6 +5638,11 @@
+     unsigned int entry, idx = handle_to_index( handle, &entry );
+     union fd_cache_entry cache;
+ 
++#ifdef WINE_IOS
++    /* ml-er3: never fill the fallback; it is shared, so an fd stored in it could
++     * be handed to another process's handle. Not caching = needs_close = 1. */
++    if (ios_slot_reuse_on() && ios_get_fd_cache() == &ios_fd_cache_fallback) return FALSE;
++#endif
+     if (entry >= FD_CACHE_ENTRIES)
+     {
+         FIXME( "too many allocated handles, not caching %p\n", handle );
+@@ -6469,6 +6576,7 @@
+         {
+             extern void ios_fd_cache_release( void *peb );
+             ios_fd_cache_release( dead_peb );
++            ios_exit_release_slots( dead_peb );   /* ml-er3 */
+         }
+         {   /* ml1205: its ml938 sub-floor windows go with it */
+             extern void ios_subfloor_release_owner( void *owner );
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:00:16.449299419 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:02:07.403116451 +0000
+@@ -5052,13 +5052,39 @@
+ static struct { void *peb; unsigned int (*cb)(void *, unsigned long long *, unsigned int *, unsigned int *); }
+     ios_hold_release[IOS_HOLD_RELEASE_MAX];
+ static int ios_hold_release_n;
++/* ml-er3: register, lookup and drop all take this (register had no lock) */
++static pthread_mutex_t ios_hold_release_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+ unsigned int (*ios_hold_release_lookup(void *peb))(void *, unsigned long long *, unsigned int *, unsigned int *)
+ {
++    unsigned int (*cb)(void *, unsigned long long *, unsigned int *, unsigned int *) = NULL;
+     int i;
++    pthread_mutex_lock( &ios_hold_release_lock );
+     for (i = 0; i < ios_hold_release_n; i++)
+-        if (ios_hold_release[i].peb == peb) return ios_hold_release[i].cb;
+-    return NULL;
++        if (ios_hold_release[i].peb == peb) { cb = ios_hold_release[i].cb; break; }
++    pthread_mutex_unlock( &ios_hold_release_lock );
++    return cb;
++}
++
++/* ml-er3: an exited process's entry goes (called from ios_jit_reclaim_process,
++ * before its pool copy, where the callback's code lives, is reclaimed). The
++ * last entry moves into the hole. Off with MADEIRA_SLOT_REUSE=0. */
++static void ios_hold_release_drop( void *peb )
++{
++    extern int ios_slot_reuse_on(void);
++    int i;
++    if (!peb || !ios_slot_reuse_on()) return;
++    pthread_mutex_lock( &ios_hold_release_lock );
++    for (i = 0; i < ios_hold_release_n; i++)
++        if (ios_hold_release[i].peb == peb)
++        {
++            ios_hold_release[i] = ios_hold_release[--ios_hold_release_n];
++            ios_hold_release[ios_hold_release_n].peb = NULL;
++            ios_hold_release[ios_hold_release_n].cb  = NULL;
++            dprintf(2, "[hold-release] ml-er3 dropped peb=%p (%d live)\n", peb, ios_hold_release_n);
++            break;
++        }
++    pthread_mutex_unlock( &ios_hold_release_lock );
+ }
+ 
+ struct ios_register_hold_release_args
+@@ -5081,24 +5107,29 @@
+                 p ? p->peb : NULL, p ? p->callback : NULL);
+         return STATUS_INVALID_PARAMETER;
+     }
++    pthread_mutex_lock( &ios_hold_release_lock );   /* ml-er3 */
+     for (i = 0; i < ios_hold_release_n; i++)
+         if (ios_hold_release[i].peb == p->peb)
+         {
+             ios_hold_release[i].cb = p->callback;
++            pthread_mutex_unlock( &ios_hold_release_lock );
+             dprintf(2, "[hold-release] ml618 re-registered peb=%p cb=%p slot=%d\n", p->peb, p->callback, i);
+             return STATUS_SUCCESS;
+         }
+     if (ios_hold_release_n >= IOS_HOLD_RELEASE_MAX)
+     {
++        pthread_mutex_unlock( &ios_hold_release_lock );
+         dprintf(2, "[hold-release] ml618 TABLE FULL (%d) — peb=%p will leak holds\n",
+-                ios_hold_release_n, p->peb);
++                IOS_HOLD_RELEASE_MAX, p->peb);
+         return STATUS_INSUFFICIENT_RESOURCES;
+     }
+     ios_hold_release[ios_hold_release_n].peb = p->peb;
+     ios_hold_release[ios_hold_release_n].cb  = p->callback;
+     ios_hold_release_n++;
++    i = ios_hold_release_n;
++    pthread_mutex_unlock( &ios_hold_release_lock );
+     dprintf(2, "[hold-release] ml618 registered peb=%p cb=%p (%d live)\n",
+-            p->peb, p->callback, ios_hold_release_n);
++            p->peb, p->callback, i);
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -14162,6 +14193,7 @@
+      * map anywhere would call freed (later reused) code. Drop the callback:
+      * the next emulator to register gets the whole table from its drain. */
+     ios_alias_cb_drop( peb );   /* madeira-bcd: its per-process callback too */
++    ios_hold_release_drop( peb );   /* ml-er3: and its hold-release callback */
+     if (peb == ios_jit_alias_pushback_peb && ios_jit_alias_pushback_cb)
+     {
+         dprintf(2, "[alias-push] peb=%p exits while its emulator receives the alias pushes: "
+@@ -34042,6 +34074,22 @@
+ static uint64_t ios_lowalloc_bump = IOS_LOWALLOC_BASE;
+ static pthread_mutex_t ios_lowalloc_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
++/* ml-er3: the slot for a new entry (caller holds ios_lowalloc_lock): the first
++ * retired one, else the next one, else -1. Retiring only clears `active`, so
++ * before this the table was spent after IOS_LOWALLOC_MAX registrations in a
++ * session. MADEIRA_SLOT_REUSE=0: always the next one, as before. The arena's
++ * bump pointer still only grows (the arena is opt-in, MADEIRA_LOW_ALLOC=1). */
++static int ios_lowalloc_take_slot(void)
++{
++    extern int ios_slot_reuse_on(void);
++    int i;
++    if (ios_slot_reuse_on())
++        for (i = 0; i < ios_lowalloc_count; i++)
++            if (!ios_lowalloc[i].active) return i;
++    if (ios_lowalloc_count < IOS_LOWALLOC_MAX) return ios_lowalloc_count++;
++    return -1;
++}
++
+ /* ml968: the experiment is now OPT-IN and OFF by default.
+  *
+  * rdr33 returned its verdict and it is negative. With the scope fix in place
+@@ -34090,10 +34138,9 @@
+     int i;
+ 
+     pthread_mutex_lock( &ios_lowalloc_lock );
+-    if (ios_lowalloc_count < IOS_LOWALLOC_MAX &&
+-        ios_lowalloc_bump + rounded <= IOS_LOWALLOC_LIMIT)
++    if (ios_lowalloc_bump + rounded <= IOS_LOWALLOC_LIMIT &&
++        (i = ios_lowalloc_take_slot()) >= 0)   /* ml-er3 */
+     {
+-        i = ios_lowalloc_count++;
+         low = ios_lowalloc_bump;
+         ios_lowalloc_bump += rounded;
+         ios_lowalloc[i].guest_low = low;
+@@ -34178,9 +34225,9 @@
+     if (low + rounded > 0x100000000ull) return 0;      /* alias would cross the floor */
+ 
+     pthread_mutex_lock( &ios_lowalloc_lock );
+-    if (ios_lowalloc_count < IOS_LOWALLOC_MAX && !ios_lowalias_would_collide( low, rounded ))
++    if (!ios_lowalias_would_collide( low, rounded ) &&
++        (i = ios_lowalloc_take_slot()) >= 0)   /* ml-er3 */
+     {
+-        i = ios_lowalloc_count++;
+         ios_lowalloc[i].guest_low = low;
+         ios_lowalloc[i].size      = rounded;
+         ios_lowalloc[i].real_base = real_base;

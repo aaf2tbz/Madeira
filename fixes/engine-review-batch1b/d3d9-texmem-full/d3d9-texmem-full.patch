@@ -1,0 +1,211 @@
+diff -ruN a/dxmt/src/d3d9/d3d9_device.cpp b/dxmt/src/d3d9/d3d9_device.cpp
+--- a/dxmt/src/d3d9/d3d9_device.cpp	2026-11-28 18:04:17.249796675 +0000
++++ b/dxmt/src/d3d9/d3d9_device.cpp	2026-11-28 18:12:20.970529196 +0000
+@@ -1843,9 +1843,10 @@
+   D3D9_CENSUS(D3D9_CENSUS_MTLD3D9Device_GetAvailableTextureMem);
+   D9DeviceLock lock = LockDevice();
+   // Returning the strictly-truthful UMA answer (0) drives era-typical engines
+-  // into recreate-every-frame fallbacks. Mirror dxgi/d3d11: half of
+-  // recommendedMaxWorkingSetSize (available_texture_mem_bytes halves on unified
+-  // memory), clamped below 4 GB so the result fits UINT and the running
++  // into recreate-every-frame fallbacks. Mirror dxgi/d3d11: all of
++  // recommendedMaxWorkingSetSize (ml-er7: dxgi_adapter.cpp reports it whole
++  // since ml1042; MADEIRA_D9_TEXMEM_FULL=0 brings back the old halving on
++  // unified memory), clamped below 4 GB so the result fits UINT and the running
+   // allocation counter stays visible instead of saturating a multi-GB budget.
+   //
+   // The configurable ceiling caps the advertised budget: era engines size their
+@@ -1875,8 +1876,20 @@
+   // tests assert a near-constant report across twenty render-target creates;
+   // DXVK's ChangeReportedMemory early-outs on IsExtended the same way).
+   const int64_t used = m_isEx ? 0 : reportedTextureMemory();
++  // ml-er7: MADEIRA_D9_TEXMEM_FULL, read once. "0" = old behaviour (halve on
++  // unified memory, no floor); "1", unset or any other value = the whole budget
++  // with a 64 MB floor (the default).
++  static const bool halve_unified = [] {
++    const std::string v = env::getEnvVar("MADEIRA_D9_TEXMEM_FULL");
++    if (v == "0")
++      return true;
++    if (v == "1")
++      return false;
++    return false; // default: full
++  }();
+   return available_texture_mem_bytes(
+-      m_metalDevice.recommendedMaxWorkingSetSize(), m_metalDevice.hasUnifiedMemory(), cap_bytes, used
++      m_metalDevice.recommendedMaxWorkingSetSize(), m_metalDevice.hasUnifiedMemory(), cap_bytes, used,
++      halve_unified
+   );
+ }
+ HRESULT STDMETHODCALLTYPE
+diff -ruN a/dxmt/src/d3d9/d3d9_texture_mem.hpp b/dxmt/src/d3d9/d3d9_texture_mem.hpp
+--- a/dxmt/src/d3d9/d3d9_texture_mem.hpp	2026-11-28 18:04:17.241375377 +0000
++++ b/dxmt/src/d3d9/d3d9_texture_mem.hpp	2026-11-28 18:12:20.971361058 +0000
+@@ -8,20 +8,34 @@
+ // pin the megabyte-granularity mask and the never-negative contract without a
+ // Metal device. The device supplies the two inputs it alone can read (the raw
+ // recommendedMaxWorkingSetSize budget and hasUnifiedMemory), the once-resolved
+-// DXMT_MAX_VRAM_MB ceiling, and the running DEFAULT-pool allocation total; this
+-// applies the fixed transform:
+-//   - halve the budget on unified memory (the dxgi/d3d11 mirror);
++// DXMT_MAX_VRAM_MB ceiling, the running DEFAULT-pool allocation total, and
++// halve_unified (true when the once-read MADEIRA_D9_TEXMEM_FULL is "0"); this applies the
++// fixed transform:
++//   - ml-er7: report the budget whole, as dxgi_adapter.cpp does since ml1042
++//     (the unix side already returns this process's real video budget, so
++//     halving it again starved D3D9 games of half of it). halve_unified = true
++//     restores the old "halve on unified memory" and drops the floor below;
+ //   - clamp below 4 GB (0xfff00000) so the value fits UINT and the running
+ //     counter stays visible instead of saturating a multi-GB working set;
+ //   - apply the configurable ceiling (0 = none);
+ //   - subtract what the app has allocated, clamped at 0 (DXVK's max(mem, 0);
+ //     wined3d underflows here, a bug we do not port);
++//   - ml-er7 floor: while the app is still under the ceiling, never report less
++//     than kTexMemFloor (64 MB), so an engine polling this does not read "no
++//     memory" (0 or a few MB) before it has used the budget. The floor is never
++//     above the ceiling nor above raw_budget - used, and at or past the
++//     ceiling the result is still 0, so the ceiling (the 32-bit address-space
++//     guard in the device) is never lifted; the most it can overstate the
++//     room left under the ceiling is 64 MB;
+ //   - mask to megabyte granularity (DXVK's & 0xfff00000, "as per spec").
+ // The mask guarantees (result & 0xFFFFF) == 0, and result is always >= 0.
++constexpr uint64_t kTexMemFloor = 64ull << 20; // ml-er7
++
+ inline uint32_t
+-available_texture_mem_bytes(uint64_t raw_budget, bool unified, uint64_t config_cap_bytes, int64_t used) {
++available_texture_mem_bytes(uint64_t raw_budget, bool unified, uint64_t config_cap_bytes, int64_t used,
++                            bool halve_unified) {
+   uint64_t bytes = raw_budget;
+-  if (unified)
++  if (unified && halve_unified) // ml-er7: old behaviour only (MADEIRA_D9_TEXMEM_FULL=0)
+     bytes /= 2;
+ 
+   constexpr uint64_t kReportCap = 0xfff00000ull;
+@@ -33,7 +47,19 @@
+ 
+   if (used > 0) {
+     uint64_t u = static_cast<uint64_t>(used);
+-    bytes = u >= bytes ? 0 : bytes - u;
++    if (u >= bytes) {
++      bytes = 0;
++    } else if (halve_unified) {
++      bytes -= u;
++    } else {
++      // ml-er7 floor. bytes <= raw_budget here, so raw_budget - u > 0.
++      uint64_t floor = kTexMemFloor < bytes ? kTexMemFloor : bytes;
++      if (floor > raw_budget - u)
++        floor = raw_budget - u;
++      bytes -= u;
++      if (bytes < floor)
++        bytes = floor;
++    }
+   }
+ 
+   return static_cast<uint32_t>(bytes) & 0xfff00000u;
+diff -ruN a/tests/host/check-d3d9-texmem.py b/tests/host/check-d3d9-texmem.py
+--- a/tests/host/check-d3d9-texmem.py	1970-01-01 00:00:00.000000000 +0000
++++ b/tests/host/check-d3d9-texmem.py	2026-11-28 18:12:41.902617107 +0000
+@@ -0,0 +1,104 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""Direct3D 9 GetAvailableTextureMem reports the whole video budget (ml-er7).
++
++dxgi_adapter.cpp has reported recommendedMaxWorkingSetSize whole since ml1042,
++but available_texture_mem_bytes (dxmt/src/d3d9/d3d9_texture_mem.hpp) still
++halved it on unified memory. Compiles the helper on the host and checks:
++- the whole budget on unified memory, no halving;
++- halve_unified = true (MADEIRA_D9_TEXMEM_FULL=0) gives the old numbers exactly;
++- the 64 MB floor while the app is under the ceiling, never above the ceiling
++  or raw_budget - used, and 0 at or past the ceiling;
++- the 4 GB report cap, the DXMT_MAX_VRAM_MB ceiling and the megabyte mask;
++- the device reads MADEIRA_D9_TEXMEM_FULL once: "0" old, "1"/unset/other new.
++"""
++from pathlib import Path
++import subprocess, sys, tempfile
++
++root = Path(__file__).resolve().parents[2]
++header = root / 'dxmt/src/d3d9/d3d9_texture_mem.hpp'
++device = (root / 'dxmt/src/d3d9/d3d9_device.cpp').read_text(encoding='utf-8')
++failures = 0
++
++
++def check(condition, label):
++    global failures
++    print(('PASS: ' if condition else 'FAIL: ') + label)
++    if not condition:
++        failures += 1
++
++
++check('const std::string v = env::getEnvVar("MADEIRA_D9_TEXMEM_FULL");' in device
++      and 'if (v == "0")\n      return true;' in device and 'if (v == "1")\n      return false;' in device
++      and 'return false; // default: full' in device and 'MADEIRA_D9_TEXMEM_HALF' not in device,
++      'the device reads MADEIRA_D9_TEXMEM_FULL once: "0" = old halving, "1"/unset/other = full')
++check(device.count('available_texture_mem_bytes(') == 1 and 'cap_bytes, used,\n      halve_unified' in device,
++      'the device passes the switch to the helper')
++
++DRIVER = r'''
++#include "d3d9_texture_mem.hpp"
++#include <cstdio>
++using namespace dxmt;
++static int fails = 0;
++static void eq(uint32_t got, uint64_t want, const char *what) {
++  if (got != (uint32_t)want) { std::printf("FAIL: %s: got %u MB (%u) want %llu MB\n", what, got >> 20, got,
++                                           (unsigned long long)(want >> 20)); fails++; }
++  else std::printf("PASS: %s\n", what);
++}
++static uint32_t ref_old(uint64_t raw, bool unified, uint64_t cap, int64_t used) {
++  uint64_t b = raw; if (unified) b /= 2;
++  if (b > 0xfff00000ull) b = 0xfff00000ull;
++  if (cap && b > cap) b = cap;
++  if (used > 0) { uint64_t u = (uint64_t)used; b = u >= b ? 0 : b - u; }
++  return (uint32_t)b & 0xfff00000u;
++}
++int main() {
++  const uint64_t MB = 1ull << 20;
++  eq(available_texture_mem_bytes(1536 * MB, true, 0, 0, false), 1536 * MB, "unified: whole budget");
++  eq(available_texture_mem_bytes(1536 * MB, true, 1024 * MB, 0, false), 1024 * MB, "i386 ceiling still applies");
++  eq(available_texture_mem_bytes(768 * MB, true, 1024 * MB, 100 * MB, false), 668 * MB, "subtracts used");
++  eq(available_texture_mem_bytes(8192 * MB, true, 0, 0, false), 0xfff00000ull, "4 GB report cap");
++  eq(available_texture_mem_bytes(1536 * MB, true, 1024 * MB, 1000 * MB, false), 64 * MB, "floor below ceiling");
++  eq(available_texture_mem_bytes(1536 * MB, true, 1024 * MB, 1024 * MB, false), 0, "0 at the ceiling");
++  eq(available_texture_mem_bytes(1536 * MB, true, 1024 * MB, 2000 * MB, false), 0, "0 past the ceiling");
++  eq(available_texture_mem_bytes(1000 * MB, true, 32 * MB, 1 * MB, false), 32 * MB, "floor never above the ceiling");
++  eq(available_texture_mem_bytes(1000 * MB, true, 0, 990 * MB, false), 10 * MB,
++     "floor never above raw_budget - used");
++  eq(available_texture_mem_bytes(0, true, 0, 0, false), 0, "no budget reads 0");
++  eq(available_texture_mem_bytes(0, true, 0, 5 * MB, false), 0, "no budget with use reads 0");
++  // Old behaviour, bit for bit, on a grid.
++  int64_t useds[] = {-5, 0, 1, (int64_t)MB - 1, 63 * (int64_t)MB, 383 * (int64_t)MB, 767 * (int64_t)MB,
++                     1023 * (int64_t)MB, 5000 * (int64_t)MB};
++  uint64_t raws[] = {0, 256 * MB, 768 * MB, 1024 * MB, 1536 * MB + 12345, 6144 * MB, 12000 * MB};
++  uint64_t caps[] = {0, 64 * MB, 1024 * MB};
++  int bad = 0, n = 0;
++  for (uint64_t r : raws) for (uint64_t c : caps) for (int64_t u : useds) for (int un = 0; un < 2; un++) {
++    n++;
++    if (available_texture_mem_bytes(r, un, c, u, true) != ref_old(r, un, c, u)) bad++;
++    uint32_t v = available_texture_mem_bytes(r, un, c, u, false);
++    if (v & 0xFFFFF) bad++;
++    uint64_t ceil = r > 0xfff00000ull ? 0xfff00000ull : r; if (c && ceil > c) ceil = c;
++    if (v > ceil) bad++;
++    if (u > 0 && (uint64_t)u >= ceil && v != 0) bad++;
++    if (v < ref_old(r, false, c, u)) bad++;  // new never reports less than old non-halved
++  }
++  if (bad) { std::printf("FAIL: grid (%d of %d)\n", bad, n); fails++; }
++  else std::printf("PASS: grid: halve_unified=true matches the old helper; new is masked, <= ceiling, 0 past it (%d cases)\n", n);
++  return fails ? 1 : 0;
++}
++'''
++
++with tempfile.TemporaryDirectory() as tmp:
++    t = Path(tmp)
++    (t / 'driver.cpp').write_text(DRIVER, encoding='utf-8')
++    r = subprocess.run(['c++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-Werror',
++                        '-fsanitize=address,undefined', '-I', str(header.parent),
++                        str(t / 'driver.cpp'), '-o', str(t / 'driver')], capture_output=True, text=True)
++    check(r.returncode == 0, 'the helper compiles on the host' + ('' if r.returncode == 0 else ': ' + r.stderr))
++    if r.returncode == 0:
++        r = subprocess.run([str(t / 'driver')], capture_output=True, text=True)
++        sys.stdout.write(r.stdout)
++        check(r.returncode == 0, 'helper cases')
++
++sys.exit(1 if failures else 0)

@@ -1,0 +1,14 @@
+Host harness for slot-reuse (ml-er3). Pure C, stubs for Wine/iOS types.
+Cut these from the PATCHED tree (Madeira root after `patch -p1 < slot-reuse.patch`), next to harness.c:
+  x_fdcache.inc  build/ntdll-unix/server_ios.c, "union fd_cache_entry" .. the "#define fd_cache_initial_block" line, then append a line "#endif"
+  x_fdops.inc    server_ios.c, "static inline unsigned int handle_to_index" .. end of remove_fd_from_cache
+  x_exit.inc     server_ios.c, the "ml-er3: an exited child's slots" comment .. end of ios_exit_release_slots
+  x_hold.inc     build/ntdll-unix/virtual_ios.c, "#define IOS_HOLD_RELEASE_MAX" .. end of unixcall_ios_register_hold_release
+  x_low.inc      virtual_ios.c, "#define IOS_LOWALLOC_MAX" .. before ios_lowalloc_enabled; ios_lowalloc_reserve's comment .. before ios_lowalias_enabled; ios_lowalloc_translate's prototype .. end of ios_lowalloc_retire
+  x_ident.inc    build/ntdll-unix/loader_ios.c, "#define IOS_MAX_PROC_IDENTS" .. before ios_cur_ntdll_funcs
+  x_keyed.inc    loader_ios.c, "static pthread_mutex_t ios_keyed_event_lock" .. end of ios_default_keyed_event
+(Line numbers in the patched 0.2.180 tree: server 5333-5616, 5622-5717; virtual 5051-5135, 34053-34116 + 34131-34265 + 34426-34492; loader 318-447, 3216-3309.)
+Build/run:
+  clang -std=gnu11 -O2 -o h harness.c -lpthread && ./h && MADEIRA_SLOT_REUSE=0 ./h
+  gcc -std=gnu11 -O2 -fsanitize=address,undefined -o ha harness.c -lpthread && ./ha
+  gcc -std=gnu11 -O1 -fsanitize=thread -DCHURN_N=3000 -o ht harness.c -lpthread && ./ht
