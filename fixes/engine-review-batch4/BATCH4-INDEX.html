@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engine fixes batch 4</title>
+<style>:root{--bg:#fff;--fg:#1d1d1f}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1c1c1e;--fg:#f2f2f7}}:root[data-theme="dark"]{--bg:#1c1c1e;--fg:#f2f2f7}body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:760px}code{word-break:break-all}li{margin:.3em 0}</style></head><body>
+<h1>Engine fixes batch 4</h1>
+<p>Twenty-nine patch folders and one set of replacement patches. Each folder holds the patch as <code>&lt;name&gt;/&lt;name&gt;.txt</code> (rename it to <code>.patch</code>, apply with <code>patch -p1</code>), plus a README, a REVIEW and any host-test files. Checksums are in <code>SHA256SUMS.txt</code>. Apply after batches 1-3. All 29 applied in alphabetical folder order on top of the 53 earlier patches, with no rejects.</p>
+<ul>
+<li><b>madeira-d3d12:</b> ags-offset-wrap (E218), indirect-args-bounds (E219), dev-create-fail-hpdev (E344)</li>
+<li><b>ntdll-unix:</b> stale-image-give-back (E029; needs batch 1 rwx-fail-honest), tid-dead-atomic (E179), jumbo-hold-lock (E242; fixes a test fixture), split-store-trap-check (E194), heal-host-page-prot (E251), ods-log-safe-read (E255), fault-handler-safe-reads (E190/E191/E327), detach-probe-fls-bound (E309), loader-fatal-visible (E197), stuck-store-slots (E172), connect-log-errno (E317)</li>
+<li><b>wineserver:</b> getctx-suspend-window (E206)</li>
+<li><b>Wine PE dlls:</b> guest-bytes-probe-off (E192, ntdll arm64ec), ndr-probe-gate (E163, rpcrt4.dll; probe off by default, MADEIRA_NDR_PROBE = 1 restores it), minidump-gate-switch (E138, dbghelp.dll; gate stays on by default, 0 lets 11.22's real dumps through for a retest), hlsl-nocompat-slot (E363, wined3d.dll). rpcrt4 and dbghelp are not in the default build-modules list, so rebuild them by name.</li>
+<li><b>FEX:</b> callret-log-once (E098), fh6-smc-block-v2 (E002; replaces queued fh6-smc-block; only runs with MADEIRA_EC_SMC_BLOCK = 1), playport-strip-orig (E171; cleaned copies of queued fex-playport-split-mono 0001-0004 with no stray .orig files, applied with git apply)</li>
+<li><b>DXMT:</b> upload-skip-log (E153), dxgi-usage (E150, port of upstream dxmt 25ea28f), dxmt-so-queries (E149, from upstream 8c92822), d3d9shim-cs-once (E211)</li>
+<li><b>Build scripts:</b> d3d9-symbol-keep (E152), dock-check-strnlen (E378; the Dock check no longer fails on Linux/WSL), dxvk-x18-fail (E292), gnutls-symtab-sources (E366)</li>
+</ul>
+<p>Regenerate the ConfigCatalog: about 20 new keys, listed in each README. Note E376: four host tests (check-srv-direct, check-ios26-init-fault, check-first-process-exiting, check-section-abort) exit 1 on pristine in one of our environments. Please trust the laptop's run.</p>
+</body></html>
+
+</body></html>

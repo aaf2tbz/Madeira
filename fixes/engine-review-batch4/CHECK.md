@@ -1,0 +1,4 @@
+# engine-review-batch4 (29 folders, apply after batches 1-3, alphabetical folder order)
+Index with groups and rebuild notes: BATCH4-INDEX.html. All 29 applied on top of the 53 with no rejects (engine-review thread).
+Notes: stale-image-give-back needs batch 1 rwx-fail-honest. fh6-smc-block-v2 REPLACES queued fh6-smc-block (ship v2 only). playport-strip-orig = cleaned fex-playport-split-mono 0001-0004 (git apply; supersedes the copy with stray .orig files). rpcrt4.dll and dbghelp.dll need a named build-modules.sh rebuild. ~20 new env keys: regenerate ConfigCatalog.
+Laptop: apply in order, compile, run tests/host (trust your run: four host tests exit 1 on pristine in the writer's environment: check-srv-direct, check-ios26-init-fault, check-first-process-exiting, check-section-abort), write RESULT.md.

@@ -1,0 +1,10 @@
+#!/bin/bash
+# run.sh <virtual_ios.c> <outdir>
+H=/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/hc4mem
+mkdir -p $2; python3 -I $H/gen.py $1 $2 || exit 1; cd $2
+for f in e179 e242 e029; do [ -f $f.c ] || { echo "$f: not in this file"; continue; }
+  cc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-function -pthread -o $f $f.c 2>&1
+  clang -std=gnu11 -fsyntax-only -Wall -Wextra -Wno-unused-function $f.c 2>&1; done
+[ -x e179 ] && ./e179; cc -std=gnu11 -O0 -pthread -o e179o0 e179.c && echo "(-O0: separate load and store, as an arm64 ldrb/orr/strb)" && ./e179o0; [ -x e242 ] && timeout 20 ./e242 || echo "e242: exit $?"
+[ -x e029 ] && { ./e029; MADEIRA_STALE_IMAGE_GIVE_BACK=0 ./e029 2>&1; MADEIRA_STALE_IMAGE_GIVE_BACK=1 ./e029; MADEIRA_STALE_IMAGE_GIVE_BACK=no ./e029; }
+true

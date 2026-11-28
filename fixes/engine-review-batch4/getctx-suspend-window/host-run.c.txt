@@ -1,0 +1,27 @@
+#include "stub.h"
+#include <stdarg.h>
+static int suspended, bad, cfg_reads, prints;
+static int my_fprintf(FILE *f, const char *fmt, ...) { va_list a; prints++; if (suspended) bad++; va_start(a, fmt); vfprintf(f, fmt, a); va_end(a); return 0; }
+#define fprintf my_fprintf
+timeout_t monotonic_time = 5;
+int madeira_cfg_get(const char *k, char *b, size_t n) { cfg_reads++; if (suspended) bad++; return 0; }
+mach_port_t mach_task_self(void) { return 1; }
+int mach_port_extract_right(mach_port_t t, unsigned n, int r, mach_port_t *p, mach_msg_type_name_t *ty) { *p = 7; return 0; }
+kern_return_t thread_suspend(mach_port_t p) { suspended++; return 0; }
+kern_return_t thread_resume(mach_port_t p) { suspended--; return 0; }
+kern_return_t mach_port_deallocate(mach_port_t a, mach_port_t b) { return 0; }
+kern_return_t thread_get_state(mach_port_t p, int fl, thread_state_t s, mach_msg_type_number_t *c)
+{ if (fl == ARM_THREAD_STATE64) { arm_thread_state64_t *a = (void *)s; memset(a, 0, sizeof(*a)); a->__sp = 0x1800; a->__pc = 0x4444; } else memset(s, 0, sizeof(arm_neon_state64_t)); return 0; }
+int ios_safe_read( uint64_t addr, void *buf, unsigned int size )
+{ memset(buf, 0, size); if (size == 8) { *(uint64_t *)buf = 0x2000; return 1; } ((uint64_t *)buf)[0x100/8] = 0x5555; ((uint64_t *)buf)[0xf8/8] = 0x1900; return 1; }
+int ios_read_kernel_stack( uint64_t teb, uint64_t *k ) { *k = 0x1000; return 1; }
+void ios_wow_capture( struct thread *t, uint64_t sp, struct context_data *w ) {}
+int ios_real_suspend_enabled(void) { if (suspended) bad++; return 0; }
+int rs_flag_ok( struct thread *t, const char *w ) { return 1; }
+unsigned int rs_holds; struct thread *ios_pending_persistent_hold;
+#include "body.c"
+int main(void)
+{ struct process pr = { 0x8664 }; struct thread th = { 1, 2, 0x44, (void *)0x10000, &pr, 0 }; struct context_data n, w; int r;
+  memset(&n, 0, sizeof n); memset(&w, 0, sizeof w);
+  r = ios_fill_thread_context(&th, &n, &w);
+  printf("ret=%d pc=%llx calls-while-suspended=%d cfg_reads=%d prints=%d left_suspended=%d\n", r, (unsigned long long)n.ctl.arm64_regs.pc, bad, cfg_reads, prints, suspended); return 0; }

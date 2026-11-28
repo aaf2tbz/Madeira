@@ -1,0 +1,105 @@
+diff -ru a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:19:07.119679445 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:22:43.198780509 +0000
+@@ -15611,6 +15611,34 @@
+ #endif
+ 
+ 
++/* madeira ml-erE251 [heal-host-prot]: env.MADEIRA_HEAL_HOST_PAGE_PROT = 0 turns it off (default on).
++ * bus_handler's [wr-strip] and [bus-reheal] repairs mprotect the whole 16 KB host page, but took the
++ * protection of the one 4 KB Windows page that faulted, so the other three 4 KB pages (a guard page,
++ * a read-only or no-access neighbour) got it too. With this on they apply what Wine itself gives that
++ * host page (mprotect_range: the union of its four vprot bytes, guard included), and heal only if
++ * that still grants the access that faulted. Read once. */
++static int ios_er_heal_hp = -1;
++
++static int ios_er_heal_prot( const void *addr, int want, const char *via )
++{
++    extern int ios_host_page_expected_prot( const void *addr );
++    int v = __atomic_load_n( &ios_er_heal_hp, __ATOMIC_RELAXED ), host;
++    static unsigned logged;
++
++    if (v < 0)
++    {
++        const char *e = getenv( "MADEIRA_HEAL_HOST_PAGE_PROT" );
++        v = (e && e[0] == '0' && !e[1]) ? 0 : 1;   /* "0" = old: the faulting 4 KB page's protection */
++        __atomic_store_n( &ios_er_heal_hp, v, __ATOMIC_RELAXED );
++    }
++    if (!v) return want;
++    host = ios_host_page_expected_prot( addr );
++    if (host != want && logged++ < 8)
++        dprintf( 2, "[heal-host-prot] ml-erE251 %s addr=%p 4K-page prot=%d host-page prot=%d: using the host-page prot\n",
++                 via, addr, want, host );
++    return host;
++}
++
+ /**********************************************************************
+  *		bus_handler
+  *
+@@ -16286,16 +16314,17 @@
+                     {
+                         enum { WR_HPAGE = 0x4000 };
+                         char *hp = (char *)((uintptr_t)siginfo->si_addr & ~(uintptr_t)(WR_HPAGE - 1));
+-                        if (!mprotect( hp, WR_HPAGE, want ))
++                        int hwant = ios_er_heal_prot( siginfo->si_addr, want, "wr-strip" );   /* ml-erE251 */
++                        if (hwant >= 0 && (hwant & PROT_WRITE) && !mprotect( hp, WR_HPAGE, hwant ))
+                         {
+                             ++wr_healed;
+                             ERR("[wr-strip] restored prot=%d on %p — resuming "
+-                                "(healed=%lu) rev=ml552\n", want, hp, wr_healed);
++                                "(healed=%lu) rev=ml552\n", hwant, hp, wr_healed);
+                             ios_fixup_x18_for_return( bus_ctx );
+                             return;
+                         }
+                         ERR("[wr-strip] mprotect(%p, %d) FAILED errno=%d — falling to AV rev=ml552\n",
+-                            (void *)hp, want, errno);
++                            (void *)hp, hwant, (hwant >= 0 && (hwant & PROT_WRITE)) ? errno : 0);   /* ml-erE251: errno 0 = host page not writable, not tried */
+                     }
+                     else if (is_write)
+                     {
+@@ -16328,7 +16357,8 @@
+                          * Mach FUNCTION, not a size (see the ml-era note above) */
+                         enum { BUS_HPAGE = 0x4000 };
+                         char *hpage = (char *)((uintptr_t)siginfo->si_addr & ~(uintptr_t)(BUS_HPAGE - 1));
+-                        if (!mprotect( hpage, BUS_HPAGE, want ))
++                        int hwant = ios_er_heal_prot( siginfo->si_addr, want, "bus-reheal" );   /* ml-erE251 */
++                        if (hwant > 0 && (hwant & PROT_READ) && !mprotect( hpage, BUS_HPAGE, hwant ))
+                         {
+                             /* ml560: the old text asserted "host had stripped it".
+                              * ml559 disproved that for the fatal case: the same fault
+@@ -16339,12 +16369,12 @@
+                             ERR("[bus-reheal] #%d re-applied prot=%d on %p (read probe FAILED; "
+                                 "wine says committed+readable — NOT verified as a protection "
+                                 "strip, see [bus-rgn] OWNER/VERDICT) — resuming rev=ml560\n",
+-                                rehealed, want, hpage);
++                                rehealed, hwant, hpage);
+                             ios_fixup_x18_for_return( bus_ctx );
+                             return;
+                         }
+                         ERR("[bus-reheal] #%d mprotect(%p, want=%d) FAILED errno=%d — falling to AV\n",
+-                            rehealed, (void *)hpage, want, errno);
++                            rehealed, (void *)hpage, hwant, (hwant > 0 && (hwant & PROT_READ)) ? errno : 0);   /* ml-erE251: errno 0 = host page not readable, not tried */
+                     }
+                 }
+                 /* unreadable target = an access violation, NOT misalignment.
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 19:19:07.125787285 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 19:22:43.172473388 +0000
+@@ -32046,6 +32046,17 @@
+     return get_unix_prot( vprot );
+ }
+ 
++/* madeira ml-erE251: the same peek for the whole host page that holds addr: the union of its
++ * 4 KB vprot bytes (get_host_page_vprot), which is what mprotect_range applies to a 16 KB host
++ * page. bus_handler's [wr-strip] / [bus-reheal] repairs mprotect a whole host page, so they ask
++ * for this. Lock-free, like ios_page_expected_prot. Returns -1 if no page of it is committed. */
++int ios_host_page_expected_prot( const void *addr )
++{
++    BYTE vprot = get_host_page_vprot( addr );
++    if (!(vprot & VPROT_COMMITTED)) return -1;
++    return get_unix_prot( vprot );
++}
++
+ /***********************************************************************
+  *           ios_page_vprot_explain                               (ml998)
+  *

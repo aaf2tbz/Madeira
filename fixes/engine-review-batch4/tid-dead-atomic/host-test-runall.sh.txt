@@ -1,0 +1,5 @@
+#!/bin/bash
+# runall.sh <tree> <out>: run each tests/host script that reads virtual_ios.c, exit code per script
+S=/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad
+cd $1/tests/host
+cat $S/t4mem/scripts.txt | xargs -P 4 -I{} bash -c 'timeout 300 python3 -I {} > /tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/t4mem/log-$(basename '$1')-{}.txt 2>&1; echo "$? {}"' | sort -k2 > $2

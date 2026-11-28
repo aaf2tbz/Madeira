@@ -1,0 +1,105 @@
+diff -ru a/dxmt/src/d3d11/d3d11_context_def.cpp b/dxmt/src/d3d11/d3d11_context_def.cpp
+--- a/dxmt/src/d3d11/d3d11_context_def.cpp	2026-11-28 19:20:44.166590746 +0000
++++ b/dxmt/src/d3d11/d3d11_context_def.cpp	2026-11-28 19:20:44.200544837 +0000
+@@ -319,7 +319,12 @@
+       break;
+     }
+     case D3D11_QUERY_TIMESTAMP_DISJOINT:
+-    case D3D11_QUERY_PIPELINE_STATISTICS: {
++    case D3D11_QUERY_PIPELINE_STATISTICS:
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
+       // ignore
+       break;
+     }
+@@ -366,7 +371,12 @@
+       ctx_state.building_visibility_queries.erase(building_query);
+       break;
+     }
+-    case D3D11_QUERY_PIPELINE_STATISTICS: {
++    case D3D11_QUERY_PIPELINE_STATISTICS:
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
+       // ignore
+       break;
+     }
+diff -ru a/dxmt/src/d3d11/d3d11_context_imm.cpp b/dxmt/src/d3d11/d3d11_context_imm.cpp
+--- a/dxmt/src/d3d11/d3d11_context_imm.cpp	2026-11-28 19:20:44.170524700 +0000
++++ b/dxmt/src/d3d11/d3d11_context_imm.cpp	2026-11-28 19:20:44.200795979 +0000
+@@ -381,7 +381,12 @@
+         });
+       break;
+     }
+-    case D3D11_QUERY_PIPELINE_STATISTICS: {
++    case D3D11_QUERY_PIPELINE_STATISTICS:
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
+       // ignore
+       break;
+     }
+@@ -438,7 +443,12 @@
+       promote_flush = true;
+       break;
+     }
+-    case D3D11_QUERY_PIPELINE_STATISTICS: {
++    case D3D11_QUERY_PIPELINE_STATISTICS:
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
+       // ignore
+       break;
+     }
+@@ -518,6 +528,16 @@
+       }
+       return S_OK;
+     }
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
++      if (pData) {
++        (*static_cast<D3D11_QUERY_DATA_SO_STATISTICS *>(pData)) = {0, 0};
++      }
++      return S_OK;
++    }
+     default:
+       ERR("Unknown query type ", desc.Query);
+       return E_FAIL;
+diff -ru a/dxmt/src/d3d11/d3d11_device.cpp b/dxmt/src/d3d11/d3d11_device.cpp
+--- a/dxmt/src/d3d11/d3d11_device.cpp	2026-11-28 19:20:44.173740437 +0000
++++ b/dxmt/src/d3d11/d3d11_device.cpp	2026-11-28 19:20:44.201186504 +0000
+@@ -1160,6 +1160,22 @@
+       *ppQuery = ref(new MTLD3D11DummyQuery<D3D11_QUERY_DATA_PIPELINE_STATISTICS>(this, pQueryDesc));
+       return S_OK;
+     }
++    case D3D11_QUERY_SO_STATISTICS: // ml-erE149 (upstream 3Shain/dxmt 8c92822)
++    case D3D11_QUERY_SO_STATISTICS_STREAM0:
++    case D3D11_QUERY_SO_STATISTICS_STREAM1:
++    case D3D11_QUERY_SO_STATISTICS_STREAM2:
++    case D3D11_QUERY_SO_STATISTICS_STREAM3: {
++      // ml-erE149: no stream-output counters on Metal; answer with zeros like
++      // PIPELINE_STATISTICS instead of E_NOTIMPL. env.MADEIRA_DXMT_SO_QUERY = 0
++      // restores the old E_NOTIMPL.
++      static const bool so_query = env::getEnvVar("MADEIRA_DXMT_SO_QUERY") != "0";
++      if (!so_query) {
++        ERR("CreateQuery1: query type not implemented: ", pQueryDesc->Query);
++        return E_NOTIMPL;
++      }
++      *ppQuery = ref(new MTLD3D11DummyQuery<D3D11_QUERY_DATA_SO_STATISTICS>(this, pQueryDesc));
++      return S_OK;
++    }
+     default:
+       ERR("CreateQuery1: query type not implemented: ", pQueryDesc->Query);
+       return E_NOTIMPL;

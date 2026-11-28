@@ -1,0 +1,68 @@
+diff -ru a/dxmt/src/winemetal/unix/winemetal_unix.c b/dxmt/src/winemetal/unix/winemetal_unix.c
+--- a/dxmt/src/winemetal/unix/winemetal_unix.c	2026-11-28 19:18:18.194797733 +0000
++++ b/dxmt/src/winemetal/unix/winemetal_unix.c	2026-11-28 19:18:29.406504246 +0000
+@@ -1141,13 +1141,35 @@
+   }
+ }
+ 
+-static bool texture_upload_pitch_ok(id<MTLTexture> tex, size_t width, size_t bytes_per_row) {
++/* ml-erE153: a skipped copy leaves the texture empty and used to say nothing.
++ * Log the first 8 skips and then every 256th; env.MADEIRA_UPLOAD_SKIP_LOG = 0
++ * keeps it silent (the skip itself is unchanged). */
++static int upload_skip_log_on(void) {
++  static int on = -1;
++  if (on < 0) {
++    const char *e = getenv("MADEIRA_UPLOAD_SKIP_LOG");
++    on = (e && !strcmp(e, "0")) ? 0 : 1;
++  }
++  return on;
++}
++
++static bool texture_upload_pitch_ok(id<MTLTexture> tex, size_t width, size_t bytes_per_row,
++                                    const char *where /* ml-erE153 */) {
+   if (bytes_per_row == 0)
+     return true;
+   size_t bpp;
+   if (!format_bytes_per_pixel([tex pixelFormat], &bpp))
+     return true;
+-  return bytes_per_row >= width * bpp;
++  if (bytes_per_row >= width * bpp)
++    return true;
++  if (upload_skip_log_on()) { /* ml-erE153 */
++    static long skips;
++    long n = __atomic_add_fetch(&skips, 1, __ATOMIC_RELAXED);
++    if (n <= 8 || !(n & 255))
++      fprintf(stderr, "[wmt] ml-erE153 %s SKIPPED: pixel format %lu, width %zu, row pitch %zu < %zu (skip #%ld)\n",
++              where, (unsigned long)[tex pixelFormat], width, bytes_per_row, width * bpp, n);
++  }
++  return false;
+ }
+ 
+ /* madeira_d3d12 copies ONE plane of a combined depth-stencil texture from a
+@@ -2689,7 +2711,7 @@
+       /* iOS-Madeira: skip BC-pitch uploads to remapped RGBA8 textures. Not for
+        * a plane copy: one plane is 4 or 1 bytes per pixel, not the combined
+        * format's (as the texture->buffer case below, ml1102). */
+-      if (!plane && !texture_upload_pitch_ok(dst, body->size.width, body->bytes_per_row))
++      if (!plane && !texture_upload_pitch_ok(dst, body->size.width, body->bytes_per_row, "buffer-to-texture copy"))
+         break;
+       wmt_stale_check(body->src, "blit copy src"); wmt_stale_check(body->dst, "blit copy dst");
+       [encoder copyFromBuffer:(id<MTLBuffer>)body->src
+@@ -2727,7 +2749,7 @@
+        * Depth32Float_Stencil8 texture is 4 or 1 bytes per pixel, not the
+        * combined format's, and this check silently dropped every depth capture
+        * (all-zero DepthTarget files in ph-rdr55). */
+-      if (!body->options && !texture_upload_pitch_ok(src, body->size.width, body->bytes_per_row))
++      if (!body->options && !texture_upload_pitch_ok(src, body->size.width, body->bytes_per_row, "texture-to-buffer copy"))
+         break;
+       [encoder copyFromTexture:src
+                        sourceSlice:body->slice
+@@ -3550,7 +3572,7 @@
+   }
+   id<MTLTexture> tex = (id<MTLTexture>)params->texture;
+   /* iOS-Madeira: skip BC-pitch uploads to remapped RGBA8 textures. */
+-  if (!texture_upload_pitch_ok(tex, params->size.width, params->bytes_per_row))
++  if (!texture_upload_pitch_ok(tex, params->size.width, params->bytes_per_row, "replaceRegion"))
+     return STATUS_SUCCESS;
+   [tex replaceRegion:MTLRegionMake3D(
+                          params->origin.x, params->origin.y, params->origin.z,

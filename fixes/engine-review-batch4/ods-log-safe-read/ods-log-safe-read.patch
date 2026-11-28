@@ -1,0 +1,58 @@
+diff -ru a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:19:07.113016652 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:23:50.786537217 +0000
+@@ -9826,6 +9826,54 @@
+                     (unsigned int)(ULONG_PTR)NtCurrentTeb()->ClientId.UniqueThread, line, (unsigned long long)pc);
+         }
+     }
++    /* madeira ml-erE255 [ods-safe-read]: env.MADEIRA_ODS_SAFE_READ = 0 turns it off (default on).
++     * The two lines below printed the guest's string straight from ExceptionInformation[1]. This runs
++     * in unix code (setup_raise_exception and the Mach delivery path), so a bad pointer in a
++     * DBG_PRINTEXCEPTION record (anti-debug code raises such records) faulted inside ntdll, where
++     * Windows would just deliver the exception. With this on the string is copied first with
++     * mach_vm_read_overwrite, which cannot fault; an unreadable one prints <unreadable>. */
++    {
++        static int ods_safe = -1;
++        if (ods_safe < 0)
++        {
++            const char *e = getenv( "MADEIRA_ODS_SAFE_READ" );
++            ods_safe = (e && e[0] == '0' && !e[1]) ? 0 : 1;   /* "0" = old raw reads */
++        }
++        if (ods_safe && (rec->ExceptionCode == 0x40010006 || rec->ExceptionCode == 0x4001000a) &&
++            rec->NumberParameters >= 2 && rec->ExceptionInformation[1])
++        {
++            const int wide = rec->ExceptionCode == 0x4001000a;
++            unsigned char raw[512];
++            char buf[256];
++            mach_vm_size_t got = 0;
++            size_t want = wide ? 255 * sizeof(WCHAR) : (rec->ExceptionInformation[0] > 512 ? 512 : (size_t)rec->ExceptionInformation[0]);
++            size_t i, have = 0;
++            /* read only what is mapped: stop at each 4 KB boundary (a 16 KB host page holds four), then try the next */
++            uint64_t src = (uint64_t)rec->ExceptionInformation[1];
++            while (have < want)
++            {
++                size_t chunk = 0x1000 - (size_t)((src + have) & 0xfff);
++                if (chunk > want - have) chunk = want - have;
++                got = 0;
++                if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(src + have), chunk,
++                                            (mach_vm_address_t)(uintptr_t)(raw + have), &got ) != KERN_SUCCESS || !got) break;
++                have += (size_t)got;
++            }
++            if (!have && want)
++                dprintf(2, "[exc-disp]   OutputDebugString%s: <unreadable %p> (ml-erE255)\n", wide ? "W" : "A",
++                        (void *)(uintptr_t)src);
++            else if (!wide)
++                dprintf(2, "[exc-disp]   OutputDebugStringA: \"%.*s\"\n", (int)strnlen( (const char *)raw, have ), (const char *)raw);
++            else
++            {
++                const WCHAR *ws = (const WCHAR *)raw;
++                for (i = 0; i < 255 && i < have / sizeof(WCHAR) && ws[i]; i++) buf[i] = (ws[i] < 128) ? (char)ws[i] : '?';
++                buf[i] = 0;
++                dprintf(2, "[exc-disp]   OutputDebugStringW: \"%s\"\n", buf);
++            }
++            return;
++        }
++    }
+     if (rec->ExceptionCode == 0x40010006 && rec->NumberParameters >= 2 &&
+         rec->ExceptionInformation[1])   /* DBG_PRINTEXCEPTION_C: [0]=len [1]=char* */
+         dprintf(2, "[exc-disp]   OutputDebugStringA: \"%.*s\"\n",

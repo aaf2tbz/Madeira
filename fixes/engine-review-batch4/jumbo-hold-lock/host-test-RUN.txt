@@ -1,0 +1,34 @@
+##### pristine (/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/src/Madeira/build/ntdll-unix/virtual_ios.c)
+e029: not in this file
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+(-O0: separate load and store, as an arm64 ldrb/orr/strb)
+e179: 7064 lost updates of tid 1's bit (byte shared with tid 0) -> RACE
+e242: 50 of 50 rounds handed the same holdback to both threads -> RACE; carve alone OK; refusals then a take OK
+e242: exit 1
+##### all3 (/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/all3/build/ntdll-unix/virtual_ios.c)
+e029: not in this file
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+(-O0: separate load and store, as an arm64 ldrb/orr/strb)
+e179: 16846 lost updates of tid 1's bit (byte shared with tid 0) -> RACE
+e242: 50 of 50 rounds handed the same holdback to both threads -> RACE; carve alone OK; refusals then a take OK
+e242: exit 1
+##### pristine+3 (/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/t4mem/pristine/build/ntdll-unix/virtual_ios.c)
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+(-O0: separate load and store, as an arm64 ldrb/orr/strb)
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+e242: 0 of 50 rounds handed the same holdback to both threads -> OK; carve alone OK; refusals then a take OK
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=(unset) -> 1
+[stale-image] ml-erE029 MADEIRA_STALE_IMAGE_GIVE_BACK=0: a stale image's new pool range is kept until the process exits (old behaviour)
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=0 -> 0
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=1 -> 1
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=no -> 1
+##### all3+3 (/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad/t4mem/all3/build/ntdll-unix/virtual_ios.c)
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+(-O0: separate load and store, as an arm64 ldrb/orr/strb)
+e179: 0 lost updates of tid 1's bit (byte shared with tid 0) -> OK
+e242: 0 of 50 rounds handed the same holdback to both threads -> OK; carve alone OK; refusals then a take OK
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=(unset) -> 1
+[stale-image] ml-erE029 MADEIRA_STALE_IMAGE_GIVE_BACK=0: a stale image's new pool range is kept until the process exits (old behaviour)
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=0 -> 0
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=1 -> 1
+e029: MADEIRA_STALE_IMAGE_GIVE_BACK=no -> 1

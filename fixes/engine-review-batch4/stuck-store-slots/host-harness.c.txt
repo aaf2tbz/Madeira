@@ -1,0 +1,32 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+static void wine_log_write(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#include <stdarg.h>
+static void wine_log_write(const char *fmt, ...){va_list a;va_start(a,fmt);vprintf(fmt,a);va_end(a);puts("");}
+#define ML1288_SLOTS 512
+#define ML1288_SLOTS_OLD 64
+static struct { uint64_t tid, pc, ea, seen_ms; uint32_t sys_ms, hits; } ios_stuck[ML1288_SLOTS];
+static unsigned ios_stuck_nslots;   /* ml-erE172: slots in use, set on the first check */
+static unsigned twopass[2000];
+static void pass(uint64_t now, unsigned nthreads){ unsigned k;
+    if (!ios_stuck_nslots)   /* ml-erE172: read once; "0" = the old 64 slots */
+    {
+        const char *e = getenv( "MADEIRA_STUCK_SLOTS_BIG" );
+        ios_stuck_nslots = (e && e[0] == '0' && !e[1]) ? ML1288_SLOTS_OLD : ML1288_SLOTS;
+        wine_log_write( "[stuck-store] ml-erE172 slots=%u%s", ios_stuck_nslots,
+                        ios_stuck_nslots == ML1288_SLOTS ? "" : " (MADEIRA_STUCK_SLOTS_BIG=0)" );
+    }
+ for (k = 0; k < nthreads; k++) { unsigned slot, i; struct { uint64_t thread_id; } idi = { 1000 + k }; uint32_t sys = 0;
+        for (slot = 0; slot < ios_stuck_nslots; slot++) if (ios_stuck[slot].tid == idi.thread_id) break;   /* ml-erE172 */
+        if (slot == ios_stuck_nslots)
+        {
+            for (slot = 0, i = 1; i < ios_stuck_nslots; i++)   /* a free slot, else the longest unseen */
+                if (ios_stuck[i].seen_ms < ios_stuck[slot].seen_ms) slot = i;
+            ios_stuck[slot].tid = idi.thread_id; ios_stuck[slot].seen_ms = now;
+            ios_stuck[slot].sys_ms = sys;
+            ios_stuck[slot].pc = 0; ios_stuck[slot].hits = 0;
+            continue;
+        }
+  twopass[k]++; } }
+int main(int c,char**v){ unsigned n=atoi(v[1]),p,k,miss=0; for(p=1;p<=10;p++) pass(p*100,n); for(k=0;k<n;k++) if(twopass[k]<5) miss++; printf("threads=%u never-tracked=%u\n",n,miss); return 0; }

@@ -1,0 +1,17 @@
+diff -ru a/build/dxvk/build.sh b/build/dxvk/build.sh
+--- a/build/dxvk/build.sh	2026-11-28 19:26:48.106697920 +0000
++++ b/build/dxvk/build.sh	2026-11-28 19:26:48.122063746 +0000
+@@ -127,6 +127,13 @@
+     if [ -n "$odd" ]; then
+         echo "WARNING: x18 instructions the load-time patcher may not rewrite:"
+         echo "$odd" | head -20
++        # ml-erE292: such a DLL would run with iOS's x18 and crash at random, so do
++        # not leave it installed. DXVK_ALLOW_X18=1 keeps the old warn-only result.
++        if [ "${DXVK_ALLOW_X18:-0}" != 1 ]; then
++            rm -f "$out"
++            echo "error: $(basename "$out") removed from $DEST (set DXVK_ALLOW_X18=1 to keep it)" >&2
++            exit 1
++        fi
+     fi
+ done
+ 

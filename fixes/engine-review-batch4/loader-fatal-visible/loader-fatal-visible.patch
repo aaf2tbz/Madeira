@@ -1,0 +1,29 @@
+diff -ru a/build/ntdll-unix/loader_ios.c b/build/ntdll-unix/loader_ios.c
+--- a/build/ntdll-unix/loader_ios.c	2026-11-28 19:20:20.842941122 +0000
++++ b/build/ntdll-unix/loader_ios.c	2026-11-28 19:20:20.860464929 +0000
+@@ -152,6 +152,25 @@
+     vsnprintf( buf, sizeof(buf), err, args );
+     va_end( args );
+     os_log_error( OS_LOG_DEFAULT, "[Wine ntdll] FATAL: %{public}s", buf );
++    /* ml-erE197: os_log alone never reaches madeira-log.txt, and pthread_exit
++     * left the pseudo-process registered with the server (its waiters hang)
++     * and, on the session's boot thread, left the session "running". Log to
++     * stderr too, then end through the ml1310 route (server_ios.c
++     * ios_unix_fatal_exit: process_exit_wrapper when this process has its own
++     * server socket, else the exit() shim, which long-jumps back on the boot
++     * thread and pthread_exits elsewhere). env.MADEIRA_LOADER_FATAL_EXIT = 0
++     * keeps the old pthread_exit (the stderr line stays). */
++    dprintf( 2, "[Wine ntdll] FATAL: %s", buf );
++    {
++        static int route = -1;
++        extern void ios_unix_fatal_exit( int status, const char *why ) __attribute__((noreturn));
++        if (route < 0)
++        {
++            const char *e = getenv( "MADEIRA_LOADER_FATAL_EXIT" );
++            route = !(e && !strcmp( e, "0" ));
++        }
++        if (route) ios_unix_fatal_exit( 1, "loader fatal_error (ml-erE197)" );
++    }
+     pthread_exit( NULL );
+ #else
+     fprintf( stderr, "wine: " );

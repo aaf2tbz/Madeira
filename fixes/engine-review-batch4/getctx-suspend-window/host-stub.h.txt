@@ -1,0 +1,104 @@
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#define __int64 long long
+typedef unsigned short WCHAR; typedef unsigned int client_cpu_t;
+typedef unsigned int mach_port_t, mach_msg_type_name_t, mach_msg_type_number_t; typedef int kern_return_t;
+typedef struct { uint64_t __x[29], __fp, __lr, __sp, __pc; uint32_t __cpsr, __pad; } arm_thread_state64_t;
+typedef struct { __uint128_t __v[32]; uint32_t __fpsr, __fpcr; } arm_neon_state64_t;
+typedef int *thread_state_t;
+#define ARM_THREAD_STATE64 6
+#define ARM_THREAD_STATE64_COUNT 68
+#define ARM_NEON_STATE64 17
+#define ARM_NEON_STATE64_COUNT 132
+#define MACH_MSG_TYPE_COPY_SEND 19
+mach_port_t mach_task_self(void); int mach_port_extract_right(mach_port_t, unsigned, int, mach_port_t *, mach_msg_type_name_t *);
+kern_return_t thread_suspend(mach_port_t); kern_return_t thread_resume(mach_port_t); kern_return_t mach_port_deallocate(mach_port_t, mach_port_t);
+kern_return_t thread_get_state(mach_port_t, int, thread_state_t, mach_msg_type_number_t *);
+typedef long long timeout_t; extern timeout_t monotonic_time;
+#define TICKS_PER_SEC 10000000
+int madeira_cfg_get(const char *, char *, size_t);
+struct process { unsigned short machine; };
+struct thread { int unix_pid; unsigned unix_tid; unsigned id; void *teb; struct process *process; int ios_mach_suspended; };
+enum context_exec_space
+{
+    EXEC_SPACE_USERMODE,
+    EXEC_SPACE_SYSCALL,
+    EXEC_SPACE_EXCEPTION,
+};
+struct context_data
+{
+    unsigned int     machine;
+    unsigned int     flags;
+    union
+    {
+        struct { unsigned int eip, ebp, esp, eflags, cs, ss; } i386_regs;
+        struct { unsigned __int64 rip, rsp;
+                 unsigned int cs, ss, flags, __pad; } x86_64_regs;
+        struct { unsigned int sp, lr, pc, cpsr; } arm_regs;
+        struct { unsigned __int64 sp, pc, pstate; } arm64_regs;
+    } ctl;
+    union
+    {
+        struct { unsigned int eax, ebx, ecx, edx, esi, edi; } i386_regs;
+        struct { unsigned __int64 rax, rbx, rcx, rdx, rbp, rsi, rdi,
+                                  r8, r9, r10, r11, r12, r13, r14, r15; } x86_64_regs;
+        struct { unsigned int r[13]; } arm_regs;
+        struct { unsigned __int64 x0[18], x19[12]; } arm64_regs;
+    } integer;
+    union
+    {
+        struct { unsigned int ds, es, fs, gs; } i386_regs;
+        struct { unsigned int ds, es, fs, gs; } x86_64_regs;
+    } seg;
+    union
+    {
+        struct { unsigned int ctrl, status, tag, err_off, err_sel, data_off, data_sel, cr0npx;
+                 unsigned char regs[80]; } i386_regs;
+        struct { struct { unsigned __int64 low, high; } fpregs[32]; } x86_64_regs;
+        struct { unsigned __int64 d[32]; unsigned int fpscr; } arm_regs;
+        struct { struct { unsigned __int64 low, high; } q[16]; unsigned int fpcr, fpsr; } arm64_regs;
+    } fp;
+    union
+    {
+        struct { unsigned int dr0, dr1, dr2, dr3, dr6, dr7; } i386_regs;
+        struct { unsigned __int64 dr0, dr1, dr2, dr3, dr6, dr7; } x86_64_regs;
+        struct { unsigned int bvr[8], bcr[8], wvr[1], wcr[1]; } arm_regs;
+        struct { unsigned __int64 bvr[8], wvr[2]; unsigned int bcr[8], wcr[2]; } arm64_regs;
+    } debug;
+    union
+    {
+        unsigned char i386_regs[512];
+    } ext;
+    union
+    {
+        struct { enum context_exec_space space; int __pad; } space;
+    } exec_space;
+    union
+    {
+        struct { struct { unsigned __int64 low, high; } ymm_high[16]; } ymm_regs;
+        struct { struct { unsigned __int64 low, high; } q16[16]; } arm64_regs;
+    } vector;
+    union
+    {
+        unsigned __int64 arm64_x18;
+    } tls;
+};
+#define SERVER_CTX_CONTROL            0x0001
+#define SERVER_CTX_INTEGER            0x0002
+#define SERVER_CTX_SEGMENTS           0x0004
+#define SERVER_CTX_FLOATING_POINT     0x0008
+#define SERVER_CTX_DEBUG_REGISTERS    0x0010
+#define SERVER_CTX_EXTENDED_REGISTERS 0x0020
+#define SERVER_CTX_VECTOR_REGISTERS   0x0040
+#define SERVER_CTX_EXEC_SPACE         0x0080
+#define SERVER_CTX_TLS                0x0100
+static inline int ios_process_is_wow64( const struct process *p ) { return p->machine == 0x14c; }
+int ios_safe_read( uint64_t addr, void *buf, unsigned int size );
+int ios_read_kernel_stack( uint64_t teb, uint64_t *kstack );
+void ios_wow_capture( struct thread *t, uint64_t sp, struct context_data *wow );
+int ios_real_suspend_enabled(void);
+int rs_flag_ok( struct thread *thread, const char *who );
+extern unsigned int rs_holds;
+extern struct thread *ios_pending_persistent_hold;

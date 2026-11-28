@@ -1,0 +1,80 @@
+diff -ru a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:19:07.098895399 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:19:20.419751626 +0000
+@@ -2314,6 +2314,36 @@
+     return prot >= 0 && !(prot & PROT_WRITE);
+ }
+ 
++/* madeira ml-erE194 [split-store-trap]: env.MADEIRA_SPLIT_STORE_TRAP = 0 turns it off (default on).
++ * The ml1276 (SIMD STR register offset) and ml1283 (immediate pair / SIMD STUR) store emulators split
++ * a store at a 16 KB page and write each part through its alias, but tested only the faulting address
++ * for FEX's logical write protection (ios_alias_write_is_trapped). ios_alias_write tests both ends of
++ * every fragment. With this on they do the same: a part on a write-protected guest page stops the
++ * store before anything is written and the fault goes to the guest (FEX) at that page. Read once. */
++static int ios_er_split_trap = -1;
++
++static int ios_er_split_trap_on( void )
++{
++    int v = __atomic_load_n( &ios_er_split_trap, __ATOMIC_RELAXED );
++
++    if (v < 0)
++    {
++        const char *e = getenv( "MADEIRA_SPLIT_STORE_TRAP" );
++        v = (e && e[0] == '0' && !e[1]) ? 0 : 1;   /* "0" = old: only the fault address is tested */
++        __atomic_store_n( &ios_er_split_trap, v, __ATOMIC_RELAXED );
++    }
++    return v;
++}
++
++/* ml-erE194: the trapped 4 KB page of one store part [a, a+len), or 0. A part is at most 16 bytes,
++ * so its two ends cover every 4 KB protection page it touches (the ios_alias_write rule). */
++static uintptr_t ios_er_split_part_trapped( uint64_t a, unsigned len )
++{
++    if (ios_alias_write_is_trapped( (uintptr_t)a )) return (uintptr_t)a;
++    if (ios_alias_write_is_trapped( (uintptr_t)(a + len - 1) )) return (uintptr_t)(a + len - 1) & ~(uintptr_t)0xfff;
++    return 0;
++}
++
+ /* Base writeback for the GPR STR/STRB/STRH (immediate, 9-bit) cases of the
+  * write-fault store emulator: post-index (bits 11:10 = 01) and pre-index (11)
+  * add the signed imm9 to Rn once the store has landed. Rn 31 is SP and 29/30
+@@ -5938,6 +5968,8 @@
+                                 part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
+                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
+                                 if (!part_rw[parts]) break;
++                                if (honor_guest_prot && ios_er_split_trap_on() &&
++                                    (alias_fault = ios_er_split_part_trapped( a, len ))) break;   /* ml-erE194 */
+                                 part_len[parts++] = len;
+                                 done += len;
+                             }
+@@ -5955,7 +5987,9 @@
+                                         "[simd-str-reg] ml1276 #%d insn=0x%08x bytes=%u ea=0x%llx fault=0x%llx parts=%u %s\n",
+                                         ++simd_reg_n, insn, bytes, (unsigned long long)ea,
+                                         (unsigned long long)fault_addr, parts,
+-                                        emulated ? "emulated" : "REFUSED: a page of the store has no alias");
++                                        emulated ? "emulated" :
++                                        alias_fault ? "REFUSED: a part is on a write-protected guest page (ml-erE194)" :
++                                        "REFUSED: a page of the store has no alias");
+                             }
+                         }
+                     }
+@@ -6026,6 +6060,8 @@
+                                 part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
+                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
+                                 if (!part_rw[parts]) break;
++                                if (honor_guest_prot && ios_er_split_trap_on() &&
++                                    (alias_fault = ios_er_split_part_trapped( a, len ))) break;   /* ml-erE194 */
+                                 part_len[parts++] = len;
+                                 done += len;
+                             }
+@@ -6048,7 +6084,9 @@
+                                         ++imm_store_n, insn, pair ? "stp" : "simd", bytes,
+                                         (unsigned long long)ea, (unsigned long long)fault_addr,
+                                         wb ? " (writeback)" : "",
+-                                        emulated ? "emulated" : "REFUSED: a page of the store has no alias");
++                                        emulated ? "emulated" :
++                                        alias_fault ? "REFUSED: a part is on a write-protected guest page (ml-erE194)" :
++                                        "REFUSED: a page of the store has no alias");
+                             }
+                         }
+                     }

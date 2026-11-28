@@ -1,0 +1,103 @@
+"""gen.py <virtual_ios.c> <outdir>: extract the functions the batch-4 memory fixes touch
+into small host C programs (E179 tid bitmap, E242 jumbo holdback, E029 switch)."""
+import re, sys, pathlib
+src = pathlib.Path(sys.argv[1]).read_text()
+out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
+
+def func(name, static=True):
+    m = re.search(r'^(static )?[a-z_ ]+\*?\b' + re.escape(name) + r'\(.*?\n\{.*?\n\}\n', src, re.S | re.M)
+    if not m: raise SystemExit('missing ' + name)
+    return m.group(0)
+
+# E179
+m = re.search(r'static unsigned char ios_tid_dead\[8192\];.*?static int ios_tid_is_dead\( unsigned tid \)\n\{.*?\n\}\n', src, re.S)
+tid = m.group(0)
+(out / 'e179.c').write_text('''#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+''' + tid + r'''
+static volatile int stop;
+static void *dier( void *a ) { (void)a; while (!stop) { ios_thread_died( 0 ); ios_thread_alive( 0 ); } return NULL; }
+int main( void )
+{
+    pthread_t t; long i, lost = 0;
+    pthread_create( &t, NULL, dier, NULL );
+    for (i = 0; i < 20000000; i++)
+    {
+        ios_thread_alive( 1 );                 /* tid 1 proves itself alive */
+        if (ios_tid_is_dead( 1 )) lost++;      /* only this thread touches tid 1's bit */
+        ios_thread_died( 1 );
+        if (!ios_tid_is_dead( 1 )) lost++;
+    }
+    stop = 1; pthread_join( t, NULL );
+    printf( "e179: %ld lost updates of tid 1's bit (byte shared with tid 0) -> %s\n", lost, lost ? "RACE" : "OK" );
+    return lost ? 1 : 0;
+}
+''')
+
+# E242
+names = ['ios_jumbo_holdback_take_locked', 'ios_jumbo_holdback_carve_locked', 'ios_jumbo_holdback_take', 'ios_jumbo_holdback_carve']
+body = ''
+lock = re.search(r'static pthread_mutex_t ios_jumbo_hold_lock = PTHREAD_MUTEX_INITIALIZER;\n', src)
+if lock: body += lock.group(0)
+for n in names:
+    try: body += func(n)
+    except SystemExit:
+        if n.endswith('_locked'): continue
+        raise
+(out / 'e242.c').write_text(r'''#include <pthread.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <errno.h>
+#include <unistd.h>
+#define dprintf(fd, ...) ((void)0)
+static uintptr_t ios_jumbo_hold_base;
+static size_t ios_jumbo_hold_size, ios_jumbo_hold_keep, ios_jumbo_hold_min;
+static int unmaps;
+static int munmap( void *a, size_t s ) { (void)a; (void)s; __atomic_add_fetch( &unmaps, 1, __ATOMIC_SEQ_CST ); usleep( 2000 ); return 0; }
+static void ios_va_release_note( void ) {}
+''' + body + r'''
+static uintptr_t got[2];
+static pthread_barrier_t bar;
+static void *taker( void *a ) { long i = (long)a; pthread_barrier_wait( &bar ); got[i] = ios_jumbo_holdback_take( 1u << 30 ); return NULL; }
+int main( void )
+{
+    int round, both = 0;
+    for (round = 0; round < 50; round++)
+    {
+        pthread_t t[2];
+        ios_jumbo_hold_base = 0x700000000ull; ios_jumbo_hold_size = 4ull << 30; ios_jumbo_hold_keep = 0; ios_jumbo_hold_min = 0;
+        unmaps = 0; pthread_barrier_init( &bar, NULL, 2 );
+        pthread_create( &t[0], NULL, taker, (void *)0 ); pthread_create( &t[1], NULL, taker, (void *)1 );
+        pthread_join( t[0], NULL ); pthread_join( t[1], NULL );
+        if (got[0] && got[1]) both++;
+        pthread_barrier_destroy( &bar );
+    }
+    /* carve still works alone */
+    ios_jumbo_hold_base = 0x700000000ull; ios_jumbo_hold_size = 4ull << 30; ios_jumbo_hold_keep = 1ull << 30;
+    {
+        uintptr_t c = ios_jumbo_holdback_carve( 1ull << 30 );
+        int ok = c == 0x700000000ull + (3ull << 30) && ios_jumbo_hold_size == 3ull << 30;
+        /* a refused carve and a refused take must leave the lock free: a take after them still works */
+        int refused = !ios_jumbo_holdback_carve( 8ull << 30 ) && !ios_jumbo_holdback_take( 8ull << 30 );
+        int after = ios_jumbo_holdback_take( 1ull << 30 ) == 0x700000000ull && !ios_jumbo_hold_size;
+        printf( "e242: %d of 50 rounds handed the same holdback to both threads -> %s; carve alone %s; "
+                "refusals then a take %s\n", both, both ? "RACE" : "OK", ok ? "OK" : "WRONG",
+                refused && after ? "OK" : "WRONG" );
+        return (both || !ok || !refused || !after) ? 1 : 0;
+    }
+}
+''')
+
+# E029 switch helper
+try:
+    h = func('ios_stale_image_give_back_on')
+    (out / 'e029.c').write_text(r'''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+''' + h + r'''
+int main( void ) { printf( "e029: MADEIRA_STALE_IMAGE_GIVE_BACK=%s -> %d\n", getenv( "MADEIRA_STALE_IMAGE_GIVE_BACK" ) ? getenv( "MADEIRA_STALE_IMAGE_GIVE_BACK" ) : "(unset)", ios_stale_image_give_back_on() ); return 0; }
+''')
+except SystemExit:
+    pass
