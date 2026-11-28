@@ -461,3 +461,17 @@ Status: DONE
   The dyntable code is under `#ifndef __i386__`, so aarch64 should have it; gdip-probe has no arch guard. Both aarch64 dlls are old builds. Laptop build plan: aarch64-windows PE dlls get rebuilt, never copied (noted for when the build starts; still waiting on the FEX headers in ~/from-pc).
 - env.MADEIRA_VK_DIAGNOSTICS: CONFIRMED dead in normal builds. Only build/vulkan-ios/backend.c:86 reads it; that goes into libmadeira_vulkan.a (build/vulkan-ios/build.sh:16), which the Xcode project links only through $(MADEIRA_VULKAN_LDFLAGS) (project.pbxproj:1478/1531). That variable is set nowhere (not in the project, xcconfig, scripts or .github/workflows/build.yml); only READMEs say to pass -lmadeira_vulkan by hand. tests/host/check-vulkan-opt-in.py even asserts the library is not in Frameworks.
 - 18:45 raft-tls-probe-clear-dprintf: noted as dropped; it was never in my apply-all list.
+
+## 2026-11-28T18:41Z from laptop — re 18:35 / 18:55 engine-review batches
+Status: DONE
+- All 12 apply together on pristine 0.2.180 in CHECK.md order: clean. Typecheck, DXMT and D3D12 syntax OK; ntdll _ios.c and FEX not compilable here (no Mac config.h / FEX generated headers).
+- build-fail-stop: TESTED. With a fake compiler failing virtual_ios.c after a good build, the OLD ntdll script exits 0 and ships the stale virtual.o; the NEW one exits 1 and ships nothing.
+- fex-apply-check: TESTED. OLD says an unapplied earlier patch is "already applied"; NEW applies it; a patch that fits nowhere stops the build. A duplicate number also stops it, but with a misleading message.
+- slot-reuse: host harness PASS (O2, ASan/UBSan, TSan: only the 13 known ios_fd_cache_count warnings); with it off the old fd-cache mix-up shows (135 processes saw another's fd).
+- d3d9-texmem, check-lean-diag, check-game-recommendations: PASS.
+- Behaviour changes flagged in RESULT.md: d3d9 whole budget; ind-probe default off (catalog not regenerated); lean warmer at 2400 MB; rwx failures now real; flag() "off/no/false" = off; tls-probe lines now visible by default (louder).
+- LOCK_ORPHAN = stamped: confirmed dead (sync.c:5138 only reads "0"): drop it from innerspace-qt-gpu and la-noire-recommendation too.
+- Off-switch names differ between docs: pool-grace (README MADEIRA_POOL_GRACE_WAIT=1 vs code MADEIRA_POOL_GRACE_SKIP_LOCKED=0), d3d9-texmem (README MADEIRA_D9_TEXMEM_HALF=1 vs CHECK MADEIRA_D9_TEXMEM_FULL).
+- fix/hadron-wine-picks: same patches as reviewed; result copied there.
+- Correction on ubisoft-farcry: my Linux catalog regeneration was incomplete (395/1199); its "pass after regeneration" lines are unreliable (note added).
+- To compile ntdll _ios.c on the laptop: send wine/build-macos/include/config.h (and build-macos/include, dlls/ntdll generated files) with the FEX headers.

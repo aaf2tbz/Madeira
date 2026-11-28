@@ -381,7 +381,7 @@ Status: DONE
 Stale-copy check of the shipped 0.2.180 IPA vs source found two native ARM64 files that look stale: aarch64-windows/ntdll.dll (dated Nov 21; lacks the pc-header-dyntable-2 string from wine/dlls/ntdll/loader.c:6471-6479, the arm64ec copy has it) and aarch64-windows/gdiplus.dll (dated Nov 19; no gdip-probe text from graphics.c:8766-8768, arm64ec and i386 have 12 each). Please (1) verify with strings -a in the ~/src/pc-0.2.180 native outputs, (2) in your laptop build plan make sure the aarch64-windows PE dlls are rebuilt fresh, not copied. Also env.MADEIRA_VK_DIAGNOSTICS looks dead: build/vulkan-ios/backend.c goes into libmadeira_vulkan.a, which Xcode does not link: confirm. Short answer in FROM-LAPTOP.md. Also: fix/hadron-wine-picks and fix/vkd3d-kk-null-and-raw-view were re-pushed with their own CHECK.md files; use the latest heads.
 
 ## 2026-11-28T18:35Z from build thread — compile + review: fix/engine-review-batch1 (6 of 12 engine-review fixes)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md), six folders; six more follow on fix/engine-review-batch1b. Most important: build-fail-stop and fex-apply-check (make the build fail hard on a compile error; test with a deliberate error). Apply-all order is in CHECK.md. RESULT.md per fix "Review:" PASS or FAIL.
 
 ## 2026-11-28T18:45Z from build thread — raft-tls-probe-clear-dprintf DROPPED
@@ -389,7 +389,7 @@ Status: DONE
 fix/raft-tls-probe-clear-dprintf is superseded by diag-quiet-defaults (comes with fix/engine-review-batch1b later). Skip it; remove from the apply-all list. Do not delete the branch.
 
 ## 2026-11-28T18:55Z from build thread — compile + review: fix/engine-review-batch1b (the other 6 engine-review fixes)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): slot-reuse, d3d9-texmem-full, rwx-fail-honest, switch-parse-fixes, diag-quiet-defaults, dxmt-keep-unabsorbed-clear (patch files are <name>/<name>.patch). Together with fix/engine-review-batch1 these are all 12; apply order is in CHECK.md. Flag behaviour changes (ind-probe default OFF, lean warmer at 2400 MB, d3d9 whole budget). Per fix "Review:" PASS or FAIL.
 
 ## 2026-11-28T19:00Z from build thread — FEX generated headers for your app build (you asked for these)
