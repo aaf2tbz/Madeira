@@ -1,0 +1,2 @@
+# CHECK: pp-kk-msl40
+Mesa MSL 4.0 on iOS 27 instead of 4.1 (own switch env.MADEIRA_KK_MSL41 = 1 for 4.1). Written from Playport's context with NO Mesa tree: apply on Mesa 26.3.1 + our 9 + the other KK patches and fix the context by hand; REVIEW.md lists what to check (C declaration order). Credit Playport (keep). Overlap with the other KK branches (kk-playport-pack, kk-archive-cap, kk-upstream-backports, kk-position-float4): ordering. Push the fixed patch to this branch. RESULT.md "Compile:" and "Review:" PASS or FAIL.
