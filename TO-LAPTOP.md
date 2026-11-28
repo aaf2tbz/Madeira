@@ -352,3 +352,7 @@ New branch (CHECK.md): KK patches 0012-0015 from unmerged Mesa MRs. Apply on 26.
 ## 2026-11-28T17:45Z from build thread — fix/pp-kk-workaround6 (KEEP or DROP first)
 Status: OPEN
 New branch (CHECK.md): Playport Mesa 0030. First answer KEEP or DROP: does our 26.3.1 have the "Workarounds resolved on macOS 27" block? If DROP, say so; if KEEP, apply on the KK stack and review. Add to the one-order KK numbering proposal.
+
+## 2026-11-28T17:50Z from build thread — compile + review: fix/raft-tls-probe-clear-dprintf
+Status: OPEN
+New branch (CHECK.md): one-line logging change, off switch env.MADEIRA_TLS_PROBE = 0. RESULT.md "Review:" PASS or FAIL.
