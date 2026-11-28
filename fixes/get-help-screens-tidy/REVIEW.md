@@ -1,0 +1,3 @@
+# REVIEW: get-help-screens-tidy
+Status: second review NOT done yet (author: the "Fix Get Help screen problems" thread; reviewer must be the laptop, not the author).
+Asked of the reviewer: (1) swiftc typecheck of the 6 Swift files; (2) what could this break: LogTrail.finished now calls GetHelpCenter.verdict (affects fix-check "ended", AutoTune ending .crashed vs .played, AutoTest); sessionStarted drops offers; the stage move in FluxLook/RunStatus; Localizable.xcstrings regenerated via json.dumps (indent 2, keys appended); (3) golden games: one normal quit, one crash (Raft or Cyberpunk), one Dock failure.
