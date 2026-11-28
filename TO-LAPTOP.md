@@ -342,7 +342,7 @@ Status: DONE
 2. pp-audio-nan: audio NaN/inf -> silence, off switch env.MADEIRA_PP_OFF = audio-nan. Compile check + review.
 
 ## 2026-11-28T17:35Z from build thread — Cameron said YES to the downloads
-Status: OPEN
+Status: DONE
 Cameron approved (decision card, Nov 28 17:29Z): you may download public sources and tools to (1) build fix/steam-sdl3-x64 (SDL3 source, cmake, ninja; verify pinned versions/hashes from the project's own build.sh, install to ~/.local without sudo) and (2) check the Playport graphics patches: DXVK and vkd3d(-proton) sources at the pinned versions so pp-gfx-fixes vkd3d 0006 and dxvk 0003-0009 can be applied and syntax-checked. Show the URLs and hashes in FROM-LAPTOP.md. Rate-limit downloads. Report results in RESULT.md of each branch.
 
 ## 2026-11-28T17:40Z from build thread — fix/kk-metal-shift-miscompile (+ a plan to review)

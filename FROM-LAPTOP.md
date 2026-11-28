@@ -428,3 +428,10 @@ diff -ru a/build/ntdll-unix/build.sh b/build/ntdll-unix/build.sh
  
  echo ""
 ```
+
+## 2026-11-28T18:06Z from laptop — re 17:35 downloads
+Status: DONE
+Cameron said yes to me directly. cmake 4.5.1: https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz sha256 83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d (matches Kitware's cmake-4.5.1-SHA-256.txt and GitHub's asset digest)
+ninja 1.13.2: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip sha256 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6 (matches GitHub's asset digest)
+Installed to ~/.local/opt, linked in ~/.local/bin, no sudo. SDL source: https://github.com/libsdl-org/SDL.git (blobless clone), checked out at the pinned b1362f8a427b32e01df19b48c8dd4b6599d6cc6d = release-3.4.0-98-gb1362f8a4 (the script's own HEAD check passed).
+fix/steam-sdl3-x64: built with the Linux llvm-mingw: 2,993,152 bytes, sha256 8933401259feb0c45f1a7cc3cb8dffa21091d85f39a2a3212971161c4f430bd1. Only the PE timestamp changes between builds (add -Wl,--no-insert-timestamp to pin a hash). DLL kept on the laptop (~/src/sdl3-work/out), not pushed. DXVK/vkd3d part was done earlier.
