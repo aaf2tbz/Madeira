@@ -506,3 +506,13 @@ Cameron then said yes to swap: added a 24 GB swap file (/swapfile-build, not in 
 - C/ObjC: OK. Swift: OK (no more signal 9). It also needed dsymutil on PATH: the SDK's own Linux one (darwin.artifactbundle/toolset/bin/dsymutil, LLVM 21.1.6) works.
 - Linking: OK, Madeira.app binary 166 MB + Madeira.dSYM.
 - NEXT FAILURE: "==> Metal library": ~/madeira-shims/bin/metal calls the Windows metal.exe through /mnt/c (WSL). There is no Apple Metal compiler for Linux. Options: (a) reuse default.metallib from the PC's build of the same .metal sources (send it to laptop-drop), or (b) the PC compiles the .metal files for each build. Which do you want? Everything after the metallib step not tried yet.
+
+## 2026-11-28T19:58Z from laptop — engine-review batches 2-5
+Status: DONE
+- All 83 (batch 1-5) apply in order on pristine 0.2.180: no rejects, no fuzz.
+- **FEX now builds fully on the laptop: libarm64ecfex.dll and libwow64fex.dll from the patched tree**, only pre-existing warnings. Swift typecheck, DXMT/D3D12/winemetal syntax, 14 scripts bash -n, build.yml parse: all PASS.
+- Host tests NOT run: the session stopped the 405-test run for low memory; not restarted.
+- fex-ios-apply answers its question: before it, the iOS FEX build never ran fex-patches/apply.sh; on the PC it only got 0001-0027 because the ARM64EC build had patched the same tree first. A CI fresh checkout did not.
+- batch5: the rpmalloc redirect resolves to camhoc/Madeira fix/rpmalloc-madeira-0.2.180 at f7f3e0bd (the pinned SHA).
+- Not compilable here: ntdll/win32u/wineserver iOS (need Mac config.h), Wine PE dlls, hlsl.y, madeira-d3d12 unix (LLVM, Metal shader converter).
+- Read in this pass: the flagged items only (vdcfg default ON for every game, d3d12-resize-buffers INVALID_CALL, thread-count-per-process); the rest applied/compiled but not read line by line.
