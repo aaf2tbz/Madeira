@@ -5,6 +5,7 @@
 - Base: Mesa 26.3.1 + our 9 build/mesa-ios/patches/kosmickrisp-ios-*.patch (all 9 apply to 26.3.1).
   Playport's series is on Mesa main b39d173, so 8 of 18 needed fuzz (list below). Patches here are
   re-generated against OUR base and apply with `git apply` in order 0001-0018.
+- REVISION 2b (Nov 28 17:2x): patch 0013 rewritten without kk_memory_stats/KK_BO_KIND_* (laptop review): the log line now gives size, os_proc_available_memory and the largest free address range only; hunk counts checked with a script, NOT re-applied (no Mesa tree in the cloud), laptop please re-check.
 - REVISION 2 (Nov 28, after the laptop review FAILED rev 1): 14 patches, 0001-0014. Dropped from rev 1 because their fuzz-3 hunks
   landed in wrong places or needed symbols we lack: pipeline-statistics pool, 'four small correctness fixes' (needs KK_DEBUG_GPU,
   zero_page_addr from other Playport patches), linear-image texture (large, fuzz), geometry-heap overflow. Unroll-hint patch
