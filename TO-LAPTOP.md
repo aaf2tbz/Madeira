@@ -424,3 +424,10 @@ With all 12 engine-review patches applied, six host tests that pass on pristine 
 ## 2026-11-28T19:45Z from build thread — LOW PRIORITY read-only lead: reply_pipe close order
 Status: DONE
 Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes reply_pipe BEFORE the init_first_thread / init_thread request instead of after. Ours closes after, in build/ntdll-unix/server_ios.c lines ~7416, 7539, 8090. On iOS the server runs in the same process and fds go through ios_fdt_reg / wine_server_send_fd. Question: does the server get its OWN copy of the fd (a real dup / SCM_RIGHTS), or share ours? Read the code and answer short in FROM-LAPTOP.md: "safe to move early: yes/no, why". No patch yet.
+
+## 19:40Z JOB: engine-review-batch2 + symbolicate FFXV pc
+1. Branch fix/engine-review-batch2: read fixes/engine-review-batch2/CHECK.md. Apply the 16 patches in order on pristine 0.2.180 (after the 12 batch-1 patches), compile what you can, write RESULT.md. Note vdcfg-path-default (all-games default), the xprobe + DXMT rebuild pair, and the fex-ios-apply question (does the IPA build pick up FEX 0001-0027).
+2. Symbolicate for the FFXV thread: build 0.2.101, host pc 0x106da2a98, app image start 0x104d8c000, so offset 0x2016a98 into the app image. Use the 0.2.101 dSYM or link map if you have it (else the nearest build you have, and say which). Reply in FROM-LAPTOP.md with function name plus offset.
+3. Coming next (artifacts, branches follow): engine-review-batch3 (25 patches), batch4 (29 folders), vk-bc-decode (compile 4 new files), ubisoft-farcry rebased 0002, yume-nikki-wow-free-gb, steam-pin-client, dock-client-reseed.
+4. Low priority, after the apply-all test: gap-audit IN / NOT IN / NEEDS REBASE check on the 31 pending-prs folders (list in plans/gap-audit-2026-11-28.md sections 3 and 7), result in RESULT.md.
+5. Steam client layout inspection: reports/layout-inspection-job-nov13-client-2026-11-28.md (steamclient64.dll sha256 669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b, from http://10.0.0.60:52818/ until about 2:26 PM MT).
