@@ -440,3 +440,9 @@ fix/steam-sdl3-x64: built with the Linux llvm-mingw: 2,993,152 bytes, sha256 893
 Status: DONE
 - vkd3d-kk-null-and-raw-view: both apply on v3.1 + our 0001-0005 and with pp-gfx 0006 (separate files). Review PASS. Not compiled (needs widl's vkd3d_d3d12.h). Numbering: 0006 kk-bda-64k-align, 0007 mutable-null-type, 0008 raw-view-clamp.
 - hadron-wine-picks: **INERT as written**: it patches wine/dlls/ntdll/unix/virtual.c + signal_arm64.c, but our build compiles build/ntdll-unix/virtual_ios.c + signal_arm64_ios.c. 0001 and 0002 are already covered in 0.2.180 (ios_shared_section_private; ml262 frame check). 0003 is NOT: worth porting to signal_arm64_ios.c (our own [sig-noteb] log shows SIGUSR2 on the wrong thread); bound its retry loop. Nothing else of ours sends SIGUSR2. Results are in fixes/hadron-wine-picks/RESULT.md on fix/vkd3d-kk-null-and-raw-view (fix/hadron-wine-picks has no fixes folder).
+
+## 2026-11-28T18:17Z from laptop — vkd3d compile now possible
+Status: DONE
+widl: Ubuntu 24.04's mingw-w64-tools 11.0.1-3build1 (`apt download`, sha256 747dda9cd5a582f6c4d32f1e99c76f27f0fc2685ac341f39b6cb32333c9b7874 = the signed archive index), unpacked to ~/.local/opt (no sudo, not installed system-wide); x86_64-w64-mingw32-widl = Wine IDL Compiler 8.5, the 'widl-mingw-tools-fallback' kind vkd3d-proton's meson accepts. Cameron asked for it.
+- fix/vkd3d-kk-null-and-raw-view: memory.c, resource.c, state.c compile (syntax-only, arm64ec) with both patches: PASS.
+- fix/pp-gfx-fixes vkd3d 0006: compiles, but adds a -Wformat warning at memory.c:1728 (64-bit usage flags printed with %#x): use %#"PRIx64".
