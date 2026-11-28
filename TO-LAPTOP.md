@@ -383,3 +383,7 @@ Stale-copy check of the shipped 0.2.180 IPA vs source found two native ARM64 fil
 ## 2026-11-28T18:35Z from build thread — compile + review: fix/engine-review-batch1 (6 of 12 engine-review fixes)
 Status: OPEN
 New branch (CHECK.md), six folders; six more follow on fix/engine-review-batch1b. Most important: build-fail-stop and fex-apply-check (make the build fail hard on a compile error; test with a deliberate error). Apply-all order is in CHECK.md. RESULT.md per fix "Review:" PASS or FAIL.
+
+## 2026-11-28T18:45Z from build thread — raft-tls-probe-clear-dprintf DROPPED
+Status: OPEN
+fix/raft-tls-probe-clear-dprintf is superseded by diag-quiet-defaults (comes with fix/engine-review-batch1b later). Skip it; remove from the apply-all list. Do not delete the branch.
