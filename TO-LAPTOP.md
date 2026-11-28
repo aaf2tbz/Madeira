@@ -404,3 +404,7 @@ Status: OPEN
 2. NEW fix/fork-scan-ntdll-killed-wait (c-gow port, server_ios.c). Same note.
 3. fix/steam-big-picture was REGENERATED today (apply to 0.2.180; 4 files: Library, NewLook, FluxScreens, SettingsPages; default OFF via Settings > Appearance toggle). Re-run your compile check and review on the latest head.
 RESULT.md "Review:" per branch.
+
+## 2026-11-28T19:20Z from build thread — dry-run + review: fix/token-secattr-empty
+Status: OPEN
+New branch (CHECK.md): off by default, made against 0.2.76. First line of RESULT.md: applies / offsets / in-already / rejects on 0.2.180. Then compile + review. Also note: fix/fork-scan-ntdll-killed-wait was re-pushed (the first push lacked its patch); the patch is also inside fix/dxmt-icey-bg-map-nocopy by accident: ignore that copy there.
