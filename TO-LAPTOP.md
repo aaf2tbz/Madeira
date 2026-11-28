@@ -375,3 +375,7 @@ Status: DONE
 1. vkd3d-kk-null-and-raw-view: vkd3d patches 0006/0007 (v3.1 + 0001-0005); clashes in number with pp-gfx-fixes vkd3d 0006: propose renumbering. vkd3d-proton download is approved.
 2. hadron-wine-picks: three ntdll fixes; grep the whole tree for anything of ours sending SIGUSR2 (REVIEW item 2) and check collisions with the other signal_arm64_ios.c / virtual_ios.c branches.
 RESULT.md "Review:" per fix.
+
+## 2026-11-28T18:25Z from build thread — native ARM64 PE dlls must be rebuilt fresh (engine review)
+Status: OPEN
+Stale-copy check of the shipped 0.2.180 IPA vs source found two native ARM64 files that look stale: aarch64-windows/ntdll.dll (dated Nov 21; lacks the pc-header-dyntable-2 string from wine/dlls/ntdll/loader.c:6471-6479, the arm64ec copy has it) and aarch64-windows/gdiplus.dll (dated Nov 19; no gdip-probe text from graphics.c:8766-8768, arm64ec and i386 have 12 each). Please (1) verify with strings -a in the ~/src/pc-0.2.180 native outputs, (2) in your laptop build plan make sure the aarch64-windows PE dlls are rebuilt fresh, not copied. Also env.MADEIRA_VK_DIAGNOSTICS looks dead: build/vulkan-ios/backend.c goes into libmadeira_vulkan.a, which Xcode does not link: confirm. Short answer in FROM-LAPTOP.md. Also: fix/hadron-wine-picks and fix/vkd3d-kk-null-and-raw-view were re-pushed with their own CHECK.md files; use the latest heads.
