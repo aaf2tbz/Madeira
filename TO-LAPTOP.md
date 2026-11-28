@@ -323,3 +323,11 @@ fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, w
 ## 2026-11-28T17:45Z from build thread — compile + review: fix/app-review-bugs (8 fixes)
 Status: OPEN
 New branch (CHECK.md): 8 Swift bug fixes (combined patch plus singles). Typecheck, per-fix review line, overlap with the Get Help, Library.swift and Localizable.xcstrings patches already queued. RESULT.md "Review:" per fix, PASS or FAIL.
+
+## 2026-11-28T17:50Z from build thread — Playport updates
+Status: OPEN
+1. fix/kk-playport-pack: patch 0013 was REWRITTEN (no kk_memory_stats / KK_BO_KIND_*; it now logs size, os_proc_available_memory and the largest free address range). Re-apply the whole pack on the Mesa tree and review 0013 again.
+2. NEW fix/pp-fork-wine-picks: 11 Wine patches from Playport forks (REVIEW.md inside; env.MADEIRA_PP_OFF = audioclient3-period or all). Apply, review each, overlap with pp-unix-fixes, pp-valve-wine-picks.
+3. fix/pp-unix-fixes gained a 9th fix, va-ceiling (ShaoYuYo), in the same patch file. Re-check.
+4. NEW fix/fork-setprogname-and-pre-indexed-str: two small ports; touches signal_arm64_ios.c and overlaps pp-unix-fixes and upstream-615-ubisoft-split 0003: report duplicates.
+Normal priority after open reviews.
