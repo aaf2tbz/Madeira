@@ -1,0 +1,205 @@
+diff --git a/app/Madeira/BatchMove.swift b/app/Madeira/BatchMove.swift
+index 145cf76..50d7784 100644
+--- a/app/Madeira/BatchMove.swift
++++ b/app/Madeira/BatchMove.swift
+@@ -37,7 +37,7 @@ import SwiftUI
+         let id: UUID            // the library entry
+         let title: String
+         let appID: Int?         // Steam App ID, nil for a game you added
+-        let place: String       // "This iPhone" or the drive's name
++        let place: String       // ExternalDrives.thisDevice or the drive's name
+     }
+ 
+     /// What the confirmation shows: the games, where to, and whether the drive has room.
+@@ -422,7 +422,7 @@ import SwiftUI
+ 
+     /// Text when the target drive is no longer in the connected list (memory), else nil.
+     private static func targetGone(_ target: String) -> String? {
+-        guard target != "This iPhone" else { return nil }
++        guard target != ExternalDrives.thisDevice else { return nil }
+         let drives = ExternalDrives.shared
+         guard let folder = drives.folders.first(where: { $0.name == target }), drives.mounted[folder.id] != nil else {
+             return String(format: L("%@ isn't connected. Connect it, then tap Move Remaining Games."), target)
+@@ -459,7 +459,7 @@ import SwiftUI
+             // went) stops the batch instead of failing every game. The check reads the drive: off the main thread.
+             let place = item.place
+             let gone = await Task.detached(priority: .userInitiated) { () -> String? in
+-                for name in [target, place] where name != "This iPhone" && !ExternalDrives.isConnected(name) { return name }
++                for name in [target, place] where name != ExternalDrives.thisDevice && !ExternalDrives.isConnected(name) { return name }
+                 return nil
+             }.value
+             if let gone { return .driveGone(gone) }
+diff --git a/app/Madeira/ExternalDrives.swift b/app/Madeira/ExternalDrives.swift
+index 845ffd1..9497be0 100644
+--- a/app/Madeira/ExternalDrives.swift
++++ b/app/Madeira/ExternalDrives.swift
+@@ -406,15 +406,22 @@ final class ExternalDrives: ObservableObject {
+     static func isConnected(_ name: String) -> Bool {
+         (try? externalRoot(for: "External/" + name)) != nil
+     }
++    /// (this-device-name) What the player's own device is called in place lists: This iPad on an
++    /// iPad, This iPhone on an iPhone. Read from the model identifier (utsname), so it works off
++    /// the main actor too. env.MADEIRA_THIS_DEVICE_NAME = 0 keeps This iPhone everywhere.
++    static let thisDevice: String = {
++        guard MadeiraConfig.flag("MADEIRA_THIS_DEVICE_NAME") else { return "This iPhone" }
++        return L(CompatReport.device.hasPrefix("iPad") ? "This iPad" : "This iPhone")
++    }()
+     /// Places a Steam game can be installed or moved to: this device's own
+     /// library and <folder>/SteamLibrary on each connected drive.
+     var steamTargets: [(name: String, library: String)] {
+-        [("This iPhone", SteamInstallPaths.libraryRelative)] + folders.filter { mounted[$0.id] != nil }
++        [(ExternalDrives.thisDevice, SteamInstallPaths.libraryRelative)] + folders.filter { mounted[$0.id] != nil }
+             .map { ($0.name, "External/\($0.name)/SteamLibrary/steamapps") }
+     }
+     /// Places a non-Steam game can be moved to: drive_c/Games, or <folder>/Games.
+     var gameTargets: [(name: String, root: String)] {
+-        [("This iPhone", "Games")] + folders.filter { mounted[$0.id] != nil }.map { ($0.name, "External/\($0.name)/Games") }
++        [(ExternalDrives.thisDevice, "Games")] + folders.filter { mounted[$0.id] != nil }.map { ($0.name, "External/\($0.name)/Games") }
+     }
+ 
+     /// Sends Madeira's Steam downloads to this folder (nil: back to drive_c).
+@@ -662,7 +669,7 @@ struct ExternalDrivesSection: View {
+                     get: { drives.folders.first { $0.steamInstalls == true }?.id },
+                     set: { drives.setSteamInstalls($0) })
+                 Picker("Install Steam games on", selection: target) {
+-                    Text("This iPhone").tag(UUID?.none)
++                    Text(L(ExternalDrives.thisDevice)).tag(UUID?.none)
+                     ForEach(drives.folders) { Text($0.name).tag(UUID?.some($0.id)) }
+                 }
+                 .padPicker("drive-steam-target", target, [UUID?.none] + drives.folders.map { UUID?.some($0.id) })
+@@ -755,9 +762,9 @@ struct ExternalDrivesSection: View {
+         return parts.joined(separator: "/")
+     }
+ 
+-    /// Where a library entry is now (a drive name, or "This iPhone").
++    /// Where a library entry is now (a drive name, or ExternalDrives.thisDevice).
+     static func place(_ relativePath: String) -> String {
+-        ExternalDrives.driveName(library: relativePath) ?? "This iPhone"
++        ExternalDrives.driveName(library: relativePath) ?? ExternalDrives.thisDevice
+     }
+ 
+     func move(_ entry: LibraryEntry, toSteamLibrary target: String? = nil, toRoot root: String? = nil) async throws -> LibraryEntry {
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+index 83ad2fb..00d6ed4 100644
+--- a/app/Madeira/Localizable.xcstrings
++++ b/app/Madeira/Localizable.xcstrings
+@@ -1,6 +1,46 @@
+ {
+   "sourceLanguage": "en",
+   "strings": {
++    "%@ is not connected. Plug it in and restart Madeira, or choose %@ under Settings › External drives.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@ ist nicht verbunden. Schließe es an und starte Madeira neu, oder wähle %2$@ unter Einstellungen › Externe Laufwerke."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@ no está conectado. Conéctalo y reinicia Madeira, o elige %2$@ en Ajustes › Unidades externas."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@이(가) 연결되어 있지 않습니다. 연결한 다음 Madeira를 다시 시작하거나, 설정 › 외장 드라이브에서 %2$@을(를) 선택하세요."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@ não está conectado. Conecte-o e reinicie o Madeira, ou escolha %2$@ em Ajustes › Unidades externas."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@ не подключён. Подключите его и перезапустите Madeira или выберите %2$@ в разделе Настройки › Внешние диски."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%1$@ 未连接。请连接后重新启动 Madeira，或在“设置 › 外接驱动器”中选择%2$@。"
++          }
++        }
++      }
++    },
+     "%@ Workshop": {
+       "localizations": {
+         "de": {
+@@ -26121,6 +26161,46 @@
+         }
+       }
+     },
++    "This iPad": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Dieses iPad"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Este iPad"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "이 iPad"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Este iPad"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Этот iPad"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "这台 iPad"
++          }
++        }
++      }
++    },
+     "This iPhone": {
+       "localizations": {
+         "de": {
+diff --git a/app/Madeira/SteamGames.swift b/app/Madeira/SteamGames.swift
+index 9d1cc72..ccf4317 100644
+--- a/app/Madeira/SteamGames.swift
++++ b/app/Madeira/SteamGames.swift
+@@ -1560,7 +1560,7 @@ struct SteamGameSheet: View {
+         return capital.lowercased().hasSuffix("drive") ? capital : capital + " " + L("drive")
+     }
+ 
+-    static let downloadNote = "Games download directly from Steam with your account, to this iPhone or to the drive picked under Install on. You can leave Madeira while it downloads: on iOS 26 and later iOS shows the download's progress and keeps it going; on earlier versions it pauses after a short while and continues when you return. A download pauses while a game is running and continues afterwards."
++    static let downloadNote = "Games download directly from Steam with your account, to this device or to the drive picked under Install on. You can leave Madeira while it downloads: on iOS 26 and later iOS shows the download's progress and keeps it going; on earlier versions it pauses after a short while and continues when you return. A download pauses while a game is running and continues afterwards."
+ 
+     /// (sheet-update) An installed game Madeira manages that Steam lists as not fully installed (Steam
+     /// wants an update: the Store list's "Update"), or that has a newer build on Steam (the game page's
+diff --git a/app/Madeira/SteamOwnedLibrary.swift b/app/Madeira/SteamOwnedLibrary.swift
+index 8c7160e..40e8bd7 100644
+--- a/app/Madeira/SteamOwnedLibrary.swift
++++ b/app/Madeira/SteamOwnedLibrary.swift
+@@ -1741,7 +1741,7 @@ final class SteamOwnedLibrary: ObservableObject {
+                 handleSessionError(error, context: "depot")
+                 outcome = .failed(SteamSignIn.message(error))
+             } else if let missing = error as? SteamDriveMissing {
+-                let message = "\(missing.name) is not connected. Plug it in and restart Madeira, or choose This iPhone under Settings › External drives."
++                let message = String(format: L("%@ is not connected. Plug it in and restart Madeira, or choose %@ under Settings › External drives."), missing.name, ExternalDrives.thisDevice)
+                 downloads[appID]?.state = .failed(message)
+                 SteamLog.event("[steam-depot] failed app=\(appID) reason=drive-missing")
+                 outcome = .failed(message)

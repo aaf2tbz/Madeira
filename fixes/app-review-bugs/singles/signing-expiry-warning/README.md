@@ -1,0 +1,12 @@
+# signing-expiry-warning: Warn before Madeira's signing runs out (refresh stays off)
+Base: source/madeira-0.2.180 (patch paths a/app/Madeira/...; `git apply --check` passes from source/madeira-0.2.180/Madeira). From the Nov 28 app review (plans/app-review-2026-11-28, artifact XGpbnAkMpWVYWnX4oEfz7K).
+File: signing-expiry-warning.patch. Combined with the other 7: app-review-bugs-all/app-review-bugs-all.patch (same changes, Library.swift and Localizable.xcstrings conflicts already merged).
+**Status: written, NOT swiftc-checked (no Swift in cloud), NOT built, NOT device-tested. Second review: see REVIEW.md.**
+
+## What it does
+Answer to "was it off on purpose?": YES. SigningRefresh.swift:494-497 says the refresh is off by default because it asks Apple's portal for a profile on the Apple ID that also signs other apps, so the installer that signed Madeira renews it instead. This patch keeps the refresh OFF and adds only a warning that needs no sign-in: (1) Settings status block gets a "Signing" row (Expires today / tomorrow / in N days) for a copy with a weekly (free Apple ID) profile; (2) from 2 days before (offerDays), once a day, an alert over the library: "Madeira's signing expires tomorrow. Refresh Madeira in the app you installed it with (SideStore, AltStore or your signer) before then..." with only OK. Same once-a-day key as the old offer. New Prompt case `.reminder`.
+## OFF SWITCH
+`env.MADEIRA_SIGNING_WARNING = 0` hides the row and the alert. `env.MADEIRA_SIGNING_REFRESH = 1` still brings back the old refresh (the reminder never shows then; the old offer does). Default on. Add to ConfigCatalog.generated (category "App & front end").
+## Files touched / limits
+SigningRefresh.swift, NewLook.swift, Localizable.xcstrings. Not a notification (would need a permission prompt); a local notification could be a follow-up. When the expiry date has passed but the app still runs (SideStore renewed without saying), daysLeft is nil and the row says "Doesn't expire soon" (same as the existing summary). Paid/dev-signed copies (iPad test ID) show no row.
+## Online: SideStore/AltStore refresh apps themselves within the 7-day window (https://github.com/SideStore/SideStore, https://faq.altstore.io/altstore-classic/your-altstore); LiveContainer documents the same refresh step (https://livecontainer.github.io/docs/guides/refresh-verification). Neither can warn inside another app, so the reminder belongs in Madeira.

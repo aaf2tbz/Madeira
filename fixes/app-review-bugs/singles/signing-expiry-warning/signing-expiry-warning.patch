@@ -1,0 +1,311 @@
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+index 83ad2fb..1bacb64 100644
+--- a/app/Madeira/Localizable.xcstrings
++++ b/app/Madeira/Localizable.xcstrings
+@@ -1,6 +1,206 @@
+ {
+   "sourceLanguage": "en",
+   "strings": {
++    "Doesn't expire soon": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Läuft nicht bald ab"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "No caduca pronto"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "곧 만료되지 않음"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Não expira em breve"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Истекает не скоро"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "近期不会过期"
++          }
++        }
++      }
++    },
++    "Expires today": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Läuft heute ab"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Caduca hoy"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "오늘 만료"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Expira hoje"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Истекает сегодня"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "今天过期"
++          }
++        }
++      }
++    },
++    "Expires tomorrow": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Läuft morgen ab"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Caduca mañana"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "내일 만료"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Expira amanhã"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Истекает завтра"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "明天过期"
++          }
++        }
++      }
++    },
++    "Expires in %@ days": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Läuft in %@ Tagen ab"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Caduca en %@ días"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@일 후 만료"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Expira em %@ dias"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Истекает через %@ дн."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 天后过期"
++          }
++        }
++      }
++    },
++    "Refresh Madeira in the app you installed it with (SideStore, AltStore or your signer) before then. If it runs out, Madeira won't open until you refresh it.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Aktualisiere Madeira vorher in der App, mit der du es installiert hast (SideStore, AltStore oder dein Signierer). Läuft es ab, öffnet sich Madeira erst wieder, wenn du es aktualisierst."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Antes de esa fecha, actualiza Madeira en la app con la que lo instalaste (SideStore, AltStore o tu firmador). Si caduca, Madeira no se abrirá hasta que lo actualices."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "그 전에 Madeira를 설치한 앱(SideStore, AltStore 또는 서명 앱)에서 새로 고치세요. 만료되면 새로 고칠 때까지 Madeira가 열리지 않습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Antes disso, atualize o Madeira no app com que você o instalou (SideStore, AltStore ou seu assinador). Se expirar, o Madeira não abrirá até você atualizá-lo."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "До этого обновите Madeira в приложении, через которое вы его установили (SideStore, AltStore или ваш подписчик). Если срок истечёт, Madeira не откроется, пока вы его не обновите."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "请在此之前，在你安装 Madeira 的应用（SideStore、AltStore 或你的签名工具）中刷新它。过期后，刷新之前 Madeira 将无法打开。"
++          }
++        }
++      }
++    },
+     "%@ Workshop": {
+       "localizations": {
+         "de": {
+diff --git a/app/Madeira/NewLook.swift b/app/Madeira/NewLook.swift
+index e58bec7..2fe4294 100644
+--- a/app/Madeira/NewLook.swift
++++ b/app/Madeira/NewLook.swift
+@@ -1976,6 +1976,10 @@ struct NewLookSettingsList: View {
+                     .padItem("status", cornerRadius: 12, inset: -6) { starter.start(enableJIT) }
+                 }
+                 if let memory { LabeledContent(L("Memory+"), value: memory ? L("On") : L("Off")) }
++                // (signing-expiry-warning) Only for a copy whose signing runs out weekly.
++                if SigningRefresh.warningEnabled, SigningRefresh.shared.weekly {
++                    LabeledContent(L("Signing"), value: SigningRefresh.shared.expiryText)
++                }
+                 LabeledContent(L("Free space"), value: free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "–")
+                 LabeledContent(L("Games ready"), value: String(games.all.count))
+             } header: {
+diff --git a/app/Madeira/SigningRefresh.swift b/app/Madeira/SigningRefresh.swift
+index df7acc3..69dfd04 100644
+--- a/app/Madeira/SigningRefresh.swift
++++ b/app/Madeira/SigningRefresh.swift
+@@ -497,6 +497,12 @@ struct DeveloperPortal {
+     /// `env.MADEIRA_SIGNING_REFRESH = 1` brings all of it back.
+     nonisolated static var enabled: Bool { MadeiraConfig.flag("MADEIRA_SIGNING_REFRESH", fallback: false) }
+ 
++    /// (signing-expiry-warning) With the refresh off, Madeira still says when its weekly signing is
++    /// about to run out: a "Signing" row in Settings and, from `offerDays` before, one alert a day
++    /// over the library that tells the player to refresh it where they installed it. It never signs
++    /// in and never asks Apple for anything. `env.MADEIRA_SIGNING_WARNING = 0` hides both.
++    nonisolated static var warningEnabled: Bool { MadeiraConfig.flag("MADEIRA_SIGNING_WARNING") }
++
+     /// Madeira refreshes by itself from this many days before the signing runs out, and
+     /// offers it from `offerDays`.
+     static let automaticDays = 5
+@@ -525,6 +531,8 @@ struct DeveloperPortal {
+         /// The signing is about to run out and Madeira could not refresh it by itself.
+         case expiring
+         case failed(String)
++        /// (signing-expiry-warning) The refresh is off: refresh it in the app that installed it.
++        case reminder
+     }
+ 
+     /// When this copy stops opening; nil when its signing does not run out weekly, or
+@@ -616,6 +624,30 @@ struct DeveloperPortal {
+         offerIfDue()
+     }
+ 
++    /// (signing-expiry-warning) The library is on screen and the refresh is off: from `offerDays`
++    /// before the weekly signing runs out, once a day, say so. Uses the same once-a-day key as the offer.
++    func warnIfDue() {
++        guard !Self.enabled, Self.warningEnabled else { return }
++        update()
++        guard let days = daysLeft, days <= Self.offerDays, prompt == nil, !signingIn,
++              !OnboardingModel.shared.presented else { return }
++        let today = Int(Date().timeIntervalSince1970 / 86400)
++        guard UserDefaults.standard.integer(forKey: Self.offeredKey) != today else { return }
++        UserDefaults.standard.set(today, forKey: Self.offeredKey)
++        LogStore.shared.log("[signing] expiry reminder shown days-left=\(days)")
++        prompt = .reminder
++    }
++
++    /// (signing-expiry-warning) The Settings row's value: "Expires in 5 days", "Expires tomorrow".
++    var expiryText: String {
++        switch daysLeft {
++        case nil: return L("Doesn't expire soon")
++        case 0: return L("Expires today")
++        case 1: return L("Expires tomorrow")
++        case let days?: return String(format: L("Expires in %@ days"), String(days))
++        }
++    }
++
+     private func offerIfDue() {
+         // Not under the Apple ID sheet: while it waits for the code, Apple's own sign-in
+         // alert takes Madeira out of the foreground and back, which gets here.
+@@ -843,6 +875,9 @@ struct SigningRefreshOffer: ViewModifier {
+ 
+     private var message: String {
+         if case .failed(let why) = signing.prompt { return why }
++        if signing.prompt == .reminder {
++            return L("Refresh Madeira in the app you installed it with (SideStore, AltStore or your signer) before then. If it runs out, Madeira won't open until you refresh it.")
++        }
+         if signing.signInRefused { return SigningRefresh.signInRefusedMessage }
+         return LoopbackProbe.vpnInterfaceUp
+             ? "Madeira can renew it for another \(SigningProfile.week) days."
+@@ -861,12 +896,14 @@ struct SigningRefreshOffer: ViewModifier {
+     func body(content: Content) -> some View {
+         // Switched off (SigningRefresh.enabled), nothing starts a refresh or sets a prompt.
+         content
+-            .onAppear { if SigningRefresh.enabled { signing.libraryAppeared() } }
++            .onAppear { if SigningRefresh.enabled { signing.libraryAppeared() } else { signing.warnIfDue() } }
+             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+-                if SigningRefresh.enabled { signing.libraryAppeared() }
++                if SigningRefresh.enabled { signing.libraryAppeared() } else { signing.warnIfDue() }
+             }
+             .alert(title, isPresented: Binding(get: { signing.prompt != nil }, set: { if !$0 { signing.prompt = nil } })) {
+-                if needsSignIn {
++                if signing.prompt == .reminder {
++                    // Only OK: nothing in Madeira renews it while the refresh is off.
++                } else if needsSignIn {
+                     Button("Sign In…") { signing.signingIn = true }
+                 } else if needsLocalDevVPN {
+                     Button(LocalDevVPN.actionTitle) { LocalDevVPN.open() }

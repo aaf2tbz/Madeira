@@ -1,0 +1,55 @@
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+index 9f950a7..e2b00d3 100644
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -3685,6 +3685,33 @@ struct LibraryDetail: View {
+         if let error { Section { Text(error).foregroundStyle(.red) } }
+     }
+ 
++    /// (copy-settings-real) What Copy Settings puts on the clipboard: the game's own config
++    /// file (the lines Advanced › This game's config edits), its launch arguments and its
++    /// switches. Before, it copied `entry.config`, which migrateEntryOptions empties the first
++    /// time the page opens, so it nearly always copied "# Default configuration".
++    /// env.MADEIRA_COPY_SETTINGS_REAL = 0: the old copy.
++    private var copiedSettings: String {
++        guard MadeiraConfig.flag("MADEIRA_COPY_SETTINGS_REAL") else {
++            let configText = entry.config ?? ""
++            return configText.isEmpty ? "# Default configuration" : configText
++        }
++        var lines = ["# \(entry.title) settings (\(BuildStamp.text))"]
++        let arguments = entry.arguments.trimmingCharacters(in: .whitespacesAndNewlines)
++        if !arguments.isEmpty { lines.append("# Launch arguments: \(arguments)") }
++        var switches: [String] = []
++        if bcd.avx { switches.append("AVX") }
++        // A chosen card replaces both NVIDIA switches (the page ignores them then).
++        if bcd.gpuCard.isEmpty, bcd.nvidia { switches.append("Report an NVIDIA GPU") }
++        if bcd.gpuCard.isEmpty, bcd.olderNvidia { switches.append("Older NVIDIA card") }
++        if !bcd.gpuCard.isEmpty { switches.append("Graphics card: \(bcd.gpuCard)") }
++        if bcd.wineVCRT { switches.append("Wine's C++ runtime") }
++        if bcd.japanese { switches.append("Japanese locale") }
++        if !switches.isEmpty { lines.append("# Switches on: " + switches.joined(separator: ", ")) }
++        let config = bcd.configText.trimmingCharacters(in: .whitespacesAndNewlines)
++        lines.append(config.isEmpty ? "# No config lines of its own" : config)
++        return lines.joined(separator: "\n") + "\n"
++    }
++
+     /// The game's folder under drive_c, where Settings files looks for .ini files.
+     private var iniGameFolder: String {
+         var isDirectory: ObjCBool = false
+@@ -3817,14 +3844,8 @@ struct LibraryDetail: View {
+                     Button("Choose a File") { importSetup = true }
+                     Button("Paste from Clipboard") { readSetup { try GameSetup(text: UIPasteboard.general.string ?? "") } }
+                 }
+-            Button("Copy Settings", systemImage: "doc.on.doc") {
+-                let configText = entry.config ?? ""
+-                UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
+-            }
+-            .padRow("ga-copy-settings") {
+-                let configText = entry.config ?? ""
+-                UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
+-            }
++            Button("Copy Settings", systemImage: "doc.on.doc") { UIPasteboard.general.string = copiedSettings }
++            .padRow("ga-copy-settings") { UIPasteboard.general.string = copiedSettings }
+             // (get-help) Get Help from Claude is in the Get Help sheet's "Still stuck?" now (GetHelpView.swift),
+             // so the game page has one help button (Cameron, Nov 7). Settings › Diagnostics keeps its own.
+             // LogsView.swift (get-help-auto): one scrubbed "<game> log.txt", Get Help's short report.

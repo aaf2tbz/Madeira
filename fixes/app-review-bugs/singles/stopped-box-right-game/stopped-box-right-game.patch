@@ -1,0 +1,142 @@
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+index 7979cf4..2bb2403 100644
+--- a/app/Madeira/GetHelpView.swift
++++ b/app/Madeira/GetHelpView.swift
+@@ -404,6 +404,8 @@ struct GetHelpTarget: Identifiable, Equatable {
+     var error: String? = nil
+     /// (get-help-auto) Opened over the starting screen: closing it goes back to the library.
+     var onStartScreen = false
++    /// (stopped-offer-checks) The game never showed a window: the offer does not say it "closed".
++    var noWindow = false
+ }
+ 
+ /// The offer after a game stopped by itself, the sheet that opens by itself after a launch
+@@ -428,6 +430,10 @@ struct GetHelpTarget: Identifiable, Equatable {
+     /// From LogTrail: a game ended by itself (`why` says how), or Madeira closed while it ran.
+     nonisolated static func stopped(title: String, windowsPath: String?, why: String) {
+         guard GetHelp.enabled, GetHelp.offers else { return }
++        if offerChecks, isInstaller(windowsPath) {
++            LogStore.shared.log("[get-help] offer: \(title) (\(why)): skipped, an installer or setup program")
++            return
++        }
+         DispatchQueue.main.async {
+             MainActor.assumeIsolated {
+                 if shared.shownJustNow(title) {
+@@ -435,7 +441,33 @@ struct GetHelpTarget: Identifiable, Equatable {
+                     return
+                 }
+                 LogStore.shared.log("[get-help] offer: \(title) (\(why))")
+-                shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash")
++                shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash",
++                                             noWindow: offerChecks && why.hasPrefix("it stopped before its window showed"))
++            }
++        }
++    }
++
++    /// (stopped-offer-checks) The "<game> Stopped" offer: not for an installer or setup program, not
++    /// left over from an earlier run once another game starts (it showed over the next game), and
++    /// "It never opened" when no window showed. env.MADEIRA_STOPPED_OFFER_CHECKS = 0 goes back to before.
++    nonisolated static let offerChecks = MadeiraConfig.flag("MADEIRA_STOPPED_OFFER_CHECKS")
++
++    /// The program's own file name says it installs or removes something (vortex-setup.exe, unins000.exe).
++    nonisolated static func isInstaller(_ windowsPath: String?) -> Bool {
++        guard let windowsPath else { return false }
++        let file = (windowsPath.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? "").lowercased()
++        return ["setup", "install", "unins", "redist", "dxsetup"].contains { file.contains($0) }
++    }
++
++    /// (stopped-offer-checks) A game is starting (LogTrail.play / began): an offer still waiting from
++    /// an earlier run would otherwise show after this one, over the wrong game.
++    nonisolated static func gameStarting(title: String) {
++        guard offerChecks else { return }
++        DispatchQueue.main.async {
++            MainActor.assumeIsolated {
++                guard let old = shared.offer else { return }
++                LogStore.shared.log("[get-help] offer: \(old.title): dropped, \(title) is starting")
++                shared.offer = nil
+             }
+         }
+     }
+@@ -673,7 +705,10 @@ struct GetHelpOffer: ViewModifier {
+                             center.offer = nil
+                         }
+                     } message: {
+-                        Text("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
++                        // One Text: an alert's message shows a Text, not an if/else of two.
++                        Text(center.offer?.noWindow == true
++                             ? L("It stopped before its window opened. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
++                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds."))
+                     }
+             }
+             // (fix-check) "Did the fix work?" after the next play since Apply.
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+index 83ad2fb..2ab7b00 100644
+--- a/app/Madeira/Localizable.xcstrings
++++ b/app/Madeira/Localizable.xcstrings
+@@ -1,6 +1,46 @@
+ {
+   "sourceLanguage": "en",
+   "strings": {
++    "It stopped before its window opened. Get Help looks at what happened and tells you what to try. It takes a few seconds.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Es wurde beendet, bevor sich sein Fenster öffnete. „Hilfe holen“ sieht nach, was passiert ist, und sagt dir, was du versuchen kannst. Das dauert ein paar Sekunden."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Se detuvo antes de que se abriera su ventana. Obtener ayuda revisa lo que pasó y te dice qué probar. Tarda unos segundos."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "창이 열리기 전에 멈췄습니다. 도움 받기가 무슨 일이 있었는지 살펴보고 시도할 방법을 알려 줍니다. 몇 초면 됩니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Ele parou antes de a janela abrir. Obter ajuda vê o que aconteceu e diz o que tentar. Leva alguns segundos."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Она остановилась до того, как открылось её окно. «Получить помощь» посмотрит, что произошло, и подскажет, что попробовать. Это займёт несколько секунд."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "它在窗口打开之前就停止了。“获取帮助”会查看发生了什么，并告诉你可以尝试什么。只需几秒钟。"
++          }
++        }
++      }
++    },
+     "%@ Workshop": {
+       "localizations": {
+         "de": {
+diff --git a/app/Madeira/LogTrail.swift b/app/Madeira/LogTrail.swift
+index dd7d9d7..db23925 100644
+--- a/app/Madeira/LogTrail.swift
++++ b/app/Madeira/LogTrail.swift
+@@ -445,6 +445,7 @@ enum LogTrail {
+         else if let id = entry.itchGameID { store = "itch \(id)" }
+         else if let id = entry.eaOfferID { store = "EA \(id)" }
+         write(.step, "[step] \(entry.title): play (\(store), \(entry.windowsPath))")
++        GetHelpCenter.gameStarting(title: entry.title)   // (stopped-offer-checks)
+         AutoTune.play()   // (auto-tune) where this run starts in the log
+         LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
+     }
+@@ -463,6 +464,7 @@ enum LogTrail {
+         }
+         session.inMenu = false; session.began = true
+         lock.unlock()
++        if fresh { GetHelpCenter.gameStarting(title: entry.title) }   // (stopped-offer-checks)
+         if fresh { AutoTune.play() }   // (auto-tune) a start without Play: its run starts here in the log
+         if !LogRuns.began(title: entry.title) {   // a start without Play: its run starts here
+             LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))

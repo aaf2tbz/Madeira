@@ -1,0 +1,129 @@
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+index 83ad2fb..2b4ccae 100644
+--- a/app/Madeira/Localizable.xcstrings
++++ b/app/Madeira/Localizable.xcstrings
+@@ -1,6 +1,46 @@
+ {
+   "sourceLanguage": "en",
+   "strings": {
++    "Stopped last time": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Zuletzt abgebrochen"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Se detuvo la última vez"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "지난번에 멈춤"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Parou da última vez"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "В прошлый раз остановилась"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "上次已停止"
++          }
++        }
++      }
++    },
+     "%@ Workshop": {
+       "localizations": {
+         "de": {
+diff --git a/app/Madeira/LogTrail.swift b/app/Madeira/LogTrail.swift
+index dd7d9d7..00b1b5e 100644
+--- a/app/Madeira/LogTrail.swift
++++ b/app/Madeira/LogTrail.swift
+@@ -572,6 +572,8 @@ enum LogTrail {
+         // (rate-after-run) Only a clean run: no Windows error or exit code other than 0 (even if the player pressed Stop), a window showed, no Wine crash.
+         let badEnd = code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
+         if !badEnd, crash == nil, shown != nil { GetHelpCenter.ratePrompt(title: title, windowsPath: windowsPath, seconds: total) }
++        // (badge-after-stop) The game page's pill: "Stopped last time" until a run that went well.
++        RunBadge.lastRun(windowsPath: windowsPath, stopped: stoppedByItself ? true : (!badEnd && crash == nil && shown != nil ? false : nil))
+         // (auto-tune) Read this run's log: judge a fix being tried, or get an offer ready after a crash.
+         AutoTune.ended(title: title, windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
+                        windowShown: shown != nil, ending: stoppedByItself ? .crashed : .played)
+diff --git a/app/Madeira/RunStatus.swift b/app/Madeira/RunStatus.swift
+index 353ed8e..e716d60 100644
+--- a/app/Madeira/RunStatus.swift
++++ b/app/Madeira/RunStatus.swift
+@@ -32,6 +32,29 @@ enum RunBadge {
+     static var autoWhy: UUID?
+     /// The game page should open Get Help once it is up (a cover's context menu).
+     static var autoHelp: UUID?
++
++    /// (badge-after-stop) The rating comes from test runs, not from this device's last run, so right
++    /// after a crash the pill still said "Runs well". A game that stopped by itself on its last run
++    /// says "Stopped last time" until it runs well here again (a window showed, and no crash).
++    /// env.MADEIRA_BADGE_AFTER_STOP = 0 always shows the rating.
++    static let afterStopEnabled = MadeiraConfig.flag("MADEIRA_BADGE_AFTER_STOP")
++    private static let stoppedKey = "madeiraLastRunStopped"
++
++    /// From LogTrail's [game-end]: true when the run stopped by itself, false when it ran well,
++    /// nil when it says nothing (the player quit before a window showed).
++    static func lastRun(windowsPath: String?, stopped: Bool?) {
++        guard afterStopEnabled, let windowsPath, !windowsPath.isEmpty, let stopped else { return }
++        let key = windowsPath.lowercased()
++        var map = UserDefaults.standard.dictionary(forKey: stoppedKey) as? [String: Double] ?? [:]
++        if stopped { map[key] = Date().timeIntervalSince1970 } else { map[key] = nil }
++        UserDefaults.standard.set(map, forKey: stoppedKey)
++    }
++
++    static func stoppedLastTime(_ entry: LibraryEntry) -> Bool {
++        guard afterStopEnabled, !entry.windowsPath.isEmpty else { return false }
++        let map = UserDefaults.standard.dictionary(forKey: stoppedKey) as? [String: Double] ?? [:]
++        return map[entry.windowsPath.lowercased()] != nil
++    }
+ }
+ 
+ enum GridLibrary {
+@@ -255,11 +278,18 @@ struct RunStatusPill: View {
+     let why: () -> Void
+     var body: some View {
+         let status = RunStatusStore.status(entry)
++        let stopped = RunBadge.stoppedLastTime(entry)
+         Button(action: why) {
+             HStack(spacing: 6) {
+-                Image(systemName: status.tier.symbol).foregroundStyle(status.tier.color)
+-                Text(status.tier.word).fontWeight(.semibold)
+-                if let result = status.result, result.device != "unknown" {
++                if stopped {
++                    // (badge-after-stop) This device's last run beats the tested rating until it runs well again.
++                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
++                    Text(L("Stopped last time")).fontWeight(.semibold)
++                } else {
++                    Image(systemName: status.tier.symbol).foregroundStyle(status.tier.color)
++                    Text(status.tier.word).fontWeight(.semibold)
++                }
++                if !stopped, let result = status.result, result.device != "unknown" {
+                     Text("· " + L(result.device)).foregroundStyle(.secondary)
+                 }
+                 if status.retest {
+@@ -277,7 +307,7 @@ struct RunStatusPill: View {
+         }
+         .buttonStyle(.plain)
+         .accessibilityElement(children: .combine)
+-        .accessibilityLabel(status.tier.word + ". " + L("Why this rating"))
++        .accessibilityLabel((stopped ? L("Stopped last time") : status.tier.word) + ". " + L("Why this rating"))
+         .accessibilityValue(status.retest ? L("Retest suggested") : "")
+         .accessibilityHint(L("Shows why this game has this rating"))
+         .padItem(padID, when: pad, capsule: true, press: why)
