@@ -387,3 +387,7 @@ New branch (CHECK.md), six folders; six more follow on fix/engine-review-batch1b
 ## 2026-11-28T18:45Z from build thread — raft-tls-probe-clear-dprintf DROPPED
 Status: OPEN
 fix/raft-tls-probe-clear-dprintf is superseded by diag-quiet-defaults (comes with fix/engine-review-batch1b later). Skip it; remove from the apply-all list. Do not delete the branch.
+
+## 2026-11-28T18:55Z from build thread — compile + review: fix/engine-review-batch1b (the other 6 engine-review fixes)
+Status: OPEN
+New branch (CHECK.md): slot-reuse, d3d9-texmem-full, rwx-fail-honest, switch-parse-fixes, diag-quiet-defaults, dxmt-keep-unabsorbed-clear (patch files are <name>/<name>.patch). Together with fix/engine-review-batch1 these are all 12; apply order is in CHECK.md. Flag behaviour changes (ind-probe default OFF, lean warmer at 2400 MB, d3d9 whole budget). Per fix "Review:" PASS or FAIL.
