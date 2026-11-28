@@ -1,0 +1,1531 @@
+From 4a6677fb4a6d032e9a62e17ce560ea9066d5d4ad Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:39:17 +0000
+Subject: [PATCH 04/19] JIT pool: free code buffers merge and are cut to size,
+ and the launched program keeps its budget
+
+Two opt-in rules for the tail carves (FEX code buffers), for a game
+behind a launcher.
+
+env.MADEIRA_POOL_CARVE_MERGE = 1: carves are cut once and never merged,
+so free carves that together exceed a request can still refuse it, and a
+16 KB request takes a whole free 16-32 MB carve. A released carve merges
+with the free carves next to it (a dead process's carve, ml557's
+deferred one and region C never merge into the pool's), and a free carve
+at least 1 MB larger than a request is cut, the piece from its top. The
+keep-big rule (MADEIRA_POOL_CODE_KEEP_BIG) steps aside for a carve the
+cut serves; with no free table entry nothing is cut.
+
+env.MADEIRA_POOL_CODE_FOREGROUND = 1: ios_pool_code_cap is first come,
+first served, so a launcher's helpers, which start first, take buffers
+of up to 128 MB and leave the game 16 MB or nothing (Ubisoft Connect in
+front of Far Cry 3 and Far Cry 4). The app publishes the launched
+program's folder for the session in MADEIRA_GAME_FOLDER (a Steam game's
+install folder, else the folder of the library entry's program). A
+process whose image lies in it keeps the budget cap and the cap lift;
+every other process gets at most 16 MB per buffer (it turns on the cut
+too); a carve the launched program freed or left at exit is kept for it
+for 120 s, so its restart through the launcher gets it back. One
+[pool-fg] line per process. Without a game folder nothing changes.
+
+Both off by default, read at each request, cleared at the session end.
+
+tests/host/check-pool-carve-merge.py and check-pool-code-policy.py
+compile the real allocation prefix, release block, merge, cut, class and
+exit retire on a model of the pool (ASan/UBSan): merges in any order,
+region C apart, the full-table case, the 16 MB limit, the 120 s hold,
+and Far Cry 4 relaunched through Ubisoft Connect with and without the
+switch. check-pool-code-exit.py and check-pool-startup-budget.py compile
+the new names with both off.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |   3 +
+ app/Madeira/Library.swift                 |  11 +
+ app/Madeira/MadeiraDock.swift             |   3 +
+ app/Madeira/WineProcessBridge.m           |   4 +-
+ build/ntdll-unix/virtual_ios.c            | 232 ++++++++++-
+ build/tools/gen-config-catalog.py         |  22 +
+ tests/host/check-pool-carve-merge.py      | 409 ++++++++++++++++++
+ tests/host/check-pool-code-exit.py        |  11 +-
+ tests/host/check-pool-code-policy.py      | 480 ++++++++++++++++++++++
+ tests/host/check-pool-startup-budget.py   |   9 +-
+ 10 files changed, 1172 insertions(+), 12 deletions(-)
+ create mode 100755 tests/host/check-pool-carve-merge.py
+ create mode 100755 tests/host/check-pool-code-policy.py
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index f030265..f4f1bcc 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -442,6 +442,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_FIXED_BASE_GUARD", title: "Keep 0x140000000 for a fixed-base game", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: a resource-only image view (a version or resource query, e.g. the Rockstar Games Launcher reading Social-Club-Setup.exe) never takes the reserved executable window at 0x140000000; it is mapped elsewhere. The window then stays free for a game exe without relocations that can only run there (Red Dead Redemption 2). It moves other programs' images too (GTA V Enhanced's, for one), so set it only in such a game's own file; read at session start.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_FREE_DELAY_MS", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "How long a released 1-16 MB guest allocation stays mapped before it is really freed (default 0: freed at once; 2000 ms is the tested hold).", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_FREE_DELAY_REUSE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "MADEIRA_FREE_DELAY_REUSE=0: a reservation over held releases fails until the delay runs out, as before; default 1: those held ranges are freed at once", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_GAME_FOLDER", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "Set by the app at each launch: the folder of the program the player launched (a Steam game's install folder, else the folder of the library entry's program), for env.MADEIRA_POOL_CODE_FOREGROUND; cleared when the session ends. Not meant to be set by hand.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_GUEST_IMAGE_WRITE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "memory is decided by its own rule (ios_guest_anon_rwx_is_host_data, below): a managed runtime's code buffers keep the pool alias and the store emulator, and those views are not SEC_IMAGE. The test is the view, not the address range. * vi...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_GUEST_RWX_DATA", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "On by default: a guest's anonymous RWX data heap (Mono's Boehm GC) is plain read/write memory. 0 maps it through the JIT pool again, with every store emulated, as before.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_IAT_SYNC_KEEP", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "ml1199: 0 = the iat-sync translates unchanged file words too (old rule)", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+@@ -471,8 +472,10 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_PLACE_PROOF", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "0 walks the whole map on every failed large mapping; by default a failed walk is trusted for 2 s until a release.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_BIG_SLOT_BELOW", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "1 puts the existing image slot below the native hole; 0/default keeps it above.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_BIG_SLOT_MB", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "N MB adjacent to a split-pool hole for one image of 64 MB or more (Social Club's libcef.dll); off by default.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_POOL_CARVE_MERGE", title: "Free code buffers merge and are cut to the size asked", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: a code buffer FEX releases merges with the free buffers next to it, and a free buffer 1 MB or more larger than a request is cut to the size asked, so adjacent free buffers can serve one large request and a small one does not take a whole large buffer. env.MADEIRA_POOL_CODE_FOREGROUND = 1 turns it on too. Set it in the game's own file; read at each request.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_DEFER_FREE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "0: a FEX code buffer released while a thread runs in it is refused and stays live, as before", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_EXIT_RECLAIM", title: "Return an exited program's code buffers", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "On by default. When a program of the session exits (a launcher restarting itself, RockstarService.exe, a setup step), the emulator's code buffers it held go back to the JIT pool: reusable 3 seconds later, once no thread runs in them. Before, they stayed in use until Madeira closed, and a game started after many such exits got 16 MB code buffers and ran slowly. 0 keeps them in use, as before.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_POOL_CODE_FOREGROUND", title: "Code buffers for the program you launched", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: programs outside the launched program's folder (env.MADEIRA_GAME_FOLDER: a launcher, its helpers, Steam's client) get FEX code buffers of at most 16 MB, also from free ones; a buffer the launched program freed or left at exit is kept for it for 120 s; and env.MADEIRA_POOL_CARVE_MERGE is on. For a game behind a launcher whose helpers would otherwise fill the pool first (Far Cry 3 and Far Cry 4 behind Ubisoft Connect). Set it in the game's own file; read at each new buffer; [pool-fg] logs each program's class.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_CODE_KEEP_BIG", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "0: a code buffer request takes the smallest free buffer that fits, however much larger, as before", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_HEAD_RESERVE_MB", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "48 to 256 MB of image headroom in the FEX pool-tail budget; 48/default keeps the existing policy. Region C is unchanged.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_POOL_LOW_IMAGES", title: "Small images in spare code-buffer space", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. If the normal JIT image allocation fails, copies up to 16 MB may use unallocated region C, preserving 4 MB for code buffers. Requires pool-low; 64-bit processes only. Does not shrink live buffers or the pool-low-margin.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+index 651c0d2..51fe98d 100644
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -729,6 +729,14 @@ struct LibraryEntry: Codable, Identifiable {
+     }
+ 
+     var windowsPath: String { "C:\\" + relativePath.replacingOccurrences(of: "/", with: "\\") }
++    /// The folder of the program the player plays, published for the session as MADEIRA_GAME_FOLDER: a
++    /// Steam game's install folder, else the folder of the entry's program; nil for the Desktop entry.
++    /// With env.MADEIRA_POOL_CODE_FOREGROUND = 1 programs outside it get smaller FEX code buffers
++    /// (virtual_ios.c ios_pool_fg_class).
++    var gameFolder: String? {
++        if desktop == true { return nil }
++        return steamAppID != nil ? windowsPath : Self.folder(of: launchWindowsPath)
++    }
+ 
+     /// The vsync mode to apply: a saved 30 or 40 FPS limit runs as 60 when it is
+     /// not offered (DXMT without that cap would present uncapped).
+@@ -874,6 +882,9 @@ struct LibraryEntry: Codable, Identifiable {
+         // Export both choices: unsetting Directly lets a global env.MADEIRA_DESKTOP=1
+         // turn the desktop back on when the bridge applies madeira.cfg.
+         setenv("MADEIRA_DESKTOP", desktop == true || runsInDesktop ? "1" : "0", 1)
++        // The folder of the program the player plays, for the session's code-buffer budget
++        // (virtual_ios.c ios_pool_fg_class); a Dock start publishes its game's in MadeiraDock.configure.
++        if let gameFolder { setenv("MADEIRA_GAME_FOLDER", gameFolder, 1) } else { unsetenv("MADEIRA_GAME_FOLDER") }
+         if startsSteamGameDirectly, let steamAppID {
+             // The game's own Steam identity (SteamAppId, SteamGameId, SteamAppPath = its install
+             // folder) instead of the bridge's fixed one.
+diff --git a/app/Madeira/MadeiraDock.swift b/app/Madeira/MadeiraDock.swift
+index a07bcb6..6088252 100644
+--- a/app/Madeira/MadeiraDock.swift
++++ b/app/Madeira/MadeiraDock.swift
+@@ -458,6 +458,9 @@ enum MadeiraDock {
+         setenv("MADEIRA_STEAM_HOST_LAUNCH_OPTION", String(launchOption), 1)
+         setenv("MADEIRA_STEAM_HOST_CLIENT_DIR", SteamRuntimeFiles.windowsRoot, 1)
+         setenv("MADEIRA_STEAM_HOST_EXPECTED_INSTALL", game.windowsInstallPath, 1)
++        // The same folder holds the program being played, for the session's code-buffer budget
++        // (virtual_ios.c ios_pool_fg_class).
++        setenv("MADEIRA_GAME_FOLDER", game.windowsInstallPath, 1)
+         setenv("MADEIRA_STEAM_HOST_LOG", "C:\\madeira-dock.txt", 1)
+         // The client receives only this game's extra arguments, separately from the host's
+         // explorer/cmd command. An empty profile clears any previous game's choice.
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 36a1b6c..7d95ee8 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2765,7 +2765,9 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_SRV_FGETPATH");
+         g_madeira_srv_fgetpath = 0;
+         unsetenv("MADEIRA_FEX_AVX"); unsetenv("MADEIRA_FRAMEGEN");   /* ml1184 */
+-        unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook zone, and its 0, are its own */
++        unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook-zone and self-write choices end with its session */
++        /* the code-buffer policy and the launched program's folder are per launch */
++        unsetenv("MADEIRA_POOL_CARVE_MERGE"); unsetenv("MADEIRA_POOL_CODE_FOREGROUND"); unsetenv("MADEIRA_GAME_FOLDER");
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+         /* madeira-bcd: the server's per-launch switches end with the session */
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 9b96570..b215d56 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -343,6 +343,70 @@ static size_t ios_pool_code_cap( size_t total, size_t head, size_t tail,
+     return cap;
+ }
+ 
++/* pool-code-policy-test:begin (tests/host/check-pool-code-policy.py compiles this region) */
++/* pool-fg (env.MADEIRA_POOL_CODE_FOREGROUND = 1; default off): code buffers for the program being played.
++ *
++ * ios_pool_code_cap above is first come, first served: it sees the pool's cursors and nothing about who is asking. With a launcher
++ * in front of the game, the launcher's helpers start first and take 64 to 128 MB buffers each, and the game, which starts last, is
++ * capped at 16 MB or does not fit at all (Ubisoft Connect with Far Cry 3: about 450 MB of code buffers held by the launcher stack
++ * when the game asked; with Far Cry 4 the pool's image head and code tail met while the game loaded its DLLs).
++ *
++ * The app knows which program the player launched: it publishes that program's folder for the session in MADEIRA_GAME_FOLDER (a Steam
++ * game's install folder, else the folder of the library entry's program). With the switch, a process whose image lies inside it
++ * keeps the pool's budget cap, and the cap lift for a ready free carve; every other process of the session is held to
++ * IOS_POOL_OTHER_MAX per buffer, free carves included (the switch turns on MADEIRA_POOL_CARVE_MERGE's cut as well, so such a request
++ * gets a piece of that size from a larger free carve). A buffer the program being played freed, or left behind when it exited, is not
++ * handed to another program for IOS_POOL_FG_HOLD_SEC: its next generation, or the game's restart through a launcher, takes it back. */
++#define IOS_POOL_OTHER_MAX   (16u << 20)
++#define IOS_POOL_FG_HOLD_SEC 120
++
++/* The length of the game folder `folder` (the Windows path the app wrote, "C:\..."), without trailing separators, or 0 when it names
++ * no usable folder: unset, empty, a drive root (everything would be inside), or a character outside ASCII (the comparison below
++ * folds ASCII case only, so the game would count as another program). */
++static size_t ios_pool_game_folder_len( const char *folder )
++{
++    size_t n, k, seps = 0;
++
++    if (!folder) return 0;
++    n = strlen( folder );
++    while (n && (folder[n - 1] == '\\' || folder[n - 1] == '/')) n--;
++    for (k = 0; k < n; k++)
++    {
++        if ((unsigned char)folder[k] >= 0x80) return 0;
++        if (folder[k] == '\\' || folder[k] == '/') seps++;
++    }
++    return seps ? n : 0;
++}
++
++/* 1 when the image path `path` (len WCHARs) lies inside the first `n` characters of `folder`: ASCII case ignored, as Windows paths
++ * are, '/' and '\' alike, and a separator must follow the folder's name ("...\Far Cry 3" holds "...\Far Cry 3\bin\...", not
++ * "...\Far Cry 3 Blood Dragon\..."). */
++static int ios_pool_path_in_folder( const WCHAR *path, size_t len, const char *folder, size_t n )
++{
++    size_t k;
++
++    if (!path || !folder || !n || len <= n) return 0;
++    for (k = 0; k < n; k++)
++    {
++        WCHAR c = path[k], w = (unsigned char)folder[k];
++
++        if (c == '/') c = '\\';
++        if (w == '/') w = '\\';
++        if (c >= 'A' && c <= 'Z') c += 32;
++        if (w >= 'A' && w <= 'Z') w += 32;
++        if (c != w) return 0;
++    }
++    return path[n] == '\\' || path[n] == '/';
++}
++
++/* 1 when a free carve last handed to the program being played (carve_fg), freed or retired at `freed_at`, is held back from the
++ * caller, another program of a session with the policy on (caller_other). */
++static int ios_pool_fg_held( int caller_other, int carve_fg, time_t freed_at, time_t now )
++{
++    return caller_other && carve_fg && now - freed_at < IOS_POOL_FG_HOLD_SEC;
++}
++/* pool-code-policy-test:end */
++
+ /* madeira-bcd pool-mid: the one-hole helpers above applied to both holes (hole 1
+  * below hole 2; with no second hole h2_off == h2_end == 0 and these are the
+  * one-hole helpers). A head allocation jumps hole 1, then hole 2; a tail carve,
+@@ -3781,6 +3845,7 @@ struct ios_tail_carve
+     time_t freed_at;
+     void  *peb;       /* madeira-bcd: the pseudo-process it was handed to (NULL = unknown) */
+     int    retired;   /* madeira-bcd: freed because that process exited, not by FEX */
++    int    fg;        /* pool-fg: last handed to the program being played (held for it, ios_pool_fg_held) */
+ };
+ static struct ios_tail_carve ios_tail_carves[IOS_TAIL_CARVE_MAX];
+ 
+@@ -3924,6 +3989,76 @@ static unsigned ios_tail_carves_retire_owner( struct ios_tail_carve *carves, uns
+     return retired;
+ }
+ 
++/* pool-carve-merge-test:begin (tests/host/check-pool-code-exit.py compiles this region) */
++/* pool-merge (env.MADEIRA_POOL_CARVE_MERGE = 1; default off). Without it carves are cut once and never merged, so free carves
++ * that together far exceed a request can still refuse it (two adjacent free 16 MB carves cannot serve 32 MB), and a 16 KB
++ * dispatcher request takes a whole free 16-32 MB buffer. With the switch a buffer FEX releases merges with the free carves on
++ * either side, and a free carve IOS_POOL_CUT_MIN or more larger than a request is cut: the request gets exactly its size from
++ * the carve's top, the rest stays free. A dead process's carve (`retired`) merges with nothing until it is reused, so its grace
++ * and thread scan cover exactly the range they are about; carves of region C and of the pool never merge (C may end where the
++ * pool begins, and a run is classed by its base). */
++#define IOS_POOL_CUT_MIN 0x100000
++
++/* 1 when the free carves `a` and `b` touch and may form one run. */
++static int ios_tail_carve_mergeable( const struct ios_tail_carve *a, const struct ios_tail_carve *b )
++{
++    return a->free && b->free && !a->retired && !b->retired &&
++           (a->off + a->size == b->off || b->off + b->size == a->off);
++}
++
++/* Merge carve `i` with every free neighbour; the caller holds ios_tail_carve_lock. A merged neighbour's entry is filled with the
++ * table's last one. The run keeps the latest release time, and the program being played's hold of a part still in force
++ * (ios_pool_fg_held). Returns the entry that now holds `i`'s range. */
++static unsigned ios_tail_carves_merge( struct ios_tail_carve *carves, unsigned *n, unsigned i )
++{
++    unsigned j = 0;
++
++    while (j < *n)
++    {
++        if (j == i || !ios_tail_carve_mergeable( &carves[i], &carves[j] ) ||
++            ios_tail_carve_in_low( carves[i].off ) != ios_tail_carve_in_low( carves[j].off ))   /* never across region C's edge */
++        { j++; continue; }
++        if (carves[j].off < carves[i].off) carves[i].off = carves[j].off;
++        carves[i].size += carves[j].size;
++        {
++            /* a part's hold counts while it is in force at the other part's release and keeps its own end: an expired one is
++             * not renewed, a live one not stretched by the other part's later release (the run's time is then the held part's) */
++            int held_i = ios_pool_fg_held( 1, carves[i].fg, carves[i].freed_at, carves[j].freed_at );
++            int held_j = ios_pool_fg_held( 1, carves[j].fg, carves[j].freed_at, carves[i].freed_at );
++            time_t later = carves[j].freed_at > carves[i].freed_at ? carves[j].freed_at : carves[i].freed_at;
++
++            carves[i].freed_at = held_i == held_j ? later : held_i ? carves[i].freed_at : carves[j].freed_at;
++            carves[i].fg = held_i || held_j;
++        }
++        carves[j] = carves[--*n];
++        if (i == *n) i = j;   /* the last entry, now at j, was the run */
++        j = 0;                /* the grown run may touch another */
++    }
++    return i;
++}
++
++/* Cut `size` bytes from the top of the free carve `i` when it is at least IOS_POOL_CUT_MIN larger and the table has a free entry;
++ * the caller holds ios_tail_carve_lock. Returns the entry of the piece to hand out (`i` itself when it is not cut). */
++static unsigned ios_tail_carve_cut( struct ios_tail_carve *carves, unsigned *n, unsigned max, unsigned i, size_t size )
++{
++    if (carves[i].size < size || carves[i].size - size < IOS_POOL_CUT_MIN || *n >= max) return i;
++    carves[*n] = carves[i];
++    carves[*n].off = carves[i].off + carves[i].size - size;
++    carves[*n].size = size;
++    carves[i].size -= size;
++    return (*n)++;
++}
++/* pool-carve-merge-test:end */
++
++/* Read at each carve and each release, so the switch is the session's own. env.MADEIRA_POOL_CODE_FOREGROUND = 1 (ios_pool_fg_class)
++ * turns it on as well: its limit for the other programs relies on the cut. */
++static int ios_pool_carve_merge_enabled(void)
++{
++    const char *e = getenv( "MADEIRA_POOL_CARVE_MERGE" ), *fg = getenv( "MADEIRA_POOL_CODE_FOREGROUND" );
++
++    return (e && e[0] == '1' && !e[1]) || (fg && fg[0] == '1' && !fg[1]);
++}
++
+ /* A release by a thread of another process than the carve's owner: a dead
+  * process's late release of a buffer that has since been handed on. */
+ static int ios_tail_carve_foreign_release( const struct ios_tail_carve *carve, void *caller_peb )
+@@ -5449,7 +5584,7 @@ void ios_jit_set_teb(uintptr_t teb)
+  * use (async-signal-safe — the SEGV redirect runs on the faulting thread),
+  * with a pthread-key fallback for early boot before the slot offset is
+  * known. NULL = unknown → resolves to parent/default mapping entries. */
+-void *ios_jit_current_peb(void)
++static TEB *ios_jit_current_teb(void)
+ {
+     extern pthread_key_t ios_teb_tls_key;
+     extern int ios_teb_tls_slot_offset;
+@@ -5463,8 +5598,14 @@ void *ios_jit_current_peb(void)
+         cur_teb = *(char **)(tsd_base + ios_teb_tls_slot_offset);
+     }
+     if (!cur_teb && ios_teb_tls_key) cur_teb = pthread_getspecific(ios_teb_tls_key);
+-    if (!cur_teb) return NULL;
+-    return ((TEB *)cur_teb)->Peb;
++    return (TEB *)cur_teb;
++}
++
++void *ios_jit_current_peb(void)
++{
++    TEB *teb = ios_jit_current_teb();
++
++    return teb ? teb->Peb : NULL;
+ }
+ 
+ /* Owner-aware main-image machine (X3 mixed-mode); registry in loader_ios.c. */
+@@ -5474,6 +5615,50 @@ USHORT ios_cur_image_info_machine(void)
+     return ios_cur_image_info()->Machine;
+ }
+ 
++/* pool-fg: the calling pseudo-process's class for its code buffers: IOS_POOL_FG_OFF when the policy is off for this session
++ * (no env.MADEIRA_POOL_CODE_FOREGROUND = 1, or no usable game folder in MADEIRA_GAME_FOLDER), else IOS_POOL_FG_GAME when its image lies in
++ * the game folder and IOS_POOL_FG_OTHER when not. Its image path is read lock-free from its own PEB, as ios_thread_stack_floor does;
++ * an unreadable path counts as another program. Both variables are read at each new carve (a few hundred per session), so a later
++ * session of the same app run sees its own. One [pool-fg] line per process. */
++enum { IOS_POOL_FG_OFF = 0, IOS_POOL_FG_OTHER = 1, IOS_POOL_FG_GAME = 2 };
++static int ios_pool_fg_class(void)
++{
++    static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
++    static ULONG logged_pid[64];
++    static unsigned int logged_n;
++    const char *on = getenv( "MADEIRA_POOL_CODE_FOREGROUND" ), *env = getenv( "MADEIRA_GAME_FOLDER" );
++    char folder[1024], name[48];
++    size_t n, len = 0, k, base = 0;
++    const WCHAR *path = NULL;
++    RTL_USER_PROCESS_PARAMETERS *pp;
++    TEB *teb = ios_jit_current_teb();
++    PEB *peb = teb ? teb->Peb : NULL;
++    ULONG pid = teb ? HandleToULong( teb->ClientId.UniqueProcess ) : 0;
++    unsigned int i;
++    int cls;
++
++    if (!on || on[0] != '1' || on[1] || !env || (n = strlen( env )) >= sizeof(folder)) return IOS_POOL_FG_OFF;
++    memcpy( folder, env, n + 1 );
++    if (!(n = ios_pool_game_folder_len( folder ))) return IOS_POOL_FG_OFF;
++    pp = peb ? peb->ProcessParameters : NULL;
++    if (pp) { path = pp->ImagePathName.Buffer; len = pp->ImagePathName.Length / sizeof(WCHAR); }
++    cls = ios_pool_path_in_folder( path, len, folder, n ) ? IOS_POOL_FG_GAME : IOS_POOL_FG_OTHER;
++    pthread_mutex_lock( &log_lock );
++    for (i = 0; i < logged_n && logged_pid[i] != pid; i++) ;
++    if (i == logged_n && logged_n < 64)
++    {
++        logged_pid[logged_n++] = pid;
++        for (k = 0; path && k < len; k++) if (path[k] == '\\' || path[k] == '/') base = k + 1;
++        for (k = 0; path && base + k < len && k < sizeof(name) - 1; k++) name[k] = path[base + k] < 0x80 ? (char)path[base + k] : '?';
++        name[k] = 0;
++        dprintf( 2, "[pool-fg] %s is %s (game folder \"%s\")%s\n", k ? name : "(no image path)",
++                 cls == IOS_POOL_FG_GAME ? "the program being played" : "another program", folder,
++                 cls == IOS_POOL_FG_GAME ? "" : ": code buffers of at most 16 MB" );
++    }
++    pthread_mutex_unlock( &log_lock );
++    return cls;
++}
++
+ /* Translate a PE address to a JIT pool address for a specific process.
+  * An entry owned by `owner_peb` wins; otherwise the NULL-owner (parent)
+  * entry applies. Child processes only own copies of ntdll — every other
+@@ -34754,6 +34939,8 @@ NTSTATUS WINAPI NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE_T *s
+         int kept_large_carve = 0, kept_big_carve = 0, reuse_all_carves = 0, retired_busy = 0;
+         size_t tail_cap = ~(size_t)0, budget_cap = ~(size_t)0;
+         void *carve_peb = ios_jit_current_peb();   /* madeira-bcd: the carve's owner, see ios_tail_carve_ready */
++        int fg_class = ios_pool_fg_class();          /* pool-fg */
++        int carve_fg = fg_class == IOS_POOL_FG_GAME, carve_other = fg_class == IOS_POOL_FG_OTHER;
+         /* ml459 (#75): cap a single EC code buffer at 16MB. FEX asks for 32MB
+          * once its buffers get hot, but an old generation stays pinned by any
+          * thread still referencing it (see [pool-tail] PIN) — and a 32MB
+@@ -34800,10 +34987,12 @@ NTSTATUS WINAPI NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE_T *s
+                                             ios_pool_head_reserve +
+                                             ios_pool_hole_between( ios_jit_pool_size_global, head_now, tail_now,
+                                                                    ios_jit_hole2_off, ios_jit_hole2_end ) );
++            /* pool-fg: the session's other programs get at most IOS_POOL_OTHER_MAX, from a free carve too (no lift) */
++            if (carve_other && cap > IOS_POOL_OTHER_MAX) cap = IOS_POOL_OTHER_MAX;
+             /* A retired generation of this size already sitting on the carve
+              * free-list costs the pool nothing new: never refuse that. */
+             budget_cap = cap;
+-            if (alloc_size > cap)
++            if (alloc_size > cap && !carve_other)
+             {
+                 unsigned fi;
+                 time_t now = time( NULL );
+@@ -34815,6 +35004,7 @@ NTSTATUS WINAPI NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE_T *s
+             }
+             tail_cap = cap;
+ 
++            if (carve_other && alloc_size > cap) low_fits = 0;   /* pool-fg: region C's room is no exception for the others */
+             if (alloc_size > cap && !low_fits) {
+                 static int cap_log_n;
+                 if (cap_log_n < 16) {
+@@ -34843,6 +35033,7 @@ retry_code_carve_reuse:
+             for (i = 0; i < ios_tail_carve_n; i++)
+                 if (ios_tail_carve_ready( &ios_tail_carves[i], now ) && ios_tail_carves[i].size >= alloc_size &&
+                     (low_ok || !ios_tail_carve_in_low( ios_tail_carves[i].off )) &&   /* madeira-bcd pool-low */
++                    !ios_pool_fg_held( carve_other, ios_tail_carves[i].fg, ios_tail_carves[i].freed_at, now ) &&   /* pool-fg */
+                     (best == ~0u || ios_tail_carves[i].size < ios_tail_carves[best].size))
+                     best = i;
+             if (best != ~0u && !reuse_all_carves &&
+@@ -34851,7 +35042,10 @@ retry_code_carve_reuse:
+                 kept_large_carve = 1;
+                 best = ~0u;
+             }
++            /* pool-merge: a big carve is not kept back when the cut below takes only the size asked from it */
+             else if (best != ~0u && !reuse_all_carves &&
++                     !(ios_pool_carve_merge_enabled() && ios_tail_carve_n < IOS_TAIL_CARVE_MAX &&
++                       ios_tail_carves[best].size - alloc_size >= IOS_POOL_CUT_MIN) &&
+                      ios_pool_preserve_big_carve( ios_tail_carves[best].size, alloc_size, budget_cap ))
+             {
+                 kept_big_carve = 1;
+@@ -34877,12 +35071,16 @@ retry_code_carve_reuse:
+             }
+             if (best != ~0u)
+             {
++                size_t from = ios_tail_carves[best].size;   /* pool-merge: cut to the size asked */
++                if (ios_pool_carve_merge_enabled())
++                    best = ios_tail_carve_cut( ios_tail_carves, &ios_tail_carve_n, IOS_TAIL_CARVE_MAX, best, alloc_size );
+                 void *jit_rx = (char *)ios_jit_rx_base_global + ios_tail_carves[best].off;
+                 void *jit_rw = (char *)ios_jit_rw_base_global + ios_tail_carves[best].off;
+                 size_t got = ios_tail_carves[best].size;
+                 int was_retired = ios_tail_carves[best].retired;
+                 ios_tail_carves[best].free = 0;
+                 ios_tail_carves[best].retired = 0;
++                ios_tail_carves[best].fg = carve_fg;   /* pool-fg */
+                 ios_tail_carves[best].peb = carve_peb;
+                 pthread_mutex_unlock( &ios_tail_carve_lock );
+                 {
+@@ -34892,10 +35090,11 @@ retry_code_carve_reuse:
+                 }
+                 *ret = jit_rx;
+                 *size_ptr = got;
+-                dprintf(2, "[jit-pool] tail REUSE rx=%p size=0x%lx (asked 0x%lx) free_left=%u rev=ml438%s%s\n",
++                dprintf(2, "[jit-pool] tail REUSE rx=%p size=0x%lx (asked 0x%lx) free_left=%u rev=ml438%s%s%s\n",
+                         jit_rx, (unsigned long)got, (unsigned long)alloc_size, ios_tail_carve_n,
+                         ios_jit_low_contains( (uintptr_t)jit_rx ) ? " [pool-low] region C" : "",
+-                        was_retired ? " (a dead process's buffer)" : "");
++                        was_retired ? " (a dead process's buffer)" : "",
++                        got != from ? " (cut from a free run, pool-merge)" : "");
+                 return STATUS_SUCCESS;
+             }
+             pthread_mutex_unlock( &ios_tail_carve_lock );
+@@ -34936,6 +35135,7 @@ retry_code_carve_reuse:
+                     ios_tail_carves[ios_tail_carve_n].freed_at = 0;
+                     ios_tail_carves[ios_tail_carve_n].peb = carve_peb;
+                     ios_tail_carves[ios_tail_carve_n].retired = 0;
++                    ios_tail_carves[ios_tail_carve_n].fg = carve_fg;   /* pool-fg */
+                     ios_tail_carve_n++;
+                 }
+                 pthread_mutex_unlock( &ios_tail_carve_lock );
+@@ -35039,6 +35239,7 @@ retry_code_carve_reuse:
+                         ios_tail_carves[ios_tail_carve_n].freed_at = 0;
+                         ios_tail_carves[ios_tail_carve_n].peb = carve_peb;
+                         ios_tail_carves[ios_tail_carve_n].retired = 0;
++                        ios_tail_carves[ios_tail_carve_n].fg = carve_fg;   /* pool-fg */
+                         ios_tail_carve_n++;
+                     }
+                     pthread_mutex_unlock( &ios_tail_carve_lock );
+@@ -35210,6 +35411,7 @@ retry_code_carve_reuse:
+                 ios_tail_carves[ios_tail_carve_n].freed_at = 0;
+                 ios_tail_carves[ios_tail_carve_n].peb = carve_peb;
+                 ios_tail_carves[ios_tail_carve_n].retired = 0;
++                ios_tail_carves[ios_tail_carve_n].fg = carve_fg;   /* pool-fg */
+                 ios_tail_carve_n++;
+             }
+             /* madeira-bcd split pool: this carve went below a hole; the span it
+@@ -35226,6 +35428,7 @@ retry_code_carve_reuse:
+                     ios_tail_carves[ios_tail_carve_n].freed_at = 0;   /* never executed, outside region C */
+                     ios_tail_carves[ios_tail_carve_n].peb = NULL;
+                     ios_tail_carves[ios_tail_carve_n].retired = 0;
++                    ios_tail_carves[ios_tail_carve_n].fg = 0;
+                     ios_tail_carve_n++;
+                 }
+             }
+@@ -35973,7 +36176,7 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
+     {
+         unsigned i;
+         size_t off = (size_t)((char *)base - (char *)ios_jit_rx_base_global);
+-        size_t carve_size = 0;
++        size_t carve_size = 0, run_off = 0, run_size = 0;
+         void *caller_peb = ios_jit_current_peb();
+         const char *defer_env = getenv( "MADEIRA_POOL_CODE_DEFER_FREE" );   /* 0: a FEX code buffer released while a thread runs in it is refused and stays live, as before */
+         int defer_free = !(defer_env && !strcmp( defer_env, "0" ));
+@@ -36021,14 +36224,25 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
+             ios_tail_carves[i].free = 1;
+             ios_tail_carves[i].freed_at = time( NULL );
+             carve_size = ios_tail_carves[i].size;
++            if (ios_pool_carve_merge_enabled())   /* pool-merge */
++            {
++                i = ios_tail_carves_merge( ios_tail_carves, &ios_tail_carve_n, i );
++                run_off = ios_tail_carves[i].off;
++                run_size = ios_tail_carves[i].size;
++            }
+             break;
+         }
+         pthread_mutex_unlock( &ios_tail_carve_lock );
+         if (carve_size)
+         {
+-            dprintf(2, "[jit-pool] tail FREE rx=%p size=0x%lx -> free-list rev=ml438%s\n",
++            char run[80] = "";
++
++            if (run_size > carve_size)
++                snprintf( run, sizeof(run), " (in a free run rx=%p size=0x%lx, pool-merge)",
++                          (void *)((uintptr_t)ios_jit_rx_base_global + run_off), (unsigned long)run_size );
++            dprintf(2, "[jit-pool] tail FREE rx=%p size=0x%lx -> free-list rev=ml438%s%s\n",
+                     (void *)base, (unsigned long)carve_size,
+-                    ios_jit_low_contains( (uintptr_t)base ) ? " [pool-low] region C" : "");
++                    ios_jit_low_contains( (uintptr_t)base ) ? " [pool-low] region C" : "", run);
+             *addr_ptr = base;
+             *size_ptr = carve_size;
+             return STATUS_SUCCESS;
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 388fe75..28da9bd 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -805,6 +805,28 @@ OVERLAY = {
+                         "0: the write goes to the server, which has no task port for the process and refuses it. Read at "
+                         "each such write; a process's first one is logged as [self-write].",
+                 "sources": ["build/ntdll-unix/virtual_ios.c"]},
++    # JIT pool code buffers (build/ntdll-unix/virtual_ios.c tail carves; Ubisoft Connect with Far Cry 3 and Far Cry 4).
++    "env.MADEIRA_POOL_CARVE_MERGE": {"category": "Memory & JIT pool", "kind": "bool", "default": "0",
++                "title": "Free code buffers merge and are cut to the size asked",
++                "note": "Default off. 1: a code buffer FEX releases merges with the free buffers next to it, and a free "
++                        "buffer 1 MB or more larger than a request is cut to the size asked, so adjacent free buffers can "
++                        "serve one large request and a small one does not take a whole large buffer. "
++                        "env.MADEIRA_POOL_CODE_FOREGROUND = 1 turns it on too. Set it in the game's own file; read at each "
++                        "request.",
++                "sources": ["build/ntdll-unix/virtual_ios.c"]},
++    "env.MADEIRA_POOL_CODE_FOREGROUND": {"category": "Memory & JIT pool", "kind": "bool", "default": "0",
++                "title": "Code buffers for the program you launched",
++                "note": "Default off. 1: programs outside the launched program's folder (env.MADEIRA_GAME_FOLDER: a "
++                        "launcher, its helpers, Steam's client) get FEX code buffers of at most 16 MB, also from free ones; "
++                        "a buffer the launched program freed or left at exit is kept for it for 120 s; and "
++                        "env.MADEIRA_POOL_CARVE_MERGE is on. For a game behind a launcher whose helpers would otherwise fill "
++                        "the pool first (Far Cry 3 and Far Cry 4 behind Ubisoft Connect). Set it in the game's own file; "
++                        "read at each new buffer; [pool-fg] logs each program's class.",
++                "sources": ["build/ntdll-unix/virtual_ios.c"]},
++    "env.MADEIRA_GAME_FOLDER": {"category": "Memory & JIT pool",
++                "note": "Set by the app at each launch: the folder of the program the player launched (a Steam game's "
++                        "install folder, else the folder of the library entry's program), for "
++                        "env.MADEIRA_POOL_CODE_FOREGROUND; cleared when the session ends. Not meant to be set by hand."},
+     "pool-split": {"category": "Memory & JIT pool", "title": "Split JIT pool around the main thread's stack",
+                 "kind": "bool", "default": "0",
+                 "note": "1: when the pool would shrink below its size (pool, 896 MB by default) because the main "
+diff --git a/tests/host/check-pool-carve-merge.py b/tests/host/check-pool-carve-merge.py
+new file mode 100755
+index 0000000..a6b1b4f
+--- /dev/null
++++ b/tests/host/check-pool-carve-merge.py
+@@ -0,0 +1,409 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""env.MADEIRA_POOL_CARVE_MERGE = 1: free FEX code buffers merge, and a free one is cut to the size asked (virtual_ios.c pool-merge).
++
++Without the switch a JIT-pool carve is cut once and never merged, so free carves that add up to hundreds of MB can still refuse
++one large buffer, and a 16 KB request takes a whole free 16-32 MB carve. With it a buffer FEX releases merges with the free
++carves on either side, and a free carve 1 MB or more larger than a request is cut so the request gets exactly its size.
++
++Checks:
++  1. the switch (ios_pool_carve_merge_enabled): only "1" turns it on, read at each call; where the source has the policy for
++     the program being played (ios_pool_fg_class), env.MADEIRA_POOL_CODE_FOREGROUND = 1 turns it on as well;
++  2. the pool-carve-merge-test region with the real EC_CODE allocation prefix (cap, lift, reuse and its cut), the real
++     MEM_RELEASE carve block (and its merge) and the real exit retire, on a model of the pool (-Wall -Wextra -Werror, and
++     ASan + UBSan): neighbours released in any order form one run with the latest release time; a dead process's carve stays
++     apart until reused; region C and the pool never merge (C ends where the pool begins); 128 MB from a free 160 MB run is
++     cut from its top (only that piece NOP-filled, the tail cursor untouched) and merges back; 16 KB takes 16 KB of a free
++     32 MB carve; exactly 1 MB larger is cut, less is handed out whole, as with the carve table full; with the switch unset
++     nothing merges and nothing is cut;
++  3. wiring: the cut and the merge run under ios_tail_carve_lock; the catalog documents the key (off by default) and the
++     session end clears it.
++Not covered: fresh tail placement (a model: bump down from the pool's end, no holes); thread scans (stubs); the log text; the
++policy for the program being played (check-pool-code-policy.py).
++Needs python3 and a C compiler.
++"""
++from pathlib import Path
++import os, re, shutil, subprocess, sys, tempfile
++
++root = Path(__file__).resolve().parents[2]
++src = (root / "build/ntdll-unix/virtual_ios.c").read_text()
++cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
++ok = True
++
++
++def check(what, cond, detail=""):
++    global ok
++    print(("PASS: " if cond else "FAIL: ") + what + (("\n      " + str(detail)[-3000:]) if detail and not cond else ""))
++    ok = ok and bool(cond)
++
++
++def cut(text, start, end="\n}\n"):
++    at = text.index(start)
++    return text[at:text.index(end, at) + len(end)]
++
++
++def define(name):
++    return next(line for line in src.splitlines() if line.startswith("#define " + name + " ")) + "\n"
++
++
++has_fg = "static int ios_pool_fg_class(" in src
++begin, end = "/* pool-carve-merge-test:begin", "/* pool-carve-merge-test:end */"
++region = src[src.index(begin):src.index(end) + len(end)] + "\n"
++ec = src[src.index("size_t alloc_size = (*size_ptr + 0x3FFF) & ~0x3FFFUL;"):]
++ec = ec[:ec.index("size_t reserve_offset, tail_added, tail_skipped = 0;")]
++free_start = src.index("    if ((type & MEM_RELEASE) && ios_jit_rx_base_global && ios_jit_pool_size_global &&")
++release_block = src[free_start:src.index("\n    }\n", src.index("/* pool address but not a live tail carve", free_start)) + 7]
++carve_table = src[src.index("#define IOS_TAIL_CARVE_MAX "):]
++carve_table = carve_table[:carve_table.index("\n\n")] + "\n"
++helpers = "".join(cut(src, s) for s in (
++    "static size_t ios_pool_hole_between(", "static size_t ios_pool_code_cap(", "int ios_jit_low_contains(",
++    "static int ios_pool_low_take(", "static int ios_tail_carve_in_low(", "static int ios_pool_preserve_code_carve(", "static int ios_pool_preserve_big_carve(",
++    "static int ios_tail_carve_ready(", "static unsigned ios_tail_carves_retire_owner(",
++    "static int ios_tail_carve_foreign_release(", "static void ios_tail_carves_owner_died("))
++merge_enabled = cut(src, "static int ios_pool_carve_merge_enabled(")
++# The policy (check-pool-code-policy.py) is off here: the allocator asks for the caller's class and the hold rule.
++fg_stub = ("enum { IOS_POOL_FG_OFF = 0, IOS_POOL_FG_OTHER = 1, IOS_POOL_FG_GAME = 2 };\n"
++           "static int ios_pool_fg_class(void) { return IOS_POOL_FG_OFF; }\n" + define("IOS_POOL_OTHER_MAX") +
++           define("IOS_POOL_FG_HOLD_SEC") + cut(src, "static int ios_pool_fg_held(")) if has_fg else ""
++
++fixture = r'''
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <pthread.h>
++#include <unistd.h>
++#define MB ((size_t)1 << 20)
++#define CHECK(c) do { if (!(c)) { fprintf(stderr, "failed line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
++enum { STATUS_NO_MEMORY = -1, STATUS_SUCCESS = 0, FALLBACK_TAIL = 2, FALL_THROUGH = 3, MEM_RELEASE = 0x8000 };
++#define POOL (512 * MB)
++#define LOW (64 * MB)
++''' + define("IOS_POOL_LOW_CARVE_MAX") + define("IOS_POOL_REUSE_GRACE_SEC") + r'''
++static time_t fake_now;
++static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
++#define time(t) fake_time(t)
++static void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
++uintptr_t ios_jit_low_rx_global, ios_jit_low_rw_global;
++size_t ios_jit_low_size_global;
++static size_t ios_jit_pool_size_global, jit_pool_offset, ios_pool_head_reserve;
++static volatile size_t ios_jit_low_reserved, ios_jit_tail_reserved;
++static size_t ios_jit_hole_off_eff, ios_jit_hole_end_eff, ios_jit_hole2_off, ios_jit_hole2_end;
++static int ios_jit_low_full_logged;
++static unsigned ios_tail_carve_n;
++static pthread_mutex_t ios_tail_carve_lock = PTHREAD_MUTEX_INITIALIZER;
++''' + carve_table + r'''
++static uintptr_t owner;
++static void *ios_jit_current_peb(void) { return (void *)owner; }
++static uintptr_t ios_wow_base(void) { return 0; }
++static int ios_tail_carve_scan(const void *b, size_t s, int strict) { (void)b; (void)s; (void)strict; return 0; }
++static int ios_tail_carve_occupied(const void *b, size_t s) { (void)b; (void)s; return 0; }
++''' + fg_stub + helpers + region + merge_enabled + r'''
++static int allocate(size_t *size_ptr, void **ret)
++{
++''' + ec + r'''
++    (void)kept_big_carve;  /* read by the production tail path after this prefix */
++    return FALLBACK_TAIL;   /* the production tail path starts after this prefix */
++}
++static int release(void *base, unsigned type, void **addr_ptr, size_t *size_ptr)
++{
++''' + release_block + r'''
++    return FALL_THROUGH;
++}
++
++static char *pool, *low;
++static size_t got;
++
++/* Model of the tail path: a new carve right below the last one. */
++static int tail_carve(size_t *size_ptr, void **ret)
++{
++    size_t size = (*size_ptr + 0x3fff) & ~(size_t)0x3fff;
++    if (ios_jit_tail_reserved + size > POOL - jit_pool_offset) return STATUS_NO_MEMORY;
++    ios_jit_tail_reserved += size;
++    CHECK(ios_tail_carve_n < IOS_TAIL_CARVE_MAX);
++    ios_tail_carves[ios_tail_carve_n++] = (struct ios_tail_carve){ .off = POOL - ios_jit_tail_reserved, .size = size,
++                                                                   .peb = (void *)owner };
++    *ret = pool + POOL - ios_jit_tail_reserved;
++    *size_ptr = size;
++    return STATUS_SUCCESS;
++}
++static void *ask(uintptr_t peb, size_t size)   /* one FEX request: the buffer, its size in `got` */
++{
++    void *rx = NULL;
++    int status;
++    owner = peb;
++    if ((status = allocate(&size, &rx)) == FALLBACK_TAIL) status = tail_carve(&size, &rx);
++    CHECK(status == STATUS_SUCCESS);
++    got = size;
++    return rx;
++}
++static void give_back(uintptr_t peb, void *rx, size_t size)   /* FEX's release of a buffer */
++{
++    void *addr = NULL;
++    size_t freed = 0;
++    owner = peb;
++    CHECK(release(rx, MEM_RELEASE, &addr, &freed) == STATUS_SUCCESS && addr == rx && freed == size);
++}
++static size_t off_of(const void *rx) { return (size_t)((const char *)rx - pool); }
++static struct ios_tail_carve *at(const void *rx)   /* the entry that starts at rx */
++{
++    unsigned i = 0;
++    while (i < ios_tail_carve_n && ios_tail_carves[i].off != off_of(rx)) i++;
++    CHECK(i < ios_tail_carve_n);
++    return &ios_tail_carves[i];
++}
++static unsigned free_n(void)
++{
++    unsigned i, n = 0;
++    for (i = 0; i < ios_tail_carve_n; i++) n += ios_tail_carves[i].free;
++    return n;
++}
++static void consistent(size_t total)   /* no two entries overlap, no byte lost */
++{
++    unsigned i, j;
++    size_t sum = 0;
++    for (i = 0; i < ios_tail_carve_n; i++)
++    {
++        sum += ios_tail_carves[i].size;
++        for (j = i + 1; j < ios_tail_carve_n; j++)
++            CHECK(ios_tail_carves[j].off - ios_tail_carves[i].off >= ios_tail_carves[i].size &&
++                  ios_tail_carves[i].off - ios_tail_carves[j].off >= ios_tail_carves[j].size);
++    }
++    CHECK(sum == total);
++}
++static void reset(int merge)
++{
++    ios_jit_low_rx_global = ios_jit_low_rw_global = (uintptr_t)low;
++    ios_jit_low_size_global = ios_jit_low_reserved = LOW;   /* region C full: requests go to the carves and the tail */
++    ios_jit_rx_base_global = ios_jit_rw_base_global = pool;
++    ios_jit_pool_size_global = POOL;
++    jit_pool_offset = 128 * MB;
++    ios_pool_head_reserve = 48 * MB;
++    ios_jit_tail_reserved = ios_tail_carve_n = 0;
++    memset(ios_tail_carves, 0, sizeof(ios_tail_carves));
++    fake_now = 1000;
++    if (merge) setenv("MADEIRA_POOL_CARVE_MERGE", "1", 1);
++    else unsetenv("MADEIRA_POOL_CARVE_MERGE");
++}
++
++static void switch_values(void)
++{
++    static const char *const values[] = { "1", "0", "", "11", "01", " 1", "1 ", "yes", "2" };
++    unsigned k;
++    unsetenv("MADEIRA_POOL_CARVE_MERGE");
++    CHECK(!ios_pool_carve_merge_enabled());
++    for (k = 0; k < sizeof(values) / sizeof(values[0]); k++)
++    {
++        setenv("MADEIRA_POOL_CARVE_MERGE", values[k], 1);
++        CHECK(ios_pool_carve_merge_enabled() == !strcmp(values[k], "1"));
++    }
++    unsetenv("MADEIRA_POOL_CARVE_MERGE");
++    CHECK(!ios_pool_carve_merge_enabled());
++#if HAS_FG
++    setenv("MADEIRA_POOL_CODE_FOREGROUND", "1", 1);
++    setenv("MADEIRA_POOL_CARVE_MERGE", "0", 1);
++    CHECK(ios_pool_carve_merge_enabled());
++    for (k = 1; k < sizeof(values) / sizeof(values[0]); k++)
++    {
++        setenv("MADEIRA_POOL_CODE_FOREGROUND", values[k], 1);
++        CHECK(!ios_pool_carve_merge_enabled());
++    }
++    unsetenv("MADEIRA_POOL_CODE_FOREGROUND");
++#endif
++    puts(HAS_FG ? "PASS: only \"1\" turns the merge on, read at each call; MADEIRA_POOL_CODE_FOREGROUND=1 turns it on as well"
++                : "PASS: only \"1\" turns the merge on, read at each call");
++}
++
++/* Three 32 MB neighbours (and a live 16 MB one below) released in every order. */
++static void neighbours(int merge)
++{
++    static const int order[6][3] = { {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0} };
++    unsigned k, i;
++    for (k = 0; k < 6; k++)
++    {
++        void *b[3], *live;
++        reset(merge);
++        for (i = 0; i < 3; i++) b[i] = ask(7, 32 * MB);
++        live = ask(7, 16 * MB);
++        CHECK(off_of(b[2]) == POOL - 96 * MB && off_of(live) == POOL - 112 * MB);
++        for (i = 0; i < 3; i++)
++        {
++            fake_now = 1000 + 10 * i;
++            give_back(7, b[order[k][i]], 32 * MB);
++            consistent(112 * MB);
++            if (i == 1 && order[k][0] + order[k][1] == 2) CHECK(ios_tail_carve_n == 4);   /* 0 and 2: apart */
++        }
++        CHECK(ios_tail_carve_n == (merge ? 2u : 4u) && free_n() == ios_tail_carve_n - 1 && !at(live)->free);
++        if (merge) CHECK(at(b[2])->free && at(b[2])->size == 96 * MB && at(b[2])->freed_at == 1020);
++    }
++    if (!merge) return;
++
++    /* The run keeps the latest release time, whichever part had it; the moved last entry is followed. */
++    reset(1);
++    ios_tail_carves[0] = (struct ios_tail_carve){ .off = 48 * MB, .size = 16 * MB, .free = 1, .freed_at = 90 };
++    ios_tail_carves[1] = (struct ios_tail_carve){ .off = 200 * MB, .size = 16 * MB, .peb = (void *)7 };
++    ios_tail_carves[2] = (struct ios_tail_carve){ .off = 80 * MB, .size = 16 * MB, .free = 1, .freed_at = 70 };
++    ios_tail_carves[3] = (struct ios_tail_carve){ .off = 64 * MB, .size = 16 * MB, .free = 1, .freed_at = 50 };
++    ios_tail_carve_n = 4;
++    i = ios_tail_carves_merge(ios_tail_carves, &ios_tail_carve_n, 3);
++    CHECK(ios_tail_carve_n == 2 && i < 2 && ios_tail_carves[i].off == 48 * MB && ios_tail_carves[i].size == 48 * MB);
++    CHECK(ios_tail_carves[i].free && ios_tail_carves[i].freed_at == 90 && !ios_tail_carves[1 - i].free);
++    puts("PASS: neighbours released in any order form one run with the latest release time; a live one stays out");
++}
++
++static void dead_apart(void)
++{
++    void *a, *b, *c;
++    reset(1);
++    a = ask(8, 16 * MB);
++    b = ask(7, 32 * MB);
++    c = ask(8, 24 * MB);
++    ios_tail_carves_owner_died((void *)8);            /* a and c: free, retired */
++    give_back(7, b, 32 * MB);
++    CHECK(ios_tail_carve_n == 3 && free_n() == 3 && at(a)->retired && at(c)->retired && at(b)->size == 32 * MB);
++    fake_now += IOS_POOL_REUSE_GRACE_SEC;
++    CHECK(ask(9, 16 * MB) == a && got == 16 * MB && !at(a)->retired && !at(a)->free);
++    give_back(9, a, 16 * MB);                         /* FEX's own release: it merges */
++    CHECK(ios_tail_carve_n == 2 && at(b)->free && at(b)->size == 48 * MB && at(c)->retired && at(c)->size == 24 * MB);
++    consistent(72 * MB);
++    puts("PASS: a dead process's carve stays apart; reused and released by FEX it merges");
++}
++
++static void region_c_edge(void)
++{
++    reset(1);
++    ios_tail_carves[0] = (struct ios_tail_carve){ .off = (size_t)0 - 16 * MB, .size = 16 * MB, .peb = (void *)7 };
++    ios_tail_carves[1] = (struct ios_tail_carve){ .off = 0, .size = 16 * MB, .peb = (void *)7 };
++    ios_tail_carves[2] = (struct ios_tail_carve){ .off = (size_t)0 - 32 * MB, .size = 16 * MB, .peb = (void *)7 };
++    ios_tail_carve_n = 3;
++    CHECK(ios_tail_carve_in_low(ios_tail_carves[0].off) && !ios_tail_carve_in_low(0));
++    give_back(7, pool, 16 * MB);
++    give_back(7, pool - 16 * MB, 16 * MB);
++    CHECK(ios_tail_carve_n == 3 && free_n() == 2);
++    give_back(7, pool - 32 * MB, 16 * MB);
++    CHECK(ios_tail_carve_n == 2 && at(pool - 32 * MB)->size == 32 * MB && at(pool)->size == 16 * MB && free_n() == 2);
++    puts("PASS: region C's carves merge with each other, never with the pool's");
++}
++
++static void cuts(void)
++{
++    void *a, *b, *c;
++    size_t tail;
++    unsigned i;
++
++    reset(1);
++    a = ask(7, 32 * MB);
++    b = ask(7, 128 * MB);
++    give_back(7, a, 32 * MB);
++    give_back(7, b, 128 * MB);
++    CHECK(ios_tail_carve_n == 1 && at(b)->size == 160 * MB);
++    tail = ios_jit_tail_reserved;
++    memset((char *)b + 32 * MB - 4, 0x5a, 4);
++    c = ask(8, 128 * MB);
++    CHECK(c == (char *)b + 32 * MB && got == 128 * MB && ios_jit_tail_reserved == tail && ios_tail_carve_n == 2);
++    CHECK(at(b)->free && at(b)->size == 32 * MB && !at(c)->free && at(c)->peb == (void *)8);
++    CHECK(((uint32_t *)c)[0] == 0xd503201fu && ((uint32_t *)c)[32 * MB - 1] == 0xd503201fu &&
++          ((uint32_t *)c)[-1] == 0x5a5a5a5au);    /* only the piece handed out is NOP-filled */
++    give_back(8, c, 128 * MB);
++    CHECK(ios_tail_carve_n == 1 && at(b)->size == 160 * MB);
++    puts("PASS: 128 MB from a free 160 MB run is cut from its top, the tail cursor untouched, and merges back");
++
++    reset(1);
++    a = ask(7, 32 * MB);
++    give_back(7, a, 32 * MB);
++    CHECK(ask(8, 0x4000) == (char *)a + 32 * MB - 0x4000 && got == 0x4000 && at(a)->size == 32 * MB - 0x4000);
++    reset(1);
++    a = ask(7, 17 * MB);
++    give_back(7, a, 17 * MB);
++    CHECK(ask(8, 16 * MB) == (char *)a + MB && got == 16 * MB && at(a)->free && at(a)->size == MB);
++    reset(1);
++    a = ask(7, 17 * MB - 0x4000);
++    give_back(7, a, 17 * MB - 0x4000);
++    CHECK(ask(8, 16 * MB) == a && got == 17 * MB - 0x4000 && ios_tail_carve_n == 1);
++    puts("PASS: 16 KB takes 16 KB of a free 32 MB carve; exactly 1 MB larger is cut, less than that is handed out whole");
++
++    reset(1);
++    for (i = 0; i < IOS_TAIL_CARVE_MAX - 1; i++)
++        ios_tail_carves[i] = (struct ios_tail_carve){ .off = 256 * MB + i * 0x4000, .size = 0x4000, .peb = (void *)7 };
++    ios_tail_carves[i] = (struct ios_tail_carve){ .off = 384 * MB, .size = 32 * MB, .free = 1 };
++    ios_tail_carve_n = IOS_TAIL_CARVE_MAX;
++    /* no cut without a free entry: Madeira's keep-big rule then applies as without the merge; with it off the whole carve goes */
++    setenv("MADEIRA_POOL_CODE_KEEP_BIG", "0", 1);
++    CHECK(ask(8, 0x4000) == pool + 384 * MB && got == 32 * MB && ios_tail_carve_n == IOS_TAIL_CARVE_MAX);
++    unsetenv("MADEIRA_POOL_CODE_KEEP_BIG");
++    puts("PASS: with the carve table full nothing is cut (MADEIRA_POOL_CODE_KEEP_BIG=0: the whole carve is handed out)");
++}
++
++static void unset(void)
++{
++    void *a, *b;
++    neighbours(0);
++    reset(0);
++    a = ask(7, 32 * MB);
++    b = ask(7, 128 * MB);
++    give_back(7, a, 32 * MB);
++    give_back(7, b, 128 * MB);
++    CHECK(ios_tail_carve_n == 2);
++    CHECK(ask(8, 32 * MB) == a && got == 32 * MB && ask(8, 128 * MB) == b && got == 128 * MB && ios_tail_carve_n == 2);
++    puts("PASS: with the switch unset nothing merges and nothing is cut");
++}
++
++int main(void)
++{
++    void *p = NULL;
++    CHECK(!posix_memalign(&p, 0x4000, LOW + POOL));
++    low = p;
++    pool = low + LOW;                               /* region C ends where the pool begins */
++    switch_values();
++    neighbours(1);
++    dead_apart();
++    region_c_edge();
++    cuts();
++    unset();
++    free(p);
++    return 0;
++}
++'''
++
++# 1-2. the switch and the allocator, built twice: warnings as errors, then ASan + UBSan
++if not cc:
++    check("a C compiler for the host test", False)
++else:
++    with tempfile.TemporaryDirectory(prefix="madeira-pool-carve-merge-") as tmp:
++        cfile = Path(tmp) / "pool-carve-merge.c"
++        cfile.write_text(fixture)
++        env = {k: v for k, v in os.environ.items() if not k.startswith("MADEIRA_POOL_")}
++        base = [cc, "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-DHAS_FG=%d" % has_fg, "-Wall", "-Wextra", "-Werror", "-pthread"]
++        for name, flags in (("-Wall -Wextra -Werror, -O2", ["-O2"]),
++                            ("ASan + UBSan", ["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
++                                              "-fno-omit-frame-pointer"])):
++            exe = Path(tmp) / ("merge-" + flags[0].strip("-"))
++            r = subprocess.run(base + flags + [str(cfile), "-o", str(exe)], capture_output=True, text=True)
++            check(f"the fixture compiles ({name})", r.returncode == 0, r.stderr)
++            if r.returncode == 0:
++                r = subprocess.run([str(exe)], capture_output=True, text=True, env=env)
++                print("".join(f"  [{name}] {line}\n" for line in r.stdout.splitlines()), end="")
++                check(f"the scenarios pass ({name})", r.returncode == 0, r.stderr)
++
++# 3. wiring
++lock, unlock = "pthread_mutex_lock( &ios_tail_carve_lock );", "pthread_mutex_unlock( &ios_tail_carve_lock );"
++reuse = ec[ec.index("retry_code_carve_reuse:"):]
++use = reuse.index("ios_tail_carve_cut( ios_tail_carves, &ios_tail_carve_n, IOS_TAIL_CARVE_MAX, best, alloc_size );")
++hand_out = reuse.index("if (best != ~0u)\n")
++check("the cut runs where the reuse path hands a carve out, under the carve lock, once",
++      ec.count("ios_tail_carve_cut(") == 1 and reuse.index(lock) < hand_out < use < reuse.index(unlock, hand_out))
++use = release_block.index("ios_tail_carves_merge( ios_tail_carves, &ios_tail_carve_n, i );")
++check("the merge runs in the release under the carve lock, once, after the carve is marked free",
++      release_block.count("ios_tail_carves_merge(") == 1 and
++      release_block.index(lock) < release_block.index("ios_tail_carves[i].free = 1;") < use < release_block.index(unlock))
++gen = (root / "build/tools/gen-config-catalog.py").read_text()
++cat = (root / "app/Madeira/ConfigCatalog.generated.swift").read_text()
++bridge = (root / "app/Madeira/WineProcessBridge.m").read_text()
++check("the catalog documents the key, off by default; the session end clears it",
++      re.search(r'"env\.MADEIRA_POOL_CARVE_MERGE": \{[^}]*"default": "0"', gen) is not None
++      and re.search(r'key: "env\.MADEIRA_POOL_CARVE_MERGE"[^\n]*defaultValue: "0"', cat) is not None
++      and 'unsetenv("MADEIRA_POOL_CARVE_MERGE");' in bridge)
++print("PASS: pool-carve-merge" if ok else "FAILED: pool-carve-merge")
++sys.exit(0 if ok else 1)
+diff --git a/tests/host/check-pool-code-exit.py b/tests/host/check-pool-code-exit.py
+index e24b10f..a497390 100644
+--- a/tests/host/check-pool-code-exit.py
++++ b/tests/host/check-pool-code-exit.py
+@@ -31,7 +31,8 @@ def function(signature):
+     return source[start:source.index('\n}', start) + 2] + '\n'
+ 
+ 
+-helpers = ''.join(function(signature) for signature in (
++fg_policy = '\n'.join(line for line in source.splitlines() if line.startswith(('#define IOS_POOL_OTHER_MAX ', '#define IOS_POOL_FG_HOLD_SEC '))) + '\n' + function('static int ios_pool_fg_held(')
++helpers = next(line for line in source.splitlines() if line.startswith('#define IOS_POOL_CUT_MIN ')) + '\n' + ''.join(function(signature) for signature in (
+     'static size_t ios_pool_hole_tail_start(',
+     'static size_t ios_pool_hole_between(',
+     'static size_t ios_pool_code_cap(',
+@@ -43,6 +44,10 @@ helpers = ''.join(function(signature) for signature in (
+     'static int ios_pool_preserve_code_carve(',
+     'static int ios_pool_preserve_big_carve(',
+     'static int ios_tail_carve_ready(',
++    'static int ios_tail_carve_mergeable(',
++    'static unsigned ios_tail_carves_merge(',
++    'static unsigned ios_tail_carve_cut(',
++    'static int ios_pool_carve_merge_enabled(',
+     'static unsigned ios_tail_carves_retire_owner(',
+     'static int ios_tail_carve_foreign_release(',
+     'static void ios_tail_carves_owner_died(',
+@@ -103,6 +108,10 @@ static pthread_mutex_t ios_tail_carve_lock = PTHREAD_MUTEX_INITIALIZER;
+ static uintptr_t owner;
+ static int scan_busy, scans, occupied;
+ static void *ios_jit_current_peb(void) { return (void *)owner; }
++/* pool-fg: the policy is off in this fixture (tests/host/check-pool-code-policy.py covers it) */
++enum { IOS_POOL_FG_OFF = 0, IOS_POOL_FG_OTHER = 1, IOS_POOL_FG_GAME = 2 };
++static int ios_pool_fg_class(void) { return IOS_POOL_FG_OFF; }
++''' + fg_policy + r'''
+ static uintptr_t ios_wow_base(void) { return 0; }
+ static int ios_tail_carve_scan(const void *base, size_t size, int strict)
+ { (void)base; (void)size; CHECK(strict == 1); CHECK(++scans < 64); return scan_busy; }   /* < 64: no retry loop */
+diff --git a/tests/host/check-pool-code-policy.py b/tests/host/check-pool-code-policy.py
+new file mode 100755
+index 0000000..9205de9
+--- /dev/null
++++ b/tests/host/check-pool-code-policy.py
+@@ -0,0 +1,480 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""env.MADEIRA_POOL_CODE_FOREGROUND = 1: FEX code buffers favour the program being played (virtual_ios.c pool-fg).
++
++With the switch and a usable MADEIRA_GAME_FOLDER, ios_pool_fg_class classes each process as the game (an image inside the
++folder, or only the one env.MADEIRA_POOL_CODE_FOREGROUND_PROGRAM names) or another program. Another program's code buffers
++are at most 16 MB, and a buffer the game freed or left behind is held for it for 120 s, so Ubisoft Connect does not take the
++buffer a relaunched Far Cry 4 needs.
++
++Checks:
++  1. the pool-code-policy-test region and ios_pool_fg_class, with a scripted TEB/PEB per process: OFF unless
++     env.MADEIRA_POOL_CODE_FOREGROUND is exactly "1" and MADEIRA_GAME_FOLDER is usable (not unset, empty, a drive root, non-ASCII
++     or too long); GAME for an image inside the folder (ASCII case ignored, '/' and '\\' alike, a separator must follow:
++     "Far Cry 3" does not hold "Far Cry 3 Blood Dragon"), else OTHER (also with no TEB or no process parameters); both
++     variables read at each call; one [pool-fg] line per process; the hold ends at exactly 120 s;
++  2. the real EC_CODE allocation prefix, MEM_RELEASE carve block, merge, cut and exit retire with the real class, on a model of
++     the pool (-Wall -Wextra -Werror, and ASan + UBSan): another program is clamped to 16 MB before the budget, gets no cap
++     lift for a ready free 128 MB carve but a 16 MB piece cut from it, while the game gets the lift (and so does everyone with
++     the switch unset or no game folder); region C's room is no way past the 16 MB either; a carve the game freed is not
++     another program's for 120 s, the game takes it back at once; a run merged from the game's carve and another program's
++     keeps the hold until the game's carve's own 120 s end, and a spent hold is not renewed by such a merge; a new or reused carve takes its
++     holder's class; Far Cry 4 relaunched through Ubisoft Connect: FarCry4.exe #1 exits leaving 128 MB, upc.exe asks 22 s
++     later and gets 16 MB elsewhere, FarCry4.exe #2 gets the 128 MB back (with the switch unset upc.exe takes it, the game
++     starts on 16 MB);
++  3. wiring: every new carve of the tail and region C paths takes the caller's class (the model's tail stands in for the
++     production one); the catalog documents the key (off by default), a list may set it, the session end clears it and
++     MADEIRA_GAME_FOLDER.
++NOT covered: the app's launch paths beyond the lines that publish the folder; reading a live PEB; fresh tail placement (a model: bump down
++from the pool's end, no holes); thread scans (stubs); the log text beyond the [pool-fg] count; a device run.
++"""
++from pathlib import Path
++import os, re, shutil, subprocess, sys, tempfile
++
++root = Path(__file__).resolve().parents[2]
++src = (root / "build/ntdll-unix/virtual_ios.c").read_text()
++cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
++ok = True
++
++
++def check(what, cond, detail=""):
++    global ok
++    print(("PASS: " if cond else "FAIL: ") + what + (("\n      " + str(detail)[-3000:]) if detail and not cond else ""))
++    ok = ok and bool(cond)
++
++
++def cut(text, start, end="\n}\n"):
++    at = text.index(start)
++    return text[at:text.index(end, at) + len(end)]
++
++
++def region(name):
++    begin, end = f"/* {name}:begin", f"/* {name}:end */"
++    return src[src.index(begin):src.index(end) + len(end)] + "\n"
++
++
++def define(name):
++    return next(line for line in src.splitlines() if line.startswith("#define " + name + " ")) + "\n"
++
++
++ec = src[src.index("size_t alloc_size = (*size_ptr + 0x3FFF) & ~0x3FFFUL;"):]
++ec = ec[:ec.index("size_t reserve_offset, tail_added, tail_skipped = 0;")]
++free_start = src.index("    if ((type & MEM_RELEASE) && ios_jit_rx_base_global && ios_jit_pool_size_global &&")
++release_block = src[free_start:src.index("\n    }\n", src.index("/* pool address but not a live tail carve", free_start)) + 7]
++carve_table = src[src.index("#define IOS_TAIL_CARVE_MAX "):]
++carve_table = carve_table[:carve_table.index("\n\n")] + "\n"
++fg_class = cut(src, "enum { IOS_POOL_FG_OFF = 0")
++helpers = "".join(cut(src, s) for s in (
++    "static size_t ios_pool_hole_between(", "static size_t ios_pool_code_cap(", "int ios_jit_low_contains(",
++    "static int ios_pool_low_take(", "static int ios_tail_carve_in_low(", "static int ios_pool_preserve_code_carve(", "static int ios_pool_preserve_big_carve(",
++    "static int ios_tail_carve_ready(", "static unsigned ios_tail_carves_retire_owner(",
++    "static int ios_tail_carve_foreign_release(", "static void ios_tail_carves_owner_died("))
++
++fixture = r'''
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <pthread.h>
++#include <unistd.h>
++#define MB ((size_t)1 << 20)
++#define CHECK(c) do { if (!(c)) { fprintf(stderr, "failed line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
++enum { STATUS_NO_MEMORY = -1, STATUS_SUCCESS = 0, FALLBACK_TAIL = 2, FALL_THROUGH = 3, MEM_RELEASE = 0x8000 };
++#define POOL (512 * MB)
++#define LOW (64 * MB)
++#define FC4_DIR "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Far Cry 4"
++#define FC4_EXE FC4_DIR "\\bin\\FarCry4.exe"
++#define UPC_EXE "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe"
++''' + define("IOS_POOL_LOW_CARVE_MAX") + define("IOS_POOL_REUSE_GRACE_SEC") + r'''
++static time_t fake_now;
++static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
++#define time(t) fake_time(t)
++static int fg_lines;
++static char fg_last[512];
++static int fixture_log(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
++static int fixture_log(int fd, const char *fmt, ...)   /* the allocator's log: counted, then to stderr */
++{
++    char line[512];
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(line, sizeof(line), fmt, ap);
++    va_end(ap);
++    if (strstr(line, "[pool-fg]")) { fg_lines++; strcpy(fg_last, line); }
++    (void)fd;
++    return fputs(line, stderr);
++}
++#define dprintf fixture_log
++typedef uint16_t WCHAR; typedef uint32_t ULONG; typedef void *HANDLE;
++typedef struct { uint16_t Length, MaximumLength; WCHAR *Buffer; } UNICODE_STRING;
++typedef struct { UNICODE_STRING ImagePathName; } RTL_USER_PROCESS_PARAMETERS;
++typedef struct { RTL_USER_PROCESS_PARAMETERS *ProcessParameters; } PEB;
++typedef struct { HANDLE UniqueProcess, UniqueThread; } CLIENT_ID;
++typedef struct { PEB *Peb; CLIENT_ID ClientId; } TEB;
++#define HandleToULong(h) ((ULONG)(uintptr_t)(h))
++static void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
++uintptr_t ios_jit_low_rx_global, ios_jit_low_rw_global;
++size_t ios_jit_low_size_global;
++static size_t ios_jit_pool_size_global, jit_pool_offset, ios_pool_head_reserve;
++static volatile size_t ios_jit_low_reserved, ios_jit_tail_reserved;
++static size_t ios_jit_hole_off_eff, ios_jit_hole_end_eff, ios_jit_hole2_off, ios_jit_hole2_end;
++static int ios_jit_low_full_logged;
++static unsigned ios_tail_carve_n;
++static pthread_mutex_t ios_tail_carve_lock = PTHREAD_MUTEX_INITIALIZER;
++''' + carve_table + r'''
++struct proc { TEB teb; PEB peb; RTL_USER_PROCESS_PARAMETERS pp; WCHAR path[128]; };
++static TEB *cur;                                    /* the calling thread's TEB */
++static TEB *ios_jit_current_teb(void) { return cur; }
++static void *ios_jit_current_peb(void) { return cur ? (void *)cur->Peb : NULL; }
++static uintptr_t ios_wow_base(void) { return 0; }
++static int ios_tail_carve_scan(const void *b, size_t s, int strict) { (void)b; (void)s; (void)strict; return 0; }
++static int ios_tail_carve_occupied(const void *b, size_t s) { (void)b; (void)s; return 0; }
++''' + region("pool-code-policy-test") + fg_class + helpers + region("pool-carve-merge-test") + \
++    cut(src, "static int ios_pool_carve_merge_enabled(") + r'''
++static int tail_fg;
++static int allocate(size_t *size_ptr, void **ret)
++{
++''' + ec + r'''
++    (void)kept_big_carve;  /* read by the production tail path after this prefix */
++    tail_fg = carve_fg;     /* the production tail path gives its new carve .fg = carve_fg (pinned below) */
++    return FALLBACK_TAIL;
++}
++static int release(void *base, unsigned type, void **addr_ptr, size_t *size_ptr)
++{
++''' + release_block + r'''
++    return FALL_THROUGH;
++}
++
++static char *pool, *low;
++static size_t got;
++
++static int tail_carve(size_t *size_ptr, void **ret)   /* model of the tail path: right below the last carve */
++{
++    size_t size = (*size_ptr + 0x3fff) & ~(size_t)0x3fff;
++    if (ios_jit_tail_reserved + size > POOL - jit_pool_offset) return STATUS_NO_MEMORY;
++    ios_jit_tail_reserved += size;
++    CHECK(ios_tail_carve_n < IOS_TAIL_CARVE_MAX);
++    ios_tail_carves[ios_tail_carve_n++] = (struct ios_tail_carve){ .off = POOL - ios_jit_tail_reserved, .size = size,
++                                                                   .peb = ios_jit_current_peb(), .fg = tail_fg };
++    *ret = pool + POOL - ios_jit_tail_reserved;
++    *size_ptr = size;
++    return STATUS_SUCCESS;
++}
++static int ask1(struct proc *p, size_t size, void **rx)   /* one request; the size granted in `got` */
++{
++    int status;
++    cur = &p->teb;
++    status = allocate(&size, rx);
++    if (status == FALLBACK_TAIL) status = tail_carve(&size, rx);
++    got = size;
++    return status;
++}
++static size_t fex_ask(struct proc *p, size_t want, void **rx)   /* FEX's CodeBuffer: halve on refusal */
++{
++    size_t size;
++    for (size = want; size >= 0x4000; size >>= 1)
++        if (ask1(p, size, rx) == STATUS_SUCCESS) return got;
++    return 0;
++}
++static void give_back(struct proc *p, void *rx, size_t size)
++{
++    void *addr = NULL;
++    size_t freed = 0;
++    cur = &p->teb;
++    CHECK(release(rx, MEM_RELEASE, &addr, &freed) == STATUS_SUCCESS && addr == rx && freed == size);
++}
++static size_t off_of(const void *rx) { return (size_t)((const char *)rx - pool); }
++static struct ios_tail_carve *at(const void *rx)   /* the entry that starts at rx */
++{
++    unsigned i = 0;
++    while (i < ios_tail_carve_n && ios_tail_carves[i].off != off_of(rx)) i++;
++    CHECK(i < ios_tail_carve_n);
++    return &ios_tail_carves[i];
++}
++static void make(struct proc *p, unsigned pid, const char *image)
++{
++    size_t k, len = strlen(image);
++    memset(p, 0, sizeof(*p));
++    CHECK(len < sizeof(p->path) / sizeof(p->path[0]));
++    for (k = 0; k < len; k++) p->path[k] = (unsigned char)image[k];
++    p->pp.ImagePathName.Buffer = p->path;
++    p->pp.ImagePathName.Length = (uint16_t)(len * sizeof(WCHAR));
++    p->peb.ProcessParameters = &p->pp;
++    p->teb.Peb = &p->peb;
++    p->teb.ClientId.UniqueProcess = (HANDLE)(uintptr_t)pid;
++}
++static void reset(const char *policy)
++{
++    ios_jit_low_rx_global = ios_jit_low_rw_global = (uintptr_t)low;
++    ios_jit_low_size_global = ios_jit_low_reserved = LOW;   /* region C full */
++    ios_jit_rx_base_global = ios_jit_rw_base_global = pool;
++    ios_jit_pool_size_global = POOL;
++    jit_pool_offset = 128 * MB;                 /* with 48 MB of headroom the budget allows 128 MB */
++    ios_pool_head_reserve = 48 * MB;
++    ios_jit_tail_reserved = ios_tail_carve_n = 0;
++    memset(ios_tail_carves, 0, sizeof(ios_tail_carves));
++    fake_now = 1000;
++    unsetenv("MADEIRA_POOL_CARVE_MERGE");
++    if (policy) setenv("MADEIRA_POOL_CODE_FOREGROUND", policy, 1);
++    else unsetenv("MADEIRA_POOL_CODE_FOREGROUND");
++    setenv("MADEIRA_GAME_FOLDER", FC4_DIR, 1);
++}
++static void free_128_at_floor(void)   /* a ready free 128 MB carve; the budget at its 16 MB floor */
++{
++    ios_tail_carves[0] = (struct ios_tail_carve){ .off = POOL - 128 * MB, .size = 128 * MB, .free = 1, .freed_at = 900 };
++    ios_tail_carve_n = 1;
++    ios_jit_tail_reserved = 128 * MB;
++    jit_pool_offset = POOL - 128 * MB - 48 * MB - 20 * MB;
++}
++static struct proc game, upc, fc4b;
++static int class_of(TEB *teb) { cur = teb; return ios_pool_fg_class(); }
++
++static void classes(void)
++{
++    static const char *const off[] = { "", "0", "11", "1 ", " 1", "true" };
++    static const char *const unusable[] = { "", "C:", "C:\\", "C:/", "\\", "C:\\Spiele\\F\xc3\xa4rcry 3" };
++    static const char *const folders[] = { "C:\\Games\\Far Cry 3", "C:\\Games\\Far Cry 3\\", "c:/games/FAR CRY 3//" };
++    static struct proc fc3, fc3b, bd, bare, nopp, wide;
++    char longdir[1100];
++    unsigned k;
++    int lines;
++
++    CHECK(IOS_POOL_OTHER_MAX == 16 * MB && IOS_POOL_FG_HOLD_SEC == 120);
++    CHECK(ios_pool_game_folder_len("C:\\Games\\Far Cry 3\\/\\") == 18 && !ios_pool_game_folder_len(NULL));
++    CHECK(!ios_pool_fg_held(0, 1, 100, 101) && !ios_pool_fg_held(1, 0, 100, 101));
++    CHECK(ios_pool_fg_held(1, 1, 100, 219) && !ios_pool_fg_held(1, 1, 100, 220));
++    make(&fc3, 0x300, "C:\\Games\\Far Cry 3\\bin\\farcry3_d3d11.exe");
++    make(&fc3b, 0x304, "c:/GAMES/far cry 3/bin/FC3Updater.exe");
++    make(&bd, 0x308, "C:\\Games\\Far Cry 3 Blood Dragon\\bin\\fc3_blooddragon_d3d11.exe");
++    make(&bare, 0x30c, "C:\\Games\\Far Cry 3");             /* the folder itself */
++    make(&nopp, 0x310, "x");
++    nopp.peb.ProcessParameters = NULL;
++    make(&wide, 0x314, "C:\\Games\\Far Cry 3\\x.exe");
++    wide.path[0] = 0x0143;                                    /* not 'C': only its low byte matches */
++    setenv("MADEIRA_GAME_FOLDER", folders[0], 1);
++    unsetenv("MADEIRA_POOL_CODE_FOREGROUND");
++    CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF);
++    for (k = 0; k < sizeof(off) / sizeof(off[0]); k++)
++    {
++        setenv("MADEIRA_POOL_CODE_FOREGROUND", off[k], 1);
++        CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF && class_of(&bd.teb) == IOS_POOL_FG_OFF);
++    }
++    setenv("MADEIRA_POOL_CODE_FOREGROUND", "1", 1);
++    unsetenv("MADEIRA_GAME_FOLDER");
++    CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF);
++    for (k = 0; k < sizeof(unusable) / sizeof(unusable[0]); k++)
++    {
++        setenv("MADEIRA_GAME_FOLDER", unusable[k], 1);
++        CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF && class_of(&bd.teb) == IOS_POOL_FG_OFF);
++    }
++    memset(longdir, 'a', sizeof(longdir) - 1);
++    memcpy(longdir, "C:\\", 3);
++    longdir[sizeof(longdir) - 1] = 0;
++    setenv("MADEIRA_GAME_FOLDER", longdir, 1);
++    CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF);
++    lines = fg_lines;
++    for (k = 0; k < sizeof(folders) / sizeof(folders[0]); k++)
++    {
++        setenv("MADEIRA_GAME_FOLDER", folders[k], 1);
++        CHECK(class_of(&fc3.teb) == IOS_POOL_FG_GAME && class_of(&fc3b.teb) == IOS_POOL_FG_GAME);
++        CHECK(class_of(&bd.teb) == IOS_POOL_FG_OTHER && class_of(&bare.teb) == IOS_POOL_FG_OTHER);
++        CHECK(class_of(&nopp.teb) == IOS_POOL_FG_OTHER && class_of(&wide.teb) == IOS_POOL_FG_OTHER);
++        CHECK(class_of(NULL) == IOS_POOL_FG_OTHER);
++    }
++    CHECK(fg_lines - lines == 7);                             /* one line per process, however often asked */
++    unsetenv("MADEIRA_POOL_CODE_FOREGROUND");
++    CHECK(class_of(&fc3.teb) == IOS_POOL_FG_OFF);
++    puts("PASS: the class: only \"1\" with a usable game folder; inside it (case, '/' and '\\' alike, a separator after) "
++         "is the game; read at each call; one [pool-fg] line per process");
++}
++
++static void other_capped(void)
++{
++    void *u, *g, *rx;
++    make(&upc, 0x110, UPC_EXE);
++    make(&game, 0x114, FC4_EXE);
++    reset("1");
++    CHECK(ask1(&upc, 128 * MB, &rx) == STATUS_NO_MEMORY && ask1(&upc, 32 * MB, &rx) == STATUS_NO_MEMORY);
++    CHECK(fex_ask(&upc, 128 * MB, &u) == 16 * MB && u == pool + POOL - 16 * MB && !at(u)->fg);
++    CHECK(fex_ask(&game, 128 * MB, &g) == 128 * MB && g == pool + POOL - 144 * MB && at(g)->fg);
++    puts("PASS: another program is held to 16 MB before the budget (FEX halves down to it); the game gets 128 MB");
++
++    reset("1");
++    free_128_at_floor();
++    CHECK(ask1(&upc, 128 * MB, &rx) == STATUS_NO_MEMORY);                         /* no cap lift */
++    CHECK(ask1(&upc, 16 * MB, &u) == STATUS_SUCCESS && u == pool + POOL - 16 * MB && got == 16 * MB);
++    CHECK(ios_tail_carve_n == 2 && ios_tail_carves[0].free && ios_tail_carves[0].size == 112 * MB);
++    CHECK(ios_jit_tail_reserved == 128 * MB && at(u)->peb == &upc.peb && !at(u)->fg);
++    give_back(&upc, u, 16 * MB);                                                   /* merges back */
++    CHECK(ios_tail_carve_n == 1 && ios_tail_carves[0].size == 128 * MB);
++    CHECK(ask1(&game, 128 * MB, &g) == STATUS_SUCCESS && g == pool + POOL - 128 * MB && got == 128 * MB && at(g)->fg);
++    reset(NULL);
++    free_128_at_floor();
++    CHECK(ask1(&upc, 128 * MB, &u) == STATUS_SUCCESS && got == 128 * MB);
++    reset("1");
++    unsetenv("MADEIRA_GAME_FOLDER");
++    free_128_at_floor();
++    CHECK(ask1(&upc, 128 * MB, &u) == STATUS_SUCCESS && got == 128 * MB);
++    puts("PASS: no cap lift for another program, a 16 MB piece of the free carve instead; the game and the policy off get the lift");
++
++    reset("1");
++    ios_jit_low_reserved = 0;                                                        /* region C has room */
++    CHECK(ask1(&upc, 64 * MB, &rx) == STATUS_NO_MEMORY && ask1(&upc, 32 * MB, &rx) == STATUS_NO_MEMORY);
++    CHECK(fex_ask(&upc, 64 * MB, &u) == 16 * MB && (char *)u >= low && (char *)u < low + LOW && !at(u)->fg);
++    CHECK(fex_ask(&game, 64 * MB, &g) == 64 * MB && at(g)->fg);
++    reset(NULL);
++    ios_jit_low_reserved = 0;
++    CHECK(ask1(&upc, 64 * MB, &u) == STATUS_SUCCESS && got == 64 * MB && (char *)u >= low && (char *)u < low + LOW);
++    puts("PASS: region C's room does not lift another program's 16 MB; with the policy off a 64 MB request gets it");
++}
++
++static void hold(void)
++{
++    void *g, *u, *rx;
++    make(&game, 0x120, FC4_EXE);
++    make(&upc, 0x124, UPC_EXE);
++    reset("1");
++    CHECK(fex_ask(&game, 128 * MB, &g) == 128 * MB);
++    give_back(&game, g, 128 * MB);
++    fake_now = 1050;
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == pool + POOL - 144 * MB && at(g)->free && at(g)->size == 128 * MB);
++    fake_now = 1060;
++    CHECK(fex_ask(&game, 128 * MB, &rx) == 128 * MB && rx == g);
++    fake_now = 1070;
++    give_back(&game, g, 128 * MB);
++    fake_now = 1070 + IOS_POOL_FG_HOLD_SEC - 1;
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == pool + POOL - 160 * MB);
++    fake_now = 1070 + IOS_POOL_FG_HOLD_SEC;
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == (char *)g + 112 * MB && !at(u)->fg && at(g)->size == 112 * MB);
++    puts("PASS: a carve the game freed is not another program's for 120 s; the game takes it back at once");
++
++    make(&game, 0x130, FC4_EXE);
++    make(&upc, 0x134, UPC_EXE);
++    reset("1");
++    CHECK(fex_ask(&game, 128 * MB, &g) == 128 * MB && fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == (char *)g - 16 * MB);
++    fake_now = 2000;
++    give_back(&game, g, 128 * MB);
++    fake_now = 2010;
++    give_back(&upc, u, 16 * MB);                     /* another program's release joins the game's carve */
++    CHECK(ios_tail_carve_n == 1 && at(u)->size == 144 * MB && at(u)->fg && at(u)->freed_at == 2000);   /* the hold keeps its end */
++    fake_now = 2000 + IOS_POOL_FG_HOLD_SEC - 1;
++    CHECK(fex_ask(&upc, 16 * MB, &rx) == 16 * MB && rx == pool + POOL - 160 * MB);
++    fake_now = 2000 + IOS_POOL_FG_HOLD_SEC;   /* not 120 s after the other program's release */
++    CHECK(fex_ask(&upc, 16 * MB, &rx) == 16 * MB && rx == (char *)u + 128 * MB && !at(rx)->fg);
++
++    reset("1");
++    ios_tail_carves[0] = (struct ios_tail_carve){ .off = POOL - 16 * MB, .size = 16 * MB, .free = 1, .freed_at = 900 };
++    ios_tail_carve_n = 1;
++    ios_jit_tail_reserved = 16 * MB;
++    CHECK(fex_ask(&game, 16 * MB, &g) == 16 * MB && g == pool + POOL - 16 * MB && at(g)->fg);
++    give_back(&game, g, 16 * MB);
++    fake_now += IOS_POOL_FG_HOLD_SEC;
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == g && !at(u)->fg);
++    give_back(&upc, u, 16 * MB);
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == g);
++    make(&game, 0x140, FC4_EXE);
++    make(&upc, 0x144, UPC_EXE);
++    reset("1");
++    CHECK(fex_ask(&game, 128 * MB, &g) == 128 * MB);
++    fake_now = 3000;
++    give_back(&game, g, 128 * MB);
++    fake_now = 3000 + IOS_POOL_FG_HOLD_SEC + 80;
++    CHECK(fex_ask(&upc, 16 * MB, &u) == 16 * MB && u == (char *)g + 112 * MB && at(g)->fg);   /* the rest keeps its spent mark */
++    fake_now += 1;
++    give_back(&upc, u, 16 * MB);                     /* joins it again: the spent hold is not renewed */
++    CHECK(ios_tail_carve_n == 1 && at(g)->size == 128 * MB && !at(g)->fg);
++    fake_now += 10;
++    CHECK(fex_ask(&upc, 16 * MB, &rx) == 16 * MB && rx == u);
++    puts("PASS: a run keeps the game's hold while it lasts and no longer, and a spent one is not renewed by another program's release; "
++         "a reused carve takes its new holder's class");
++}
++
++/* Far Cry 4 started from Steam, relaunched by Ubisoft Connect: returns the second FarCry4.exe's buffer. */
++static size_t relaunch(const char *policy, unsigned pid)
++{
++    void *g, *u, *rx;
++    size_t got_upc, got_game;
++    int lines = fg_lines;
++    make(&game, pid, FC4_EXE);
++    make(&upc, pid + 4, UPC_EXE);
++    make(&fc4b, pid + 8, FC4_EXE);
++    reset(policy);
++    CHECK(fex_ask(&game, 128 * MB, &g) == 128 * MB);
++    jit_pool_offset = POOL - 128 * MB - 48 * MB - 20 * MB;    /* the game's DLLs: the budget at its 16 MB floor */
++    fake_now = 1100;
++    ios_tail_carves_owner_died(&game.peb);                    /* FarCry4.exe #1 exits */
++    CHECK(at(g)->free && at(g)->retired && at(g)->fg == (policy != NULL));
++    fake_now = 1122;
++    got_upc = fex_ask(&upc, 128 * MB, &u);
++    fake_now = 1152;
++    got_game = fex_ask(&fc4b, 128 * MB, &rx);
++    if (policy)
++    {
++        CHECK(got_upc == 16 * MB && u == pool + POOL - 144 * MB && got_game == 128 * MB && rx == g);
++        CHECK(fg_lines - lines == 3 && strstr(fg_last, "FarCry4.exe"));
++    }
++    else
++        CHECK(got_upc == 128 * MB && u == g && got_game == 16 * MB && rx == pool + POOL - 144 * MB && fg_lines == lines);
++    return got_game;
++}
++
++int main(void)
++{
++    void *p = NULL;
++    CHECK(!posix_memalign(&p, 0x4000, LOW + POOL));
++    low = p;
++    pool = low + LOW;
++    classes();
++    other_capped();
++    hold();
++    CHECK(relaunch(NULL, 0x200) == 16 * MB);
++    puts("PASS: switch unset: upc.exe takes the 128 MB FarCry4.exe #1 left through the cap lift, the game gets 16 MB");
++    CHECK(relaunch("1", 0x210) == 128 * MB);
++    puts("PASS: switch on: upc.exe gets 16 MB elsewhere within the hold, FarCry4.exe #2 gets the 128 MB back");
++    free(p);
++    return 0;
++}
++'''
++
++# 1-2. the class and the allocator, built twice: warnings as errors, then ASan + UBSan
++if not cc:
++    check("a C compiler for the host test", False)
++else:
++    with tempfile.TemporaryDirectory(prefix="madeira-pool-code-policy-") as tmp:
++        cfile = Path(tmp) / "pool-code-policy.c"
++        cfile.write_text(fixture)
++        env = {k: v for k, v in os.environ.items() if not k.startswith("MADEIRA_POOL_") and k != "MADEIRA_GAME_FOLDER"}
++        base = [cc, "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror", "-pthread"]
++        for name, flags in (("-Wall -Wextra -Werror, -O2", ["-O2"]),
++                            ("ASan + UBSan", ["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
++                                              "-fno-omit-frame-pointer"])):
++            exe = Path(tmp) / ("policy-" + flags[0].strip("-"))
++            r = subprocess.run(base + flags + [str(cfile), "-o", str(exe)], capture_output=True, text=True)
++            check(f"the fixture compiles ({name})", r.returncode == 0, r.stderr)
++            if r.returncode == 0:
++                r = subprocess.run([str(exe)], capture_output=True, text=True, env=env)
++                print("".join(f"  [{name}] {line}\n" for line in r.stdout.splitlines()), end="")
++                check(f"the scenarios pass ({name})", r.returncode == 0, r.stderr)
++
++# 3. wiring
++check("every new carve takes the caller's class (region C, ml1039 and tail), a skipped piece none",
++      src.count("ios_tail_carves[ios_tail_carve_n].fg = carve_fg;") == 3 and
++      src.count("ios_tail_carves[ios_tail_carve_n].fg = 0;") == 1)
++gen = (root / "build/tools/gen-config-catalog.py").read_text()
++cat = (root / "app/Madeira/ConfigCatalog.generated.swift").read_text()
++bridge = (root / "app/Madeira/WineProcessBridge.m").read_text()
++lib = (root / "app/Madeira/Library.swift").read_text()
++dock = (root / "app/Madeira/MadeiraDock.swift").read_text()
++check("the catalog documents the key, off by default; the session end clears it and the game folder",
++      re.search(r'"env\.MADEIRA_POOL_CODE_FOREGROUND": \{[^}]*"default": "0"', gen) is not None
++      and re.search(r'key: "env\.MADEIRA_POOL_CODE_FOREGROUND"[^\n]*defaultValue: "0"', cat) is not None
++      and 'unsetenv("MADEIRA_POOL_CODE_FOREGROUND");' in bridge and 'unsetenv("MADEIRA_GAME_FOLDER");' in bridge)
++check("the app publishes the game folder: a library launch (set or cleared), a Dock start (the game's install folder)",
++      'if let gameFolder { setenv("MADEIRA_GAME_FOLDER", gameFolder, 1) } else { unsetenv("MADEIRA_GAME_FOLDER") }' in lib
++      and 'return steamAppID != nil ? windowsPath : Self.folder(of: launchWindowsPath)' in lib
++      and 'setenv("MADEIRA_GAME_FOLDER", game.windowsInstallPath, 1)' in dock)
++print("PASS: pool-code-policy" if ok else "FAILED: pool-code-policy")
++sys.exit(0 if ok else 1)
+diff --git a/tests/host/check-pool-startup-budget.py b/tests/host/check-pool-startup-budget.py
+index 889d10a..1554652 100644
+--- a/tests/host/check-pool-startup-budget.py
++++ b/tests/host/check-pool-startup-budget.py
+@@ -35,7 +35,8 @@ assert ec.count('ios_tail_carve_ready( &ios_tail_carves[') == 2, 'cap lift and r
+ assert 'if (kept_large_carve && !reuse_all_carves)' in ec
+ assert 'reuse_all_carves = 1;\n                low_fits = 0;' in ec
+ assert ec.count('(low_ok || !ios_tail_carve_in_low( ios_tail_carves[') == 2
+-helpers = ''.join(function(native, signature) for signature in (
++fg_policy = '\n'.join(line for line in native.splitlines() if line.startswith(('#define IOS_POOL_OTHER_MAX ', '#define IOS_POOL_FG_HOLD_SEC '))) + '\n' + function(native, 'static int ios_pool_fg_held(')
++helpers = next(line for line in native.splitlines() if line.startswith('#define IOS_POOL_CUT_MIN ')) + '\n' + ''.join(function(native, signature) for signature in (
+     'static size_t ios_pool_hole_between(',
+     'static size_t ios_pool_code_cap(',
+     'int ios_jit_low_contains(',
+@@ -44,6 +45,8 @@ helpers = ''.join(function(native, signature) for signature in (
+     'static int ios_pool_preserve_code_carve(',
+     'static int ios_pool_preserve_big_carve(',
+     'static int ios_tail_carve_ready(',
++    'static unsigned ios_tail_carve_cut(',
++    'static int ios_pool_carve_merge_enabled(',
+ ))
+ carve_start = native.index('#define IOS_TAIL_CARVE_MAX ')
+ carve_table = native[carve_start:native.index('\n\n', carve_start)]
+@@ -76,6 +79,10 @@ static pthread_mutex_t ios_tail_carve_lock = PTHREAD_MUTEX_INITIALIZER;
+ ''' + carve_table + r'''
+ static uintptr_t ios_wow_base(void) { return wow; }
+ static void *ios_jit_current_peb(void) { return (void *)(uintptr_t)1; }
++/* pool-fg: the policy is off in this fixture (tests/host/check-pool-code-policy.py covers it) */
++enum { IOS_POOL_FG_OFF = 0, IOS_POOL_FG_OTHER = 1, IOS_POOL_FG_GAME = 2 };
++static int ios_pool_fg_class(void) { return IOS_POOL_FG_OFF; }
++''' + fg_policy + r'''
+ static int ios_tail_carve_scan(const void *base, size_t size, int strict)
+ { (void)base; (void)size; (void)strict; return 0; }
+ ''' + helpers + r'''
+-- 
+2.43.0
+

@@ -1,0 +1,495 @@
+From 54155cd40f34f8e3abe0e634781f1c717b4e3a04 Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:39:27 +0000
+Subject: [PATCH 05/19] Controllers: an Xbox 360 identity (MADEIRA_PAD_MODE =
+ xbox360), and MADEIRA_HIDPAD_XINPUT from the game's own file
+
+On Windows a wired Xbox 360 controller is both an XInput pad and the HID
+game controller xusb22 lists beside it (VID_045E&PID_028E&IG_00,
+"Controller (XBOX 360 For Windows)"). Some games look for an Xbox
+controller among the devices first, by its IDs or by "IG_" in its path,
+and read XInput only once they found one. Far Cry 4 is one: in XInput
+mode it ignores the pad, and with the generic HID pad it reads
+DirectInput with its fallback map (LB opens the pause menu, A/B/X/Y do
+nothing).
+
+The new identity is one row of build/hidpad/hidpad_ids.h: 045E:028E rev
+0114, HID\VID_045E&PID_028E&IG_00, "Controller (XBOX 360 For Windows)".
+The wineserver's device and link and the registry entries follow the
+table as for the other identities. Its descriptor is the generic layout
+with ten buttons, as xusb22's HID view (no Guide), and the same 14-byte
+report. GamepadInput accepts "xbox360" and keeps player 1 on XInput with
+it, so the game reads the pad through XInput as on Windows; nothing reads
+it twice (Wine's xinput lists only WINEXINPUT, Windows.Gaming.Input skips
+"&IG_" devices). Opt-in per game; docs/CONTROLLERS.md describes it.
+
+beginPadSession read env.MADEIRA_HIDPAD_XINPUT only from madeira.cfg and
+the environment, so a game's own line was ignored; it is now read from
+the game's file too, as the mode already is.
+
+tests/host/check-hidpad.py runs the identity, its descriptor and reports
+through Wine's hidparse and hid.dll, and checks its registry entries.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |  6 +-
+ app/Madeira/GamepadInput.swift            | 23 ++++--
+ build/hidpad/hidpad_ids.h                 | 26 ++++++-
+ build/hidpad/hidpad_reports.h             | 70 ++++++++++++++++-
+ build/tools/gen-config-catalog.py         | 14 ++--
+ docs/CONTROLLERS.md                       | 16 +++-
+ tests/host/check-hidpad.py                | 94 ++++++++++++++++++++++-
+ 7 files changed, 224 insertions(+), 25 deletions(-)
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index f4f1bcc..0b51eb0 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -110,11 +110,11 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_CONTROL_PRESETS", title: "", kind: .bool, defaultValue: "1", category: "Controllers", note: "Owns madeira-control-presets.json and applies layouts to TouchControlsModel. Main thread only, like the overlay that drives it.", choices: [], sources: ["app/Madeira/TouchControlPresets.swift"]),
+         ConfigOption(key: "env.MADEIRA_DINPUT_PAD", title: "DirectInput joystick from the host gamepad", kind: .text, defaultValue: "", category: "Controllers", note: "Default OFF: see \"OPT-IN\" at the top of this file. MADEIRA_DINPUT_PAD=1 turns the DirectInput view on for DirectInput-only games.", choices: [], sources: ["wine/dlls/dinput/joystick_ios.c", "app/Madeira/Library.swift"]),
+         ConfigOption(key: "env.MADEIRA_DINPUT_TRACE", title: "", kind: .text, defaultValue: "", category: "Controllers", note: "Opt-in (MADEIRA_DINPUT_TRACE=1) and limited by a PROCESS-wide call counter: the per-device millisecond limiter never engaged for a title that re-creates its device constantly, and 260,000 trace lines in one session cost more than the inp...", choices: [], sources: ["wine/dlls/dinput/joystick_ios.c"]),
+-        ConfigOption(key: "env.MADEIRA_HIDPAD", title: "", kind: .text, defaultValue: "", category: "Controllers", note: "Set by the app at session start from env.MADEIRA_PAD_MODE (dualsense or generic) for the wineserver and ntdll; not meant to be set by hand.", choices: [], sources: ["build/ntdll-unix/server_ios.c", "build/wineserver/hidpad_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_HIDPAD", title: "", kind: .text, defaultValue: "", category: "Controllers", note: "Set by the app at session start from env.MADEIRA_PAD_MODE (dualsense, generic or xbox360) for the wineserver and ntdll; not meant to be set by hand.", choices: [], sources: ["build/ntdll-unix/server_ios.c", "build/wineserver/hidpad_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_HIDPAD_AUTO_GENERIC", title: "HID mode: other pads as a generic HID gamepad", kind: .bool, defaultValue: "0", category: "Controllers", note: "1: with env.MADEIRA_PAD_MODE = hid, a pad that is not a PlayStation one becomes a generic HID gamepad and leaves XInput (the old behaviour). Off: it stays on XInput.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
+         ConfigOption(key: "env.MADEIRA_HIDPAD_NAME", title: "", kind: .text, defaultValue: "", category: "Controllers", note: "Set by the app: the product string a generic HID gamepad reports (the physical pad's name).", choices: [], sources: ["build/wineserver/hidpad_ios.c"]),
+-        ConfigOption(key: "env.MADEIRA_HIDPAD_XINPUT", title: "HID mode: keep player 1 on XInput too", kind: .bool, defaultValue: "0", category: "Controllers", note: "1: with the HID controller on, player 1 also stays an XInput pad. Off by default, so a game that reads both APIs does not see the same pad twice.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
+-        ConfigOption(key: "env.MADEIRA_PAD_MODE", title: "Controller API (player 1)", kind: .choice, defaultValue: "", category: "Controllers", note: "XInput (default): every controller is an Xbox pad. hid: player 1 becomes a HID game controller, a DualSense (054C:0CE6) when it is a PlayStation pad, and leaves XInput; any other pad stays on XInput. dualsense/generic force the identity. Read at session start; the game's own file wins.", choices: [("", "XInput (default)"), ("hid", "DirectInput / HID"), ("dualsense", "HID, always a DualSense"), ("generic", "HID, always a generic gamepad")], sources: ["app/Madeira/GamepadInput.swift"]),
++        ConfigOption(key: "env.MADEIRA_HIDPAD_XINPUT", title: "HID mode: keep player 1 on XInput too", kind: .bool, defaultValue: "0", category: "Controllers", note: "1: with the HID controller on, player 1 also stays an XInput pad. Off by default, so a game that reads both APIs does not see the same pad twice. Read from the game's own file, madeira.cfg or the environment when the session starts.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
++        ConfigOption(key: "env.MADEIRA_PAD_MODE", title: "Controller API (player 1)", kind: .choice, defaultValue: "", category: "Controllers", note: "XInput (default): every controller is an Xbox pad. hid: player 1 becomes a HID game controller, a DualSense (054C:0CE6) when it is a PlayStation pad, and leaves XInput; any other pad stays on XInput. dualsense/generic force the identity. xbox360: player 1 stays on XInput and is also the HID device Windows lists beside a wired Xbox 360 controller (045E:028E, IG_00), for games that look for one among the devices before they read XInput (Far Cry 4). Read at session start; the game's own file wins.", choices: [("", "XInput (default)"), ("xbox360", "XInput + Xbox 360 device"), ("hid", "DirectInput / HID"), ("dualsense", "HID, always a DualSense"), ("generic", "HID, always a generic gamepad")], sources: ["app/Madeira/GamepadInput.swift"]),
+         ConfigOption(key: "env.MADEIRA_PAD_OUTPUT", title: "Rumble, adaptive triggers and lightbar to the pad", kind: .choice, defaultValue: "", category: "Controllers", note: "On (default): XInput rumble plays on the controller (CoreHaptics), and in DualSense HID mode the game's output reports drive rumble, adaptive triggers (closest GameController mode), lightbar and player LEDs. hid: only the DualSense's; xinput: only XInput rumble; 0: none. Read at session start; the game's own file wins.", choices: [("", "On (default)"), ("hid", "DualSense output only"), ("xinput", "XInput rumble only"), ("0", "Off")], sources: ["app/Madeira/GamepadInput.swift", "app/Madeira/PadOutput.m"]),
+         ConfigOption(key: "env.MADEIRA_WGI_HOST_PADS", title: "Controllers in Windows.Gaming.Input", kind: .bool, defaultValue: "0", category: "Controllers", note: "Default off. 1: each connected XInput controller (a paired pad or the touch controller) is also a Windows.Gaming.Input gamepad, an Xbox pad to the game, with rumble. For games that read their controller only that way (Horizon Zero Dawn); a game that also reads XInput could list it twice. Read when the game first asks for a gamepad.", choices: [], sources: ["wine/dlls/windows.gaming.input/provider.c"]),
+         ConfigOption(key: "env.MADEIRA_XINPUT_BATTERY", title: "Controller battery level to XInput", kind: .bool, defaultValue: "1", category: "Controllers", note: "On (default): XInputGetBatteryInformation reports each pad's GameController battery (wired while charging, else a level) and XInputGetCapabilities flags a battery-powered pad as wireless. 0: an unknown battery, as before.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
+diff --git a/app/Madeira/GamepadInput.swift b/app/Madeira/GamepadInput.swift
+index 9e2f6b7..9cdc822 100644
+--- a/app/Madeira/GamepadInput.swift
++++ b/app/Madeira/GamepadInput.swift
+@@ -63,8 +63,12 @@ final class GamepadInput: @unchecked Sendable {
+     /// controller served by the wineserver (build/wineserver/hidpad_ios.c) -- a
+     /// DualSense when the pad is a PlayStation one, a generic HID gamepad
+     /// otherwise -- and leaves XInput. "dualsense" / "generic" force that
+-    /// identity. Read once, at session start (beginPadSession): the device
+-    /// exists before the game enumerates, so a change applies at the next start.
++    /// identity. "xbox360": player 1 stays on XInput and is also the HID
++    /// device Windows lists beside a wired Xbox 360 controller (045E:028E,
++    /// IG_00), for games that look for an Xbox controller among the devices
++    /// before they read XInput (Far Cry 4). Read once, at session start
++    /// (beginPadSession): the device exists before the game enumerates, so a
++    /// change applies at the next start.
+     /// The game's own lines come first (MadeiraConfig.gameValue), so a game's
+     /// config or its recommended settings choose its mode.
+     static let padModeKey = "env.MADEIRA_PAD_MODE"
+@@ -104,7 +108,7 @@ final class GamepadInput: @unchecked Sendable {
+         unsetenv("MADEIRA_HIDPAD"); unsetenv("MADEIRA_HIDPAD_NAME")
+         // An earlier session in this app run may have taken player 1 off XInput.
+         queue.async { [self] in hidActive = false; hidKeepsXInput = false }
+-        guard ["hid", "dualsense", "generic"].contains(mode.value) else {
++        guard ["hid", "dualsense", "generic", "xbox360"].contains(mode.value) else {
+             LogStore.shared.log("[hid-pad] ml2100 session mode=xinput source=\(mode.source)")
+             beginPadOutput(xinput: output.xinput && Self.enabled, hid: false, value: output.value)
+             return
+@@ -129,17 +133,21 @@ final class GamepadInput: @unchecked Sendable {
+         }
+         let kind: String
+         switch mode.value {
+-        case "dualsense", "generic": kind = mode.value
++        case "dualsense", "generic", "xbox360": kind = mode.value
+         // No pad yet: a DualSense, the identity this mode exists for.
+         default: kind = first == nil || sony ? "dualsense" : "generic"
+         }
+         setenv("MADEIRA_HIDPAD", kind, 1)
+         if kind == "generic", let name = first?.vendorName { setenv("MADEIRA_HIDPAD_NAME", name, 1) }
+-        let keepXInput = Self.optIn("MADEIRA_HIDPAD_XINPUT")
++        // The Xbox 360 identity is the device beside an XInput pad: player 1 stays on XInput, as on
++        // Windows. Otherwise MADEIRA_HIDPAD_XINPUT is read from the game's own file too, as the mode
++        // is: its env lines reach the process environment only after this runs.
++        let keepXInput = kind == "xbox360" || MadeiraConfig.gameValue("env.MADEIRA_HIDPAD_XINPUT") == "1"
++            || Self.optIn("MADEIRA_HIDPAD_XINPUT")
+         queue.async { [self] in hidActive = true; hidKeepsXInput = keepXInput; sample() }
+         LogStore.shared.log("[hid-pad] ml2100 session mode=\(mode.value) source=\(mode.source) kind=\(kind) "
+                             + "pad=\(first?.productCategory ?? "none") xinput-slot0=\(keepXInput ? "kept" : "off")")
+-        // Only the DualSense identity has output reports (the generic pad has none).
++        // Only the DualSense identity has output reports (the generic and Xbox 360 pads have none).
+         beginPadOutput(xinput: output.xinput, hid: output.hid && kind == "dualsense", value: output.value)
+     }
+ 
+@@ -613,7 +621,8 @@ final class GamepadInput: @unchecked Sendable {
+             if hid {
+                 publishHID(state, live: hidLive, pad: pad)
+                 // One controller, one API: player 1 is not also an XInput pad,
+-                // as a DualSense on Windows is not (MADEIRA_HIDPAD_XINPUT=1 keeps both).
++                // as a DualSense on Windows is not (MADEIRA_HIDPAD_XINPUT=1 keeps both;
++                // the Xbox 360 identity always does, as a 360 pad on Windows is both).
+                 if !hidKeepsXInput {
+                     winios_gamepad_set_state(Int32(i), nil)
+                     continue
+diff --git a/build/hidpad/hidpad_ids.h b/build/hidpad/hidpad_ids.h
+index 1190354..24e4ce6 100644
+--- a/build/hidpad/hidpad_ids.h
++++ b/build/hidpad/hidpad_ids.h
+@@ -7,10 +7,12 @@
+  * With `env.MADEIRA_PAD_MODE = hid` in madeira.cfg, player 1's controller
+  * reaches Windows as a HID game controller instead of an XInput pad: a
+  * DualSense (Sony 054C:0CE6, so Sony's libScePad and anything matching Sony's
+- * IDs sees a PlayStation pad) or a generic HID gamepad. The app decides
++ * IDs sees a PlayStation pad) or a generic HID gamepad. With
++ * `env.MADEIRA_PAD_MODE = xbox360` it stays an XInput pad and is also the HID
++ * device Windows lists beside a wired Xbox 360 controller. The app decides
+  * which at session start (GamepadInput.swift) and exports it as
+- * MADEIRA_HIDPAD=dualsense|generic before the wineserver starts. Two places
+- * read it:
++ * MADEIRA_HIDPAD=dualsense|generic|xbox360 before the wineserver starts. Two
++ * places read it:
+  *
+  *   build/wineserver/hidpad_ios.c   the device object, its reads and IOCTLs
+  *   build/ntdll-unix/server_ios.c   the registry entries setupapi enumerates
+@@ -31,6 +33,7 @@
+ #define HIDPAD_KIND_NONE      0
+ #define HIDPAD_KIND_DUALSENSE 1
+ #define HIDPAD_KIND_GENERIC   2
++#define HIDPAD_KIND_XBOX360   3
+ 
+ /* GUID_DEVINTERFACE_HID, lower case as setupapi writes it. */
+ #define HIDPAD_HID_INTERFACE_GUID "{4d1e55b2-f16f-11cf-88cb-001111000030}"
+@@ -87,6 +90,23 @@ static const struct hidpad_identity hidpad_identities[] =
+         "{4d616465-6972-6148-4944-47454e000001}",
+         "Madeira", "Madeira Gamepad", "",
+     },
++    {
++        /* The device Windows lists beside a wired Xbox 360 controller's XInput
++         * pad (xusb22's HID view, rev 0114), with the name DirectInput gives
++         * it. Microsoft's own IDs, for games that look for an Xbox controller
++         * among the devices (by vendor and product, or "IG_" in the path, as
++         * Microsoft's IsXInputDevice) before they read XInput (Far Cry 4).
++         * Player 1 stays an XInput pad (GamepadInput.beginPadSession); Wine's
++         * xinput lists only its WINEXINPUT interface and Windows.Gaming.Input
++         * skips "&IG_" devices, so neither sees a second pad. */
++        HIDPAD_KIND_XBOX360, "xbox360", 0x045e, 0x028e, 0x0114,
++        "HID\\VID_045E&PID_028E&IG_00", "9&4d616465&0&0000",
++        { "HID\\VID_045E&PID_028E&REV_0114&IG_00", "HID\\VID_045E&PID_028E&IG_00",
++          "HID\\VID_045E&UP:0001_U:0005", "HID_DEVICE_SYSTEM_GAME", "HID_DEVICE_UP:0001_U:0005",
++          "HID_DEVICE" },
++        "{4d616465-6972-6148-4944-583336300001}",
++        "Microsoft", "Controller (XBOX 360 For Windows)", "",
++    },
+ };
+ 
+ /* The identity MADEIRA_HIDPAD names, or NULL (XInput mode, or a value this
+diff --git a/build/hidpad/hidpad_reports.h b/build/hidpad/hidpad_reports.h
+index 5bd6c12..24e6972 100644
+--- a/build/hidpad/hidpad_reports.h
++++ b/build/hidpad/hidpad_reports.h
+@@ -20,6 +20,10 @@
+  * stick, Rx/Ry right stick, Z = left trigger - right trigger (so it rests at
+  * the centre; see ios_logical_triggers there), an 8-way hat, A B X Y LB RB
+  * Back Start L3 R3 Guide. Y axes grow downwards, as HID and DirectInput expect.
++ *
++ * Xbox 360 layout: the generic one with ten buttons, A to R3, as xusb22's HID
++ * view of a wired Xbox 360 controller has (no Guide); the same 14-byte report,
++ * the Guide bit left as the padding it is there.
+  */
+ #ifndef MADEIRA_HIDPAD_REPORTS_H
+ #define MADEIRA_HIDPAD_REPORTS_H
+@@ -234,6 +238,56 @@ static const unsigned char hidpad_generic_descriptor[] =
+     0xC0,                   /* End Collection */
+ };
+ 
++static const unsigned char hidpad_xbox360_descriptor[] =
++{
++    0x05, 0x01,             /* Usage Page (Generic Desktop) */
++    0x09, 0x05,             /* Usage (Game Pad) */
++    0xA1, 0x01,             /* Collection (Application) */
++    0x85, 0x01,             /*   Report ID (0x01) */
++    0x09, 0x01,             /*   Usage (Pointer) */
++    0xA1, 0x00,             /*   Collection (Physical) */
++    0x09, 0x30,             /*     Usage (X) */
++    0x09, 0x31,             /*     Usage (Y) */
++    0x16, 0x00, 0x80,       /*     Logical Minimum (-32768) */
++    0x26, 0xFF, 0x7F,       /*     Logical Maximum (32767) */
++    0x75, 0x10,             /*     Report Size (16) */
++    0x95, 0x02,             /*     Report Count (2) */
++    0x81, 0x02,             /*     Input (Data,Var,Abs) */
++    0xC0,                   /*   End Collection */
++    0x09, 0x01,             /*   Usage (Pointer) */
++    0xA1, 0x00,             /*   Collection (Physical) */
++    0x09, 0x33,             /*     Usage (Rx) */
++    0x09, 0x34,             /*     Usage (Ry) */
++    0x81, 0x02,             /*     Input (Data,Var,Abs) */
++    0xC0,                   /*   End Collection */
++    0x09, 0x32,             /*   Usage (Z): left - right trigger */
++    0x95, 0x01,             /*   Report Count (1) */
++    0x81, 0x02,             /*   Input (Data,Var,Abs) */
++    0x09, 0x39,             /*   Usage (Hat switch) */
++    0x15, 0x01,             /*   Logical Minimum (1) */
++    0x25, 0x08,             /*   Logical Maximum (8) */
++    0x35, 0x00,             /*   Physical Minimum (0) */
++    0x46, 0x3B, 0x01,       /*   Physical Maximum (315) */
++    0x65, 0x14,             /*   Unit (English Rotation: degrees) */
++    0x75, 0x04,             /*   Report Size (4) */
++    0x95, 0x01,             /*   Report Count (1) */
++    0x81, 0x42,             /*   Input (Data,Var,Abs,Null) */
++    0x65, 0x00,             /*   Unit (None) */
++    0x45, 0x00,             /*   Physical Maximum (0) */
++    0x81, 0x03,             /*   Input (Const,Var,Abs): 4 bits of padding */
++    0x05, 0x09,             /*   Usage Page (Button) */
++    0x19, 0x01,             /*   Usage Minimum (1) */
++    0x29, 0x0A,             /*   Usage Maximum (10) */
++    0x15, 0x00,             /*   Logical Minimum (0) */
++    0x25, 0x01,             /*   Logical Maximum (1) */
++    0x75, 0x01,             /*   Report Size (1) */
++    0x95, 0x0A,             /*   Report Count (10) */
++    0x81, 0x02,             /*   Input (Data,Var,Abs) */
++    0x95, 0x06,             /*   Report Count (6) */
++    0x81, 0x03,             /*   Input (Const,Var,Abs): padding */
++    0xC0,                   /* End Collection */
++};
++
+ static inline const unsigned char *hidpad_descriptor( const struct hidpad_identity *id, unsigned int *size )
+ {
+     if (id->kind == HIDPAD_KIND_DUALSENSE)
+@@ -241,6 +295,11 @@ static inline const unsigned char *hidpad_descriptor( const struct hidpad_identi
+         *size = sizeof(hidpad_dualsense_descriptor);
+         return hidpad_dualsense_descriptor;
+     }
++    if (id->kind == HIDPAD_KIND_XBOX360)
++    {
++        *size = sizeof(hidpad_xbox360_descriptor);
++        return hidpad_xbox360_descriptor;
++    }
+     *size = sizeof(hidpad_generic_descriptor);
+     return hidpad_generic_descriptor;
+ }
+@@ -369,8 +428,11 @@ static inline unsigned int hidpad_dualsense_input( const struct winios_hidpad *p
+     return HIDPAD_DUALSENSE_INPUT_LEN;
+ }
+ 
+-/* Generic input report 0x01, 14 bytes: X Y Rx Ry Z (16-bit), hat, buttons. */
+-static inline unsigned int hidpad_generic_input( const struct winios_hidpad *pad, unsigned char *r )
++/* Generic input report 0x01, 14 bytes: X Y Rx Ry Z (16-bit), hat, buttons:
++ * the first `count` of A B X Y LB RB Back Start L3 R3 Guide (11 generic, 10
++ * Xbox 360). */
++static inline unsigned int hidpad_generic_input( const struct winios_hidpad *pad, unsigned char *r,
++                                                 unsigned int count )
+ {
+     static const uint32_t order[] =
+     {
+@@ -392,7 +454,7 @@ static inline unsigned int hidpad_generic_input( const struct winios_hidpad *pad
+         hidpad_put16( r + 9, (uint16_t)(((int)pad->left_trigger - (int)pad->right_trigger) * 128) );
+     }
+     r[11] = hat < 0 ? 0 : hat + 1;
+-    for (i = 0; i < sizeof(order) / sizeof(order[0]); i++)
++    for (i = 0; i < count && i < sizeof(order) / sizeof(order[0]); i++)
+         if (b & order[i]) mask |= 1u << i;
+     hidpad_put16( r + 12, mask );
+     return HIDPAD_GENERIC_INPUT_LEN;
+@@ -403,7 +465,7 @@ static inline unsigned int hidpad_input_report( const struct hidpad_identity *id
+                                                 unsigned char *buf )
+ {
+     if (id->kind == HIDPAD_KIND_DUALSENSE) return hidpad_dualsense_input( pad, st, now_us, buf );
+-    return hidpad_generic_input( pad, buf );
++    return hidpad_generic_input( pad, buf, id->kind == HIDPAD_KIND_XBOX360 ? 10 : 11 );
+ }
+ 
+ /* DualSense feature reports. `len` is the report's length from the descriptor
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 28da9bd..6b04c5e 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -712,19 +712,23 @@ OVERLAY = {
+     "env.MADEIRA_PAD_MODE": {"category": "Controllers", "title": "Controller API (player 1)", "kind": "choice",
+                 "note": "XInput (default): every controller is an Xbox pad. hid: player 1 becomes a HID game controller, "
+                         "a DualSense (054C:0CE6) when it is a PlayStation pad, and leaves XInput; any other pad stays "
+-                        "on XInput. dualsense/generic force the identity. Read at session start; the game's own file wins.",
+-                "choices": [("", "XInput (default)"), ("hid", "DirectInput / HID"), ("dualsense", "HID, always a DualSense"),
+-                            ("generic", "HID, always a generic gamepad")],
++                        "on XInput. dualsense/generic force the identity. xbox360: player 1 stays on XInput and is also "
++                        "the HID device Windows lists beside a wired Xbox 360 controller (045E:028E, IG_00), for games "
++                        "that look for one among the devices before they read XInput (Far Cry 4). Read at session "
++                        "start; the game's own file wins.",
++                "choices": [("", "XInput (default)"), ("xbox360", "XInput + Xbox 360 device"), ("hid", "DirectInput / HID"),
++                            ("dualsense", "HID, always a DualSense"), ("generic", "HID, always a generic gamepad")],
+                 "sources": ["app/Madeira/GamepadInput.swift"]},
+     "env.MADEIRA_HIDPAD": {"category": "Controllers",
+-                "note": "Set by the app at session start from env.MADEIRA_PAD_MODE (dualsense or generic) for the "
++                "note": "Set by the app at session start from env.MADEIRA_PAD_MODE (dualsense, generic or xbox360) for the "
+                         "wineserver and ntdll; not meant to be set by hand."},
+     "env.MADEIRA_HIDPAD_NAME": {"category": "Controllers",
+                 "note": "Set by the app: the product string a generic HID gamepad reports (the physical pad's name)."},
+     "env.MADEIRA_HIDPAD_XINPUT": {"category": "Controllers", "title": "HID mode: keep player 1 on XInput too", "kind": "bool",
+                 "default": "0",
+                 "note": "1: with the HID controller on, player 1 also stays an XInput pad. Off by default, so a game "
+-                        "that reads both APIs does not see the same pad twice.",
++                        "that reads both APIs does not see the same pad twice. Read from the game's own file, "
++                        "madeira.cfg or the environment when the session starts.",
+                 "sources": ["app/Madeira/GamepadInput.swift"]},
+     "env.MADEIRA_HIDPAD_AUTO_GENERIC": {"category": "Controllers", "title": "HID mode: other pads as a generic HID gamepad",
+                 "kind": "bool", "default": "0",
+diff --git a/docs/CONTROLLERS.md b/docs/CONTROLLERS.md
+index 4ec8c28..8776dc7 100644
+--- a/docs/CONTROLLERS.md
++++ b/docs/CONTROLLERS.md
+@@ -266,6 +266,18 @@ stay XInput. Wine's xinput only adopts WINEXINPUT devices, never this one.
+ one pad). In XInput mode there is no HID device at all: no device object, no
+ registry entry.
+ 
++`env.MADEIRA_PAD_MODE = xbox360` is for the games that look for an Xbox
++controller among the devices and read XInput only for one they found (Far
++Cry 4 ignores every input without one). On Windows a wired Xbox 360 controller
++is both an XInput pad and the HID device xusb22 lists beside it; with this
++mode player 1 is both too: it stays on XInput, and the wineserver adds that
++device, Microsoft 045E:028E rev 0114, `HID\VID_045E&PID_028E&IG_00`,
++"Controller (XBOX 360 For Windows)", with ten buttons (A to R3, no Guide), two
++sticks, the triggers and a hat, as DirectInput shows a 360 pad. Wine's xinput
++lists only its own WINEXINPUT interface and Windows.Gaming.Input skips `&IG_`
++devices, so neither sees a second pad. No output reports: rumble stays
++XInput's.
++
+ With the per-game **Controller** choice (Game details and the Session menu,
+ above), HID mode is the madeira.cfg setting the picker builds on, for every
+ game:
+@@ -383,8 +395,8 @@ user sees are opt-in (only `1` enables); the others are on unless set to `0`:
+ | `MADEIRA_CONTROLS_EDITOR_DONE` | on | `0`: the checkmark and show/hide glyph while editing |
+ | `MADEIRA_CONTROLS_XBOX_DEFAULT` | **off** | `1`: a user with no controls file gets the built-in once |
+ | `MADEIRA_PAD_EARLY_SLOT` | **off** | `1`: player 1 is reserved at session start (see above) |
+-| `MADEIRA_PAD_MODE` | XInput | `hid` / `dualsense` / `generic`: player 1 as a HID controller (see above) |
+-| `MADEIRA_HIDPAD_XINPUT` | **off** | `1`: in HID mode, player 1 stays an XInput pad as well |
++| `MADEIRA_PAD_MODE` | XInput | `hid` / `dualsense` / `generic`: player 1 as a HID controller; `xbox360`: XInput plus the Xbox 360 device (see above) |
++| `MADEIRA_HIDPAD_XINPUT` | **off** | `1`: in HID mode, player 1 stays an XInput pad as well (also from the game's own file) |
+ | `MADEIRA_PAD_OUTPUT` | on | `0`: no rumble/trigger/lightbar output to the pad; `hid` / `xinput`: only that half |
+ | `MADEIRA_XINPUT_BATTERY` | on | `0`: XInput reports an unknown battery and no wireless flag (ml2170) |
+ | `MADEIRA_WGI_HOST_PADS` | on | `0`: Windows.Gaming.Input lists no controllers (ml2171) |
+diff --git a/tests/host/check-hidpad.py b/tests/host/check-hidpad.py
+index ac0217b..98c1187 100644
+--- a/tests/host/check-hidpad.py
++++ b/tests/host/check-hidpad.py
+@@ -106,6 +106,20 @@ static void check_ids( void )
+     assert( !strcmp( link, "HID#VID_054C&PID_0CE6&MI_03#9&4d616465&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}" ) );
+     hidpad_interface_link( ds, link, 8 );
+     assert( strlen( link ) == 7 );
++    {
++        /* Xbox 360: Microsoft's own wired-pad IDs, IG_00 where games look for it
++         * (the device path, the instance ID, the hardware IDs), and the name
++         * DirectInput gives the pad on Windows. */
++        const struct hidpad_identity *x = hidpad_identity_from_env( "xbox360" );
++        unsigned int i;
++        assert( x && x->kind == HIDPAD_KIND_XBOX360 && x->vid == 0x045e && x->pid == 0x028e && x->version == 0x0114 );
++        assert( !strcmp( x->product, "Controller (XBOX 360 For Windows)" ) && !strcmp( x->manufacturer, "Microsoft" ) );
++        hidpad_interface_link( x, link, sizeof(link) );
++        assert( !strcmp( link, "HID#VID_045E&PID_028E&IG_00#9&4d616465&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}" ) );
++        for (i = 0; i < 2; i++) assert( strstr( x->hardware_ids[i], "VID_045E&PID_028E" ) && strstr( x->hardware_ids[i], "&IG_00" ) );
++        assert( strcmp( x->container_id, ds->container_id ) && strcmp( x->container_id, gen->container_id ) );
++        assert( !hidpad_identity_from_env( "Xbox360" ) && !hidpad_identity_from_env( "xbox" ) );
++    }
+ }
+ 
+ static void check_dualsense( void )
+@@ -340,6 +354,69 @@ static void check_generic( void )
+     free( p.pre );
+ }
+ 
++/* Xbox 360: the generic report with ten buttons, as xusb22's HID view of the
++ * pad (X Y Rx Ry, Z = left - right trigger, a hat, A..R3) -- what DirectInput
++ * shows of "Controller (XBOX 360 For Windows)": 5 axes, 1 POV, 10 buttons. */
++static void check_xbox360( void )
++{
++    const struct hidpad_identity *id = hidpad_identity_from_env( "xbox360" );
++    struct hidpad_report_state st = {0};
++    struct winios_hidpad pad = {0};
++    struct parsed p;
++    HIDP_CAPS caps;
++    HIDP_BUTTON_CAPS bcaps;
++    USHORT n = 1;
++    unsigned char r[64];
++    unsigned int len, i;
++    static const uint32_t order[] =
++    {
++        HIDPAD_XI_A, HIDPAD_XI_B, HIDPAD_XI_X, HIDPAD_XI_Y, HIDPAD_XI_LSHOULDER, HIDPAD_XI_RSHOULDER,
++        HIDPAD_XI_BACK, HIDPAD_XI_START, HIDPAD_XI_LTHUMB, HIDPAD_XI_RTHUMB,
++    };
++
++    parse( id, &p );
++    assert( HidP_GetCaps( p.pre, &caps ) == HIDP_STATUS_SUCCESS );
++    assert( caps.UsagePage == HID_USAGE_PAGE_GENERIC && caps.Usage == HID_USAGE_GENERIC_GAMEPAD );
++    assert( caps.InputReportByteLength == HIDPAD_GENERIC_INPUT_LEN && p.in[1] == HIDPAD_GENERIC_INPUT_LEN );
++    assert( !caps.OutputReportByteLength && !caps.FeatureReportByteLength );
++    assert( caps.NumberInputButtonCaps == 1 && caps.NumberInputValueCaps == 6 );
++    assert( HidP_GetButtonCaps( HidP_Input, &bcaps, &n, p.pre ) == HIDP_STATUS_SUCCESS && n == 1 );
++    assert( bcaps.IsRange && bcaps.Range.UsageMin == 1 && bcaps.Range.UsageMax == 10 );
++
++    pad.connected = 1;
++    pad.lx = -32768; pad.ly = 32767; pad.rx = 1234; pad.ry = -32768; pad.left_trigger = 255;
++    len = hidpad_input_report( id, &pad, &st, 0, r );
++    assert( len == HIDPAD_GENERIC_INPUT_LEN );
++    assert( scaled( &p, HID_USAGE_GENERIC_X, r, len ) == -32768 && scaled( &p, HID_USAGE_GENERIC_Y, r, len ) == -32767 );
++    assert( scaled( &p, HID_USAGE_GENERIC_RX, r, len ) == 1234 && scaled( &p, HID_USAGE_GENERIC_RY, r, len ) == 32767 );
++    assert( scaled( &p, HID_USAGE_GENERIC_Z, r, len ) == 255 * 128 );
++    for (i = 0; i < sizeof(order) / sizeof(order[0]); i++)
++    {
++        pad.buttons = order[i];
++        len = hidpad_input_report( id, &pad, &st, 0, r );
++        assert( buttons( &p, r, len ) == 1u << i );
++    }
++    /* Guide is not a button of this pad: nothing pressed, and its bit is the
++     * padding it is in the descriptor (zero), as every other byte agrees. */
++    pad.buttons = HIDPAD_XI_GUIDE;
++    len = hidpad_input_report( id, &pad, &st, 0, r );
++    assert( buttons( &p, r, len ) == 0 && !r[12] && !r[13] );
++    pad.buttons = HIDPAD_XI_DPAD_UP | HIDPAD_XI_DPAD_RIGHT;
++    len = hidpad_input_report( id, &pad, &st, 0, r );
++    assert( value( &p, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_HATSWITCH, r, len ) == 2 );   /* NE, 1-based */
++    /* The generic pad still reports Guide as its eleventh button. */
++    {
++        const struct hidpad_identity *gen = hidpad_identity_from_env( "generic" );
++        struct parsed g;
++        parse( gen, &g );
++        pad.buttons = HIDPAD_XI_GUIDE;
++        len = hidpad_input_report( gen, &pad, &st, 0, r );
++        assert( buttons( &g, r, len ) == 1u << 10 );
++        free( g.pre );
++    }
++    free( p.pre );
++}
++
+ static void check_transport( void )
+ {
+     struct winios_hidpad pad = {0}, got;
+@@ -374,6 +451,7 @@ int main( void )
+     check_ids();
+     check_dualsense();
+     check_generic();
++    check_xbox360();
+     check_transport();
+     return 0;
+ }
+@@ -626,6 +704,20 @@ int main( void )
+     assert( n && strstr( n->values, "Mfg=sz:Madeira;" ) );
+     assert( find( CCS "\\Control\\DeviceClasses\\{4d1e55b2-f16f-11cf-88cb-001111000030}\\##?#HID#VID_1209&PID_4D47"
+                   "#9&4d616465&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}\\#\\Control" ) );
++
++    /* Xbox 360: the instance and the interface carry IG_00, where setupapi,
++     * raw input and WMI's Win32_PnPEntity read it. */
++    reset();
++    setenv( "MADEIRA_HIDPAD", "xbox360", 1 );
++    strcpy( live_link, "\\??\\HID#VID_045E&PID_028E&IG_00#9&4d616465&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}" );
++    ios_hidpad_publish();
++    assert( log_lines == 1 && strstr( last_log, "(4/4 keys)" ) && strstr( last_log, "xbox360 045E:028E" ) );
++    n = find( CCS "\\Enum\\HID\\VID_045E&PID_028E&IG_00\\9&4d616465&0&0000" );
++    assert( n && strstr( n->values, "Mfg=sz:Microsoft;" ) && strstr( n->values, "DeviceDesc=sz:HID-compliant game controller;" ) );
++    assert( strstr( n->values, "HardwareID=multi:HID\\VID_045E&PID_028E&REV_0114&IG_00|HID\\VID_045E&PID_028E&IG_00|" ) );
++    n = find( CCS "\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_045E&PID_028E&IG_00"
++              "#9&4d616465&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}" );
++    assert( n && !strcmp( n->values, "DeviceInstance=sz:HID\\VID_045E&PID_028E&IG_00\\9&4d616465&0&0000;" ) );
+     return 0;
+ }
+ '''
+@@ -657,6 +749,6 @@ with tempfile.TemporaryDirectory(prefix='madeira-hidpad-') as tmp:
+         objs.append(str(obj))
+     subprocess.run([cc, *objs, '-pthread', '-o', str(binary)], check=True)
+     subprocess.run([str(binary)], check=True)
+-print('PASS: DualSense and generic descriptors through Wine hidparse + hid.dll, '
++print('PASS: DualSense, generic and Xbox 360 descriptors through Wine hidparse + hid.dll, '
+       'sticks/triggers/buttons/hat/touch/motion/battery, feature and output reports, transport, '
+       'registry entries (level by level, volatile, only for the device that exists)')
+-- 
+2.43.0
+

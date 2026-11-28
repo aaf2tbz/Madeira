@@ -1,0 +1,674 @@
+From 66f7685d808a8b33ad148802f604bab0e0e1791d Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Thu, 12 Nov 2026 02:39:47 +0000
+Subject: [PATCH 07/19] ntdll iOS: Ubisoft Connect's Chromium: process-count
+ switches for upc.exe, and a two-byte libcef.dll change for listed builds
+ (MADEIRA_UBI_CEF)
+
+Madeira has Chromium models for Steam's webhelper, Social Club's helper
+and the EA app; this one is for Ubisoft Connect's browser, upc.exe
+(CEF 135, 32-bit). With Chromium's defaults the launcher needs more
+32-bit processes than the session has guest windows; a single-process
+browser stops in a fatal mojo CHECK, and a refused helper aborts
+Chromium ("GPU process isn't usable").
+
+- process_ios.c: upc.exe without --type= gets --in-process-gpu
+  --disable-site-isolation-trials --renderer-process-limit=1
+  --disable-component-update and V8 --jitless (MADEIRA_JITLESS = 0 keeps
+  the JIT), each only if its command line lacks it. Helpers are left
+  alone and never refused.
+- virtual_ios.c: Ubisoft's CEF runs with
+  cef_settings_t.command_line_args_disabled set, so BasicStartupComplete
+  rebuilds the command line from the program name and drops every
+  switch. For a libcef.dll build listed in ios_ubi_cef_builds
+  (TimeDateStamp, SizeOfImage, RVA and the ten bytes there; today client
+  175.0.13393's) the je of that check becomes nop; jmp, same target, in
+  the process's own view at image-map time, before the section
+  protections and the pool copy. Only an i386 libcef.dll in upc.exe
+  without --type=. Any other build is left alone and logged; a new
+  release is one more table row once its site is checked. Like the
+  Social Club model it edits a third-party module in memory; nothing on
+  disk changes and no sign-in, ownership or licence check is involved.
+
+On by default, as the Social Club model is: both act only on Ubisoft
+Connect's browser. env.MADEIRA_UBI_CEF = 0 turns both off; read at each
+start, cleared at the session end.
+
+tests/host/check-ubi-cef.py runs the production code (ASan/UBSan): the
+browser's command line for each case, which process is the browser, and
+the locator and change on synthetic PE32 images (the listed build found
+and exactly two bytes changed; every mismatch and truncation leaves it
+alone); with UBI_LIBCEF_PATH set, a real libcef.dll too.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift |   1 +
+ app/Madeira/WineProcessBridge.m           |   2 +-
+ build/ntdll-unix/process_ios.c            | 118 +++++++++++
+ build/ntdll-unix/virtual_ios.c            | 171 +++++++++++++++
+ build/tools/gen-config-catalog.py         |  11 +
+ tests/host/check-ubi-cef.py               | 240 ++++++++++++++++++++++
+ 6 files changed, 542 insertions(+), 1 deletion(-)
+ create mode 100755 tests/host/check-ubi-cef.py
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 1b10a03..13444e8 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -783,6 +783,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_SRV_FGETPATH", title: "Name opened files with one call (server)", kind: .bool, defaultValue: "0", category: "Wine core (ntdll)", note: "1: the Wine server takes the path of a file it has just opened from its descriptor (fcntl F_GETPATH) instead of realpath, which checks the path one folder at a time (~0.5 ms a file on the device). Same resolved path; realpath stays the fallback. For games that open many files a second (Horizon Zero Dawn's shader cache in its menu). Off (default): realpath as before. Read at each launch; a later game of the same app run does not inherit it.", choices: [], sources: ["app/Madeira/WineProcessBridge.m", "build/wineserver/fd_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_STUCK_CHECK", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "ml1288: MADEIRA_STUCK_CHECK=0 turns off the check that completes a store stuck across a 16 KB page.", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_TLS_X64", title: "", kind: .bool, defaultValue: "0", category: "Wine core (ntdll)", note: "x64 fast path for TlsGetValue (kernelbase). Default off (experimental). 1: a TLS index below 64 is read in the x64 JIT code, without a round trip into native code. Read when a 64-bit program starts.", choices: [], sources: ["wine/dlls/ntdll/cs_x64_fastpath.c"]),
++        ConfigOption(key: "env.MADEIRA_UBI_CEF", title: "Ubisoft Connect's Chromium: fewer processes", kind: .bool, defaultValue: "1", category: "Wine core (ntdll)", note: "On by default: Ubisoft Connect's browser process (upc.exe) gets --in-process-gpu --disable-site-isolation-trials --renderer-process-limit=1 --disable-component-update and V8 --jitless (MADEIRA_JITLESS = 0 keeps V8's JIT) where its command line lacks them, and its libcef.dll is changed in memory (two bytes, known builds only; any other is left alone and logged) so it keeps them instead of discarding its command line; with Chromium's defaults the launcher needs more 32-bit windows than the session has. Its helper processes are not refused. 0 turns both off; logged as [ubi-cef].", choices: [], sources: ["build/ntdll-unix/process_ios.c", "build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_UNIX_EXIT_ROUTE", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "MADEIRA_UNIX_EXIT_ROUTE=0: a fatal unix-side error calls plain (shimmed) exit() again (ml1310)", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_VCRT_ARM64_KEY", title: "ARM64 Visual C++ runtime marker", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "Default empty: nothing written. 1 (or a version such as 14.50.35717): the session has the ARM64 Visual C++ 2015-2022 redistributable's Installed marker (volatile keys; one the prefix has is left alone), for an Unreal bootstrap program that sees an ARM64 machine and stops asking for that redistributable (exit 0x2329). Read at session start.", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_VK_DIAGNOSTICS", title: "", kind: .text, defaultValue: "", category: "Wine core (ntdll)", note: "", choices: [], sources: ["build/vulkan-ios/backend.c"]),
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 19a0e5a..af9ad62 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2768,7 +2768,7 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE");   /* a game's hook-zone and self-write choices end with its session */
+         /* the code-buffer policy and the launched program's folder are per launch */
+         unsetenv("MADEIRA_POOL_CARVE_MERGE"); unsetenv("MADEIRA_POOL_CODE_FOREGROUND"); unsetenv("MADEIRA_GAME_FOLDER");
+-        unsetenv("MADEIRA_KILL_REAP");         /* a game's teardown rule is its own */
++        unsetenv("MADEIRA_KILL_REAP"); unsetenv("MADEIRA_UBI_CEF");   /* a game's teardown rule, and its 0, are its own */
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+         /* madeira-bcd: the server's per-launch switches end with the session */
+diff --git a/build/ntdll-unix/process_ios.c b/build/ntdll-unix/process_ios.c
+index 8ae0b05..d53d0de 100644
+--- a/build/ntdll-unix/process_ios.c
++++ b/build/ntdll-unix/process_ios.c
+@@ -1681,6 +1681,68 @@ static int sc_browser_cmdline( const WCHAR *cl, int cl_len, int jitless, const c
+     out[o] = 0;
+     return o;
+ }
++
++/* Ubisoft Connect's Chromium (on unless env.MADEIRA_UBI_CEF = 0), like Steam's and Social Club's models.
++ *
++ * upc.exe is CEF 135's browser process (32-bit libcef.dll, no --type=); it starts UplayWebCore.exe gpu-process, utility and
++ * renderer children (one renderer per browser view), and every 32-bit process needs one of the session's 4 GB guest windows.
++ * Unlike Steam's webhelper, Social Club's helper and the EA app, which run --single-process, this browser keeps its helpers
++ * (--single-process stops in a fatal mojo CHECK in this CEF, and a refused helper makes Chromium abort: "GPU process isn't
++ * usable") and only gets Chromium's process-count switches:
++ *   --in-process-gpu                  no GPU process (also none for the DX12/Vulkan info collection)
++ *   --disable-site-isolation-trials   with --renderer-process-limit=1: one renderer process for every view
++ *   --renderer-process-limit=1
++ *   --js-flags=--jitless              V8 without JIT (unless MADEIRA_JITLESS=0); the browser passes it to its renderers
++ *   --disable-component-update        no component updater, so no Unzipper utility process for it
++ * A switch the command line already carries is left as it is; a command line with a bare "--" is not touched (Chromium stops
++ * reading switches there). Ubisoft's libcef.dll drops the browser's whole command line when its
++ * cef_settings_t.command_line_args_disabled is set; virtual_ios.c ios_ubi_cef_patch keeps it for the builds it knows. */
++enum { UBI_NOT_CEF = 0, UBI_BROWSER = 1, UBI_HELPER = 2 };
++enum { UBI_IN_PROCESS_GPU = 1, UBI_SITE_ISOLATION = 2, UBI_RENDERER_LIMIT = 4, UBI_NO_COMPONENT_UPDATE = 8,
++       UBI_JITLESS_ADDED = 16, UBI_OWN_JS_FLAGS = 32 };
++
++/* upc.exe without --type= is the browser (also `upc.exe ... -upc_game_starter`, a full CEF browser of its own);
++ * UplayWebCore.exe, or upc.exe with --type=, is a helper, left alone. */
++static int ubi_cef_kind( const WCHAR *image, int image_len, const WCHAR *cl, int cl_len )
++{
++    if (ios_image_name_is( image, image_len, "uplaywebcore.exe" )) return UBI_HELPER;
++    if (!ios_image_name_is( image, image_len, "upc.exe" )) return UBI_NOT_CEF;
++    return sc_switch_end( cl, cl_len, "--type=" ) >= 0 ? UBI_HELPER : UBI_BROWSER;
++}
++
++/* The browser's new command line, written to `out` (`cap` WCHARs with the NUL): `cl` with each missing switch of the list
++ * above appended. Returns the length and the UBI_* bits in *how, -1 when `cap` is too small, -2 when `cl` has a bare "--". */
++static int ubi_cef_cmdline( const WCHAR *cl, int cl_len, int jitless, WCHAR *out, int cap, int *how )
++{
++    static const struct { const char *sw, *add; int bit; } list[] = {
++        { "--in-process-gpu",               " --in-process-gpu",               UBI_IN_PROCESS_GPU },
++        { "--disable-site-isolation-trials", " --disable-site-isolation-trials", UBI_SITE_ISOLATION },
++        { "--renderer-process-limit=",      " --renderer-process-limit=1",     UBI_RENDERER_LIMIT },
++        { "--disable-component-update",     " --disable-component-update",     UBI_NO_COMPONENT_UPDATE },
++    };
++    int o = 0, k, i;
++    const char *add;
++
++    *how = 0;
++    if (cl_len < 0) return -1;
++    if (sc_switch_end( cl, cl_len, "--" ) >= 0) return -2;
++    if (cap < cl_len + 1 + 140 + 24) return -1;
++    for (k = 0; k < cl_len; k++) out[o++] = cl[k];
++    for (i = 0; i < (int)(sizeof(list) / sizeof(list[0])); i++)
++    {
++        if (sc_switch_end( cl, cl_len, list[i].sw ) >= 0) continue;
++        for (add = list[i].add; *add; add++) out[o++] = (WCHAR)*add;
++        *how |= list[i].bit;
++    }
++    if (sc_switch_end( cl, cl_len, "--js-flags=" ) >= 0) *how |= UBI_OWN_JS_FLAGS;
++    else if (jitless)
++    {
++        for (add = " --js-flags=--jitless"; *add; add++) out[o++] = (WCHAR)*add;
++        *how |= UBI_JITLESS_ADDED;
++    }
++    out[o] = 0;
++    return o;
++}
+ #endif
+ 
+ /**********************************************************************
+@@ -2449,6 +2511,62 @@ NTSTATUS WINAPI NtCreateUserProcess( HANDLE *process_handle_ptr, HANDLE *thread_
+     }
+ 
+ 
++    /* Ubisoft Connect's Chromium -- see ubi_cef_kind. env.MADEIRA_UBI_CEF = 0 turns it off. After the conhost
++     * gate, outside the MADEIRA_CHILD_ARGS span that tests/host/check-child-args-crashpad.py compiles. */
++    {
++        const char *ubi = getenv( "MADEIRA_UBI_CEF" );
++        int kind = !(ubi && ubi[0] == '0' && !ubi[1])
++                 ? ubi_cef_kind( params->ImagePathName.Buffer, params->ImagePathName.Length / sizeof(WCHAR),
++                                 params->CommandLine.Buffer, params->CommandLine.Length / sizeof(WCHAR) )
++                 : UBI_NOT_CEF;
++        if (kind == UBI_BROWSER)
++        {
++            const char *jl = getenv( "MADEIRA_JITLESS" );
++            int cl_len = params->CommandLine.Length / sizeof(WCHAR), how = 0, o = -1, cap = cl_len + 200;
++            WCHAR *nbuf = malloc( cap * sizeof(WCHAR) );   /* leaks once per launch, as above */
++
++            if (nbuf) o = ubi_cef_cmdline( params->CommandLine.Buffer, cl_len, !(jl && jl[0] == '0'), nbuf, cap, &how );
++            if (o >= 0)
++            {
++                char tail[136];
++
++                params->CommandLine.Buffer = nbuf;
++                params->CommandLine.Length = o * sizeof(WCHAR);
++                params->CommandLine.MaximumLength = params->CommandLine.Length + sizeof(WCHAR);
++                {   /* the tail of the redacted line, as [proc-gate]'s cmdline-tail */
++                    size_t tcap = 2 * (size_t)o + 64, sn = 0;
++                    unsigned short *shown = malloc( tcap * sizeof(*shown) );
++                    int tstart, ti = 0;
++
++                    if (shown)
++                    {
++                        sn = madeira_redact_line_w( (const unsigned short *)nbuf, (size_t)o, shown, tcap );
++                        tstart = sn > 128 ? (int)sn - 128 : 0;
++                        for (; ti + tstart < (int)sn && ti < 135; ti++)
++                            tail[ti] = (shown[tstart + ti] >= 0x20 && shown[tstart + ti] < 0x7f) ? (char)shown[tstart + ti] : '?';
++                        free( shown );
++                    }
++                    tail[ti] = 0;
++                }
++                dprintf( 2, "[ubi-cef] upc.exe browser: appended%s%s%s%s; V8 %s (a switch the command line had stays as it was; "
++                            "its helpers are not refused)\n",
++                         (how & UBI_IN_PROCESS_GPU) ? " --in-process-gpu" : "",
++                         (how & UBI_SITE_ISOLATION) ? " --disable-site-isolation-trials" : "",
++                         (how & UBI_RENDERER_LIMIT) ? " --renderer-process-limit=1" : "",
++                         (how & UBI_NO_COMPONENT_UPDATE) ? " --disable-component-update" : "",
++                         (how & UBI_JITLESS_ADDED) ? "--jitless (MADEIRA_JITLESS=0 turns it off)"
++                         : (how & UBI_OWN_JS_FLAGS) ? "flags left as the command line has them" : "JIT (MADEIRA_JITLESS=0)" );
++                dprintf( 2, "[ubi-cef] cmdline-tail: ...%s\n", tail );
++            }
++            else
++            {
++                free( nbuf );
++                dprintf( 2, "[ubi-cef] upc.exe browser: command line NOT rewritten (%s) -- it runs with Chromium's defaults\n",
++                         o == -2 ? "it has a bare --" : "no memory or room" );
++            }
++        }
++    }
++
+     /* madeira-bcd: a console's conhost.exe starts without a window (see
+      * console_headless_cmdline); env.MADEIRA_CONSOLE_WINDOW=1 keeps it. */
+     {
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index b215d56..6a97ab1 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -17055,6 +17055,175 @@ static void ios_sc_render_handler_patch( char *base, SIZE_T total_size, const IM
+              ipc_split ? "separate renderer IPC manager installed; renderer channels retained" : "IPC split disabled" );
+ }
+ 
++/* [ubi-cef] Ubisoft Connect's libcef.dll keeps the browser's command line (on unless env.MADEIRA_UBI_CEF = 0, which also turns
++ * off process_ios.c's switches). Like [sc-rph] above, this edits a third-party module in memory, and only for a build listed
++ * in ios_ubi_cef_builds.
++ *
++ * upc.exe, Ubisoft Connect's CEF browser, runs with cef_settings_t.command_line_args_disabled set, so CEF's
++ * ChromeMainDelegateCef::BasicStartupComplete (chrome_main_delegate_cef.cc, the branch for a process without --type=)
++ * rebuilds the global command line from the program name alone and clears its switch map: none of process_ios.c
++ * ubi_cef_cmdline's switches takes effect, and the launcher needs more 32-bit processes than the session has guest windows.
++ * In 32-bit libcef.dll the check is
++ *     83 7R 38 00          cmp dword [reg+0x38], 0     ; settings_->command_line_args_disabled (cef_settings_t +0x38)
++ *     0f 84 rel32          je   skip                   ; taken when the flag is 0: the discard is skipped
++ * and the target of the je starts with the next two reads of the same settings object
++ *     8b ?? 04  83 7R 0c 00    mov r, [reg+4] ; cmp dword [reg+0xc], 0     ; no_sandbox, browser_subprocess_path.length
++ * The je's "0f 84" becomes "90 e9" (nop; jmp rel32, same target and length; the two bytes hold no relocation), so the discard
++ * never runs. Only the process's own view changes, at image-map time, before the section protections, the JIT-pool copy and
++ * any execution of the page, so no code-cache invalidation is involved. It applies only to an i386 image named libcef.dll
++ * (file name and export name), only in upc.exe without --type= (a helper never runs the branch; other programs' libcef.dll is
++ * left alone), and only to a listed build (TimeDateStamp, SizeOfImage, RVA) whose ten bytes at the RVA are the table's and,
++ * with the je's target, match the pattern above. Any other build is left as it is and logged: a new Ubisoft Connect release
++ * is one more table row once its site has been checked. */
++/* ubi-cef-test:begin */
++#define IOS_UBI_CEF_SITE 10u
++
++/* The libcef.dll builds whose site has been checked, each with the ten bytes expected there (cmp dword [reg+0x38], 0;
++ * je rel32): Ubisoft Connect 175.0.13393 (CEF 135). */
++static const struct { unsigned int stamp, image_size, rva; unsigned char bytes[IOS_UBI_CEF_SITE]; } ios_ubi_cef_builds[] =
++{
++    { 0x67f4497d, 0x0bc62000, 0x287464, { 0x83, 0x78, 0x38, 0x00, 0x0f, 0x84, 0xb1, 0x00, 0x00, 0x00 } },
++};
++
++static unsigned int ios_ubi_le32( const unsigned char *p )
++{
++    return p[0] | ((unsigned int)p[1] << 8) | ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
++}
++
++/* Is the last path component of [path, path+len) `want` (lower case ASCII), any case? */
++static int ios_ubi_leaf_is( const WCHAR *path, size_t len, const char *want )
++{
++    size_t base = 0, k, n = strlen( want );
++
++    if (!path) return 0;
++    for (k = 0; k < len; k++) if (path[k] == '\\' || path[k] == '/') base = k + 1;
++    if (len - base != n) return 0;
++    for (k = 0; k < n; k++)
++    {
++        WCHAR c = path[base + k];
++        if (c >= 'A' && c <= 'Z') c += 32;
++        if (c != (WCHAR)want[k]) return 0;
++    }
++    return 1;
++}
++
++/* The calling process is the Ubisoft Connect browser: image upc.exe, a command line that has no "--type=". */
++static int ios_ubi_cef_browser_process( const WCHAR *image, size_t image_len, const WCHAR *cl, size_t cl_len )
++{
++    static const char typesw[] = "--type=";
++    size_t k, j;
++
++    if (!cl || !cl_len || !ios_ubi_leaf_is( image, image_len, "upc.exe" )) return 0;
++    for (k = 0; k + sizeof(typesw) - 1 <= cl_len; k++)
++    {
++        for (j = 0; j < sizeof(typesw) - 1; j++) if (cl[k + j] != (WCHAR)typesw[j]) break;
++        if (j == sizeof(typesw) - 1) return 0;
++    }
++    return 1;
++}
++
++/* Is the check at code[at..]? `code` is len bytes of one section's memory. */
++static int ios_ubi_cef_match( const unsigned char *code, size_t len, size_t at )
++{
++    unsigned int rel, r;
++    size_t tgt;
++
++    if (at > len || len - at < IOS_UBI_CEF_SITE) return 0;
++    if (code[at] != 0x83 || (code[at + 1] & 0xf8) != 0x78 || code[at + 1] == 0x7c ||
++        code[at + 2] != 0x38 || code[at + 3] != 0x00) return 0;     /* cmp dword [reg+0x38], 0 */
++    if (code[at + 4] != 0x0f || code[at + 5] != 0x84) return 0;     /* je rel32 */
++    rel = ios_ubi_le32( code + at + 6 );
++    if (rel < 0x40 || rel > 0x400) return 0;                        /* the discard block is short and lies ahead */
++    tgt = at + IOS_UBI_CEF_SITE + rel;
++    if (tgt > len || len - tgt < 7) return 0;
++    r = code[at + 1] & 7;
++    return code[tgt] == 0x8b && (code[tgt + 1] & 0xc7) == (0x40u | r) && code[tgt + 2] == 0x04 &&
++           code[tgt + 3] == 0x83 && code[tgt + 4] == (0x78u | r) && code[tgt + 5] == 0x0c && code[tgt + 6] == 0x00;
++}
++
++/* Find the check in `view` (the mapped image, RVA == offset, `view_size` bytes). NULL on success, with *site the RVA of
++ * the cmp; otherwise the reason nothing is to be changed. */
++static const char *ios_ubi_cef_locate( const unsigned char *view, size_t view_size, unsigned int *site )
++{
++    static const char name[] = "libcef.dll";
++    const unsigned char *pe;
++    unsigned int lfanew, nsec, optsize, stamp, soi, exp_rva, name_rva, k;
++
++    if (!view || view_size < 0x200 || view[0] != 'M' || view[1] != 'Z') return "no MZ header";
++    lfanew = ios_ubi_le32( view + 0x3c );
++    if (lfanew < 0x40 || lfanew > 0x400 || (size_t)lfanew + 0x100 > view_size) return "PE header out of range";
++    pe = view + lfanew;
++    if (pe[0] != 'P' || pe[1] != 'E' || pe[2] || pe[3]) return "no PE signature";
++    if ((pe[4] | (pe[5] << 8)) != 0x014c || (pe[0x18] | (pe[0x19] << 8)) != 0x010b) return "not a 32-bit x86 image";
++    if (!((pe[0x16] | (pe[0x17] << 8)) & 0x2000)) return "not a DLL";
++    nsec = pe[6] | (pe[7] << 8);
++    optsize = pe[0x14] | (pe[0x15] << 8);
++    stamp = ios_ubi_le32( pe + 8 );
++    soi = ios_ubi_le32( pe + 0x50 );
++    if (!nsec || nsec > 96 || optsize < 0x78 + 8 || (size_t)lfanew + 0x18 + optsize + 40u * nsec > view_size)
++        return "section table out of range";
++    exp_rva = ios_ubi_le32( pe + 0x78 );
++    if (!exp_rva || (size_t)exp_rva + 0x10 > view_size) return "no export directory";
++    name_rva = ios_ubi_le32( view + exp_rva + 0x0c );
++    if (!name_rva || (size_t)name_rva + sizeof(name) > view_size) return "no export name";
++    for (k = 0; k < sizeof(name); k++)
++    {
++        unsigned char c = view[name_rva + k];
++        if (c >= 'A' && c <= 'Z') c += 32;
++        if (c != (unsigned char)name[k]) return "export name is not libcef.dll";
++    }
++
++    for (k = 0; k < sizeof(ios_ubi_cef_builds) / sizeof(ios_ubi_cef_builds[0]); k++)
++    {
++        unsigned int rva = ios_ubi_cef_builds[k].rva;
++
++        if (stamp != ios_ubi_cef_builds[k].stamp || soi != ios_ubi_cef_builds[k].image_size) continue;
++        if ((size_t)rva + IOS_UBI_CEF_SITE > view_size || memcmp( view + rva, ios_ubi_cef_builds[k].bytes, IOS_UBI_CEF_SITE ) ||
++            !ios_ubi_cef_match( view, view_size, rva )) return "a known build, but its bytes differ";
++        *site = rva;
++        return NULL;
++    }
++    return "not a known libcef.dll build (ios_ubi_cef_builds)";
++}
++
++/* The change: je -> nop; jmp (the same six bytes, the same target). 1 when made. */
++static int ios_ubi_cef_apply( unsigned char *view, unsigned int site )
++{
++    if (view[site + 4] != 0x0f || view[site + 5] != 0x84) return 0;
++    view[site + 4] = 0x90;
++    view[site + 5] = 0xe9;
++    return 1;
++}
++/* ubi-cef-test:end */
++
++static void ios_ubi_cef_patch( char *base, SIZE_T total_size, const IMAGE_NT_HEADERS *nt, const UNICODE_STRING *nt_name )
++{
++    const char *e = getenv( "MADEIRA_UBI_CEF" );   /* read at each libcef.dll mapping, so it is the session's own */
++    PEB *peb;
++    RTL_USER_PROCESS_PARAMETERS *pp;
++    unsigned int site = 0;
++    const char *why;
++
++    if ((e && e[0] == '0' && !e[1]) || !nt_name || !nt_name->Buffer || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386) return;
++    if (!ios_ubi_leaf_is( nt_name->Buffer, nt_name->Length / sizeof(WCHAR), "libcef.dll" )) return;
++    peb = ios_jit_current_peb();
++    pp = peb ? peb->ProcessParameters : NULL;
++    if (!pp || !pp->ImagePathName.Buffer ||
++        !ios_ubi_cef_browser_process( pp->ImagePathName.Buffer, pp->ImagePathName.Length / sizeof(WCHAR),
++                                      pp->CommandLine.Buffer, pp->CommandLine.Length / sizeof(WCHAR) ))
++        return;   /* a helper or another program's libcef.dll: left alone */
++    if ((why = ios_ubi_cef_locate( (const unsigned char *)base, total_size, &site )))
++    {
++        dprintf( 2, "[ubi-cef] libcef.dll at %p not patched: %s -- upc.exe's CEF drops the Chromium switches "
++                    "(the launcher then needs more guest windows than the session has)\n", base, why );
++        return;
++    }
++    if (!ios_ubi_cef_apply( (unsigned char *)base, site )) return;
++    dprintf( 2, "[ubi-cef] libcef.dll at %p: the command-line discard of upc.exe's CEF (cef_settings_t."
++                "command_line_args_disabled, RVA 0x%x, a known build) is skipped: je -> nop; jmp, two bytes "
++                "(MADEIRA_UBI_CEF=0 leaves upc.exe alone)\n", base, site );
++}
++
+ /* Does the calling pseudo-process have socialclub.dll mapped? The table is read
+  * under the pool lock, the images' export names outside it (the caller holds
+  * virtual_mutex, so none of this process's images can be unmapped meanwhile). */
+@@ -26872,6 +27041,8 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     }
+     /* madeira-bcd: [sc-rph], before the protections and the JIT-pool copy. */
+     ios_sc_render_handler_patch( ptr, total_size, nt, sec, nt_name );
++    /* [ubi-cef], same place: on unless env.MADEIRA_UBI_CEF = 0 (see ios_ubi_cef_patch). */
++    ios_ubi_cef_patch( ptr, total_size, nt, nt_name );
+     /* [fex-vmeta], likewise (opt-in, ignore-volatile-metadata). */
+     ios_ignore_volatile_metadata( ptr, total_size, nt, (ULONG_PTR)image_info->base, nt_name );
+ 
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 71f8389..65a7386 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -884,6 +884,17 @@ OVERLAY = {
+                 "note": "With pool-low on: how much of the free run below the executable window stays free for "
+                         "programs that load there (child processes' main executables). A run with a free run at "
+                         "least this large below it keeps none. 128 by default."},
++    # Ubisoft Connect's Chromium (CEF 135, 32-bit): process-count switches for upc.exe, and the libcef.dll change that keeps them.
++    "env.MADEIRA_UBI_CEF": {"category": "Wine core (ntdll)", "title": "Ubisoft Connect's Chromium: fewer processes",
++                "kind": "bool", "default": "1",
++                "note": "On by default: Ubisoft Connect's browser process (upc.exe) gets --in-process-gpu "
++                        "--disable-site-isolation-trials --renderer-process-limit=1 --disable-component-update and V8 "
++                        "--jitless (MADEIRA_JITLESS = 0 keeps V8's JIT) where its command line lacks them, and its "
++                        "libcef.dll is changed in memory (two bytes, known builds only; any other is left alone and logged) "
++                        "so it keeps them instead of discarding its command line; with Chromium's defaults the launcher "
++                        "needs more 32-bit windows than the session has. Its helper processes are not refused. 0 turns "
++                        "both off; logged as [ubi-cef].",
++                "sources": ["build/ntdll-unix/process_ios.c", "build/ntdll-unix/virtual_ios.c"]},
+     "env.MADEIRA_SC_CEF": {"category": "Wine core (ntdll)", "title": "Social Club's Chromium in one process",
+                 "kind": "bool", "default": "1",
+                 "note": "On by default; 0 turns it off. SocialClubHelper.exe runs --single-process with "
+diff --git a/tests/host/check-ubi-cef.py b/tests/host/check-ubi-cef.py
+new file mode 100755
+index 0000000..7150cc2
+--- /dev/null
++++ b/tests/host/check-ubi-cef.py
+@@ -0,0 +1,240 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""env.MADEIRA_UBI_CEF (on unless 0): Ubisoft Connect's browser upc.exe gets Chromium's process-count switches and keeps them.
++
++Every 32-bit process needs its own guest window, so NtCreateUserProcess adds the switches to the browser's command line
++(process_ios.c ubi_cef_cmdline). Ubisoft's libcef.dll discards that command line, so for a build listed in ios_ubi_cef_builds
++virtual_ios.c ios_ubi_cef_patch turns the je that does it into nop; jmp, in the process's own view.
++
++Checks (the production functions cut from the source into one harness, -Wall -Wextra -Werror, ASan + UBSan):
++  1. ubi_cef_kind: upc.exe without --type= is the browser, upc.exe --type= and UplayWebCore.exe are helpers, others not CEF;
++     ubi_cef_cmdline: a plain line gets exactly the five switches, a line that has some gets only the missing ones, its own
++     --js-flags= gets no --jitless, jitless 0 adds none, a bare "--" gives -2, a too-small buffer -1;
++  2. ios_ubi_cef_locate + ios_ubi_cef_apply on a synthetic PE32 DLL: the listed build (export name, stamp, size, the bytes at
++     the site and at the jump target) is located and exactly 0f 84 -> 90 e9 changes; any one of those wrong, PE32+, x64 or
++     not a DLL: nothing located or changed; truncated headers and views: nothing located, no read past the view;
++     ios_ubi_cef_browser_process: upc.exe without --type= only; with UBI_LIBCEF_PATH=<a 32-bit libcef.dll> (only read) the
++     listed build is accepted at RVA 0x287464 and two bytes change;
++  3. wiring: the call right after ios_sc_render_handler_patch in map_image_into_view, before the section protections; the
++     switch read with getenv at each call, off only for exactly "0", in both files; the [ubi-cef] tail goes through
++     madeira_redact_line_w; the catalog (default 1), the session end; no MADEIRA_UBI_CEF_FLAGS in build/ntdll-unix.
++Not covered: running the NtCreateUserProcess block and ios_ubi_cef_patch (neither file builds on a host; checked as text), a
++real libcef.dll unless UBI_LIBCEF_PATH is set, and how FEX and Chromium then behave.
++Needs a C compiler.
++"""
++from pathlib import Path
++import os, re, shutil, struct, subprocess, sys, tempfile
++
++root = Path(__file__).resolve().parents[2]
++proc = (root / "build/ntdll-unix/process_ios.c").read_text()
++virt = (root / "build/ntdll-unix/virtual_ios.c").read_text()
++cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
++ok = True
++
++
++def check(what, cond, detail=""):
++    global ok
++    print(("PASS: " if cond else "FAIL: ") + what + (("\n      " + str(detail)[:1500]) if detail and not cond else ""))
++    ok = ok and bool(cond)
++
++
++def cut(text, start, end="\n}\n"):
++    at = text.index(start)
++    return text[at:text.index(end, at) + len(end)]
++
++
++# ---- the harness: the production code, driven by stdin lines (one output line each) --------------------------------
++code = "".join(cut(proc, s, ";\n") for s in ("enum { UBI_NOT_CEF = 0", "enum { UBI_IN_PROCESS_GPU = 1"))
++code += "".join(cut(proc, s) for s in ("static int ios_image_name_is(", "static int sc_switch_end(",
++                                       "static int ubi_cef_kind(", "static int ubi_cef_cmdline("))
++code += virt[virt.index("/* ubi-cef-test:begin */"):virt.index("/* ubi-cef-test:end */")]
++MAIN = r"""
++static WCHAR *wide( const char *s, size_t n )   /* exactly n WCHARs, no NUL: a read past them is reported */
++{ WCHAR *w = malloc( (n ? n : 1) * sizeof(WCHAR) ); for (size_t i = 0; i < n; i++) w[i] = (unsigned char)s[i]; return w; }
++static unsigned char *load( const char *path, size_t *n )   /* the whole file, in a buffer of exactly its size */
++{
++    FILE *f = fopen( path, "rb" );
++    unsigned char *b = f && !fseek( f, 0, SEEK_END ) && (*n = (size_t)ftell( f )) && !fseek( f, 0, SEEK_SET ) ? malloc( *n ) : NULL;
++    if (!b || fread( b, 1, *n, f ) != *n || fclose( f )) { perror( path ); exit( 2 ); }
++    return b;
++}
++static unsigned char *map_pe( const unsigned char *f, size_t fn, size_t *n )   /* headers, then each section at its RVA */
++{
++    unsigned int pe = ios_ubi_le32( f + 0x3c ), opt = f[pe + 0x14] | (f[pe + 0x15] << 8), nsec = f[pe + 6] | (f[pe + 7] << 8), i;
++    unsigned char *v = calloc( 1, *n = ios_ubi_le32( f + pe + 0x50 ) );
++    memcpy( v, f, ios_ubi_le32( f + pe + 0x54 ) );
++    for (i = 0; i < nsec; i++)
++    {
++        const unsigned char *s = f + pe + 0x18 + opt + 40 * i;
++        size_t vs = ios_ubi_le32( s + 8 ), va = ios_ubi_le32( s + 12 ), raw = ios_ubi_le32( s + 16 ), off = ios_ubi_le32( s + 20 );
++        size_t len = vs && vs < raw ? vs : raw;
++        if (off + len <= fn && va + len <= *n) memcpy( v + va, f + off, len );
++    }
++    return v;
++}
++int main( void )
++{
++    char line[4096], *f[4];
++    setvbuf( stdout, NULL, _IOLBF, 0 );   /* the lines before a sanitizer report stay */
++    while (fgets( line, sizeof(line), stdin ))
++    {
++        char *p = line;
++        int n = 0, how = 0, o, k;
++        unsigned int site = 0;
++        line[strcspn( line, "\n" )] = 0;
++        while (n < 4 && p) { f[n++] = p; if ((p = strchr( p, '|' ))) *p++ = 0; }
++        if (line[0] == 'K' || line[0] == 'B')   /* K|image|cmdline: ubi_cef_kind; B|image|cmdline: ios_ubi_cef_browser_process */
++        {
++            size_t il = strlen( f[1] ), cl = strlen( f[2] );
++            WCHAR *im = wide( f[1], il ), *c = wide( f[2], cl );
++            k = line[0] == 'B' ? ios_ubi_cef_browser_process( im, il, c, cl ) : ubi_cef_kind( im, (int)il, c, (int)cl );
++            puts( line[0] == 'B' ? (k ? "yes" : "no")
++                  : k == UBI_BROWSER ? "browser" : k == UBI_HELPER ? "helper" : k == UBI_NOT_CEF ? "not CEF" : "?" );
++            free( im ); free( c );
++        }
++        else if (line[0] == 'C')   /* C|jitless|room|cmdline: ubi_cef_cmdline into exactly length + room WCHARs */
++        {
++            int cl = (int)strlen( f[3] ), cap = cl + atoi( f[2] );
++            WCHAR *c = wide( f[3], cl ), *out = malloc( cap * sizeof(WCHAR) );
++            o = ubi_cef_cmdline( c, cl, atoi( f[1] ), out, cap, &how );
++            if (o < 0) printf( "%d", o );   /* else the new command line, its o characters and the NUL */
++            for (k = 0; k < o; k++) putchar( (char)out[k] );
++            puts( o >= 0 && out[o] ? " (no NUL)" : "" );
++            free( c ); free( out );
++        }
++        else if (line[0] == 'T')   /* T|view|from|to: the view's first m bytes, m in [from, to), each in a buffer of m bytes */
++        {
++            size_t full, m, located = 0;
++            unsigned char *v = load( f[1], &full ), *t;
++            for (m = strtoul( f[2], NULL, 0 ); m < strtoul( f[3], NULL, 0 ) && m <= full; m++, free( t ))
++                located += !ios_ubi_cef_locate( memcpy( t = malloc( m ? m : 1 ), v, m ), m, &site );
++            printf( "%zu located\n", located );
++            free( v );
++        }
++        else   /* V|view (RVA == offset) or P|PE file: locate, then apply as ios_ubi_cef_patch does; the changed bytes */
++        {
++            size_t fn, vn, changed = 0, i;
++            unsigned char *file = load( f[1], &fn ), *v = line[0] == 'P' ? map_pe( file, fn, &vn ) : (vn = fn, file), *copy;
++            const char *why;
++            if (v != file) free( file );   /* a real file: only its mapped view is kept */
++            copy = memcpy( malloc( vn ), v, vn );
++            if ((why = ios_ubi_cef_locate( v, vn, &site ))) printf( "none (%s)", why );
++            else printf( "0x%x %d", site, ios_ubi_cef_apply( v, site ) );
++            for (i = 0; i < vn; i++) if (v[i] != copy[i] && ++changed <= 4) printf( " %zx:%02x>%02x", i, copy[i], v[i] );
++            printf( " | %zu\n", changed );
++            free( v ); free( copy );
++        }
++    }
++    return 0;
++}
++"""
++
++# ---- a synthetic PE32 DLL as the loader maps it (RVA == offset) -----------------------------------------------------
++STAMP, SOI, RVA, REL = 0x67F4497D, 0x0BC62000, 0x287464, 0xB1   # the build ios_ubi_cef_builds lists; its je's rel32
++TARGET = bytes.fromhex("8b5804 83780c00")                        # the two reads the jump target starts with
++HIT = f"0x{RVA:x} 1 {RVA + 4:x}:0f>90 {RVA + 5:x}:84>e9 | 2"
++NONE = re.compile(r"none \(.+\) \| 0")
++
++
++def image(machine=0x14C, magic=0x10B, chars=0x2102, stamp=STAMP, soi=SOI, name=b"libcef.dll", rel=REL, target=TARGET):
++    v = bytearray(0x288000)
++    struct.pack_into("<2s58xI", v, 0, b"MZ", 0x80)                               # e_lfanew 0x80
++    struct.pack_into("<4sHHIIIHH", v, 0x80, b"PE\0\0", machine, 1, stamp, 0, 0, 0xE0, chars)
++    struct.pack_into("<H", v, 0x98, magic)
++    struct.pack_into("<I", v, 0x80 + 0x50, soi)
++    struct.pack_into("<II", v, 0x80 + 0x74, 16, 0x1000)                          # 16 data directories; exports at 0x1000
++    struct.pack_into("<8sIIIIIIHHI", v, 0x178, b".text", 0x286000, 0x2000, 0x286000, 0x2000, 0, 0, 0, 0, 0x60000020)
++    struct.pack_into("<I", v, 0x1000 + 0x0C, 0x1040)                             # the export directory's Name
++    v[0x1040:0x1041 + len(name)] = name + b"\0"
++    v[RVA:RVA + 10] = bytes.fromhex("83783800 0f84") + struct.pack("<I", rel)    # cmp dword [eax+0x38], 0; je rel32
++    v[RVA + 10 + rel:RVA + 17 + rel] = target
++    return bytes(v)
++
++
++ALL = " --in-process-gpu --disable-site-isolation-trials --renderer-process-limit=1 --disable-component-update"
++UPC = r'"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe"'
++BAD = {"a wrong TimeDateStamp": dict(stamp=STAMP + 1), "a wrong SizeOfImage": dict(soi=SOI + 0x1000),
++       "other bytes at the site (rel32)": dict(rel=REL + 1), "another jump target": dict(target=b"\x8b\x58\x08" + TARGET[3:]),
++       "PE32+": dict(magic=0x20B), "an x64 machine": dict(machine=0x8664), "not a DLL": dict(chars=0x0102),
++       "export name chrome_elf.dll": dict(name=b"chrome_elf.dll"), "export name libcef.dll2": dict(name=b"libcef.dll2")}
++CASES = [  # (what, input line, the output line or a pattern for it)
++    ("ubi_cef_kind: upc.exe without --type= is the browser", rf"K|C:\Ubisoft\UPC.EXE|{UPC} -upc_desktop_mode", "browser"),
++    ("ubi_cef_kind: upc.exe --type= is a helper", r"K|C:\x\upc.exe|upc.exe --type=renderer --lang=en-US", "helper"),
++    ("ubi_cef_kind: UplayWebCore.exe is a helper", r"K|C:\x\UplayWebCore.exe|UplayWebCore.exe --type=gpu-process", "helper"),
++    ("ubi_cef_kind: another image is not CEF", r"K|C:\x\UbisoftConnect.exe|UbisoftConnect.exe", "not CEF"),
++    ("ubi_cef_cmdline: a plain upc.exe line gets exactly the five switches", f"C|1|200|{UPC} -upc_desktop_mode",
++     f"{UPC} -upc_desktop_mode{ALL} --js-flags=--jitless"),
++    ("ubi_cef_cmdline: a line that has some keeps them and gets only the missing ones",
++     "C|1|200|upc.exe --renderer-process-limit=3 --in-process-gpu", "upc.exe --renderer-process-limit=3 --in-process-gpu"
++     " --disable-site-isolation-trials --disable-component-update --js-flags=--jitless"),
++    ("ubi_cef_cmdline: its own --js-flags= is kept, no --jitless", "C|1|200|upc.exe --js-flags=--max-old-space-size=64",
++     f"upc.exe --js-flags=--max-old-space-size=64{ALL}"),
++    ("ubi_cef_cmdline: jitless 0 adds no --jitless", "C|0|200|upc.exe -upc_desktop_mode", f"upc.exe -upc_desktop_mode{ALL}"),
++    ('ubi_cef_cmdline: a bare "--" gives -2', "C|1|200|upc.exe -a -- file", "-2"),
++    ("ubi_cef_cmdline: a too-small buffer gives -1", "C|1|100|upc.exe", "-1"),
++    ("ios_ubi_cef_browser_process: upc.exe without --type=", rf"B|C:\Ubisoft\upc.exe|{UPC} -upc_desktop_mode", "yes"),
++    ("ios_ubi_cef_browser_process: upc.exe --type=", r"B|C:\x\upc.exe|upc.exe --type=renderer", "no"),
++    ("ios_ubi_cef_browser_process: another image", r"B|C:\x\UplayWebCore.exe|UplayWebCore.exe", "no"),
++    ("the listed build is located at its RVA and exactly 0f 84 -> 90 e9 changes", "V|{tmp}/good.dll", HIT),
++    *((f"{what}: nothing located, nothing changed", f"V|{{tmp}}/bad{i}.dll", NONE) for i, what in enumerate(BAD)),
++    ("truncated headers: nothing located, no read past the view", "T|{tmp}/good.dll|0|0x1100", "0 located"),
++    ("a view that ends before the site or its target: nothing located", f"T|{{tmp}}/good.dll|{RVA}|{RVA + 17 + REL}", "0 located")]
++if os.environ.get("UBI_LIBCEF_PATH"):   # mapped in the harness; the file is only read
++    CASES.append((f"the real libcef.dll is accepted at RVA 0x{RVA:x}, exactly two bytes change",
++                  "P|" + os.environ["UBI_LIBCEF_PATH"], HIT))
++else:
++    print("SKIP: a real libcef.dll (set UBI_LIBCEF_PATH to a 32-bit libcef.dll; it is only read)")
++
++if not cc:
++    check("a C compiler for the host test", False)
++else:
++    with tempfile.TemporaryDirectory() as tmp:
++        (Path(tmp) / "good.dll").write_bytes(image())
++        for i, kw in enumerate(BAD.values()):
++            (Path(tmp) / f"bad{i}.dll").write_bytes(image(**kw))
++        c, exe = Path(tmp) / "ubi.c", Path(tmp) / "ubi"
++        c.write_text("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\ntypedef unsigned short WCHAR;\n" + code + MAIN)
++        r = subprocess.run([cc, "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
++                            "-fno-sanitize-recover=all", "-o", str(exe), str(c)], capture_output=True, text=True)
++        check("the harness compiles (-Wall -Wextra -Werror, ASan + UBSan)", r.returncode == 0, r.stderr)
++        if r.returncode == 0:
++            r = subprocess.run([str(exe)], input="".join(i.replace("{tmp}", tmp) + "\n" for _, i, _ in CASES),
++                               capture_output=True, text=True, env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
++            check("the harness runs without a sanitizer report", r.returncode == 0, f"exit status {r.returncode}\n{r.stderr}")
++            for (what, _, want), got in zip(CASES, r.stdout.splitlines() + [None] * len(CASES)):
++                check(what, got is not None and (want.fullmatch(got) if isinstance(want, re.Pattern) else got == want), got)
++
++# ---- wiring -----------------------------------------------------------------------------------------------------------
++mapper = cut(virt, "static NTSTATUS map_image_into_view(")
++call = re.search(r"\n\s*ios_sc_render_handler_patch\( ptr, total_size, nt, sec, nt_name \);\n(?:\s*/\*.*\*/\n)*"
++                 r"\s*ios_ubi_cef_patch\( ptr, total_size, nt, nt_name \);\n", mapper)
++check("ios_ubi_cef_patch is called once, right after ios_sc_render_handler_patch, before the section protections",
++      call is not None and mapper.count("ios_ubi_cef_patch(") == 1
++      and call.end() < mapper.index("set_vprot( view, ptr + sec[i].VirtualAddress") < mapper.index("mprotect_exec("))
++create = cut(proc, "NTSTATUS WINAPI NtCreateUserProcess(")
++block = create[create.rindex("{", 0, create.index('getenv( "MADEIRA_UBI_CEF" )')):]
++block = block[:block.index("\n    }\n")]
++for what, body in (("virtual_ios.c ios_ubi_cef_patch", cut(virt, "static void ios_ubi_cef_patch(")),
++                   ("process_ios.c NtCreateUserProcess", block)):
++    var = re.search(r'const char \*(\w+) = getenv\( "MADEIRA_UBI_CEF" \);', body)
++    check(f'{what}: the switch is read with getenv at each call, off only for exactly "0"',
++          var is not None and body.count('getenv( "MADEIRA_UBI_CEF" )') == 1
++          and not re.search(r"\bstatic\b", body.split("\n", 1)[1])
++          and re.search(r"\(\s*{0} && {0}\[0\] == '0' && !{0}\[1\]\s*\)".format(var.group(1)), body) is not None)
++check("the process block rewrites only the browser's line, refuses nothing, logs the tail of the redacted line",
++      "kind == UBI_BROWSER" in block and "ubi_cef_cmdline( params->CommandLine.Buffer, cl_len," in block
++      and "sn = madeira_redact_line_w( (const unsigned short *)nbuf, (size_t)o, shown, tcap );" in block
++      and block.index("madeira_redact_line_w(") < block.index('"[ubi-cef] cmdline-tail: ...%s\\n", tail )')
++      and "return" not in block)
++gen, cat = ((root / f).read_text() for f in ("build/tools/gen-config-catalog.py", "app/Madeira/ConfigCatalog.generated.swift"))
++check("the catalog documents env.MADEIRA_UBI_CEF, default 1; the session end clears it",
++      re.search(r'"env\.MADEIRA_UBI_CEF": \{[^}]*"default": "1"', gen) is not None
++      and re.search(r'key: "env\.MADEIRA_UBI_CEF",[^\n]*defaultValue: "1"', cat) is not None
++      and 'unsetenv("MADEIRA_UBI_CEF");' in (root / "app/Madeira/WineProcessBridge.m").read_text())
++stale = [p.name for p in sorted((root / "build/ntdll-unix").iterdir()) if p.is_file()
++         and "MADEIRA_UBI_CEF_FLAGS" in p.read_text(errors="replace")]
++check("no MADEIRA_UBI_CEF_FLAGS in build/ntdll-unix", not stale, stale)
++print("PASS: ubi-cef" if ok else "FAILED: ubi-cef")
++sys.exit(0 if ok else 1)
+-- 
+2.43.0
+

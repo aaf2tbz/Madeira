@@ -1,0 +1,354 @@
+From 8eab17848bd8cf1f61bf7eb71042c0bfac3a1fc4 Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Tue, 10 Nov 2026 01:40:06 +0000
+Subject: [PATCH 15/19] ntdll: the data imports of an x64 image without a pool
+ copy point at the live copy
+
+ios_x64_iat_bind_live_data (ml1244/ml1245) points a pure x64 importer's
+IAT slots for DATA exports of ARM64EC modules at the pool copy, where
+the module's code writes its globals. It finds the importer through
+ios_jit_mappings[], and an image mapped with MADEIRA_X64_IMAGE_NOCOPY
+(VPROT_X64DATA) has no entry there, so those slots kept the PE address.
+Far Cry 4 (FarCry4.exe, NOCOPY in its list) read msvcr100's _acmdln as
+NULL at its CRT startup and faulted, the Metro 2033 fault ml1244 was
+written for.
+
+map_image_into_view notes such a view in a small table where it marks
+it (virtual mutex held), and delete_view forgets it. The binder looks a
+range up there when no ios_jit_mappings[] entry holds it, and reads the
+importer's headers within the noted size; the rest of the binder is
+unchanged. A full table (128 images) leaves later images unbound and
+logs once. On by default; env.MADEIRA_X64_NOCOPY_DATAIMP = 0 keeps no
+table.
+
+check-x64-nocopy-data-imports.py compiles the table with the production
+source under ASan/UBSan (find, forget, slot reuse, a full table, the
+switch) and checks the note, the forget, the binder's lookup order and
+the catalog entry.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift   |   1 +
+ build/ntdll-unix/virtual_ios.c              |  84 +++++++++++-
+ build/tools/gen-config-catalog.py           |   5 +
+ tests/host/check-x64-nocopy-data-imports.py | 145 ++++++++++++++++++++
+ 4 files changed, 229 insertions(+), 6 deletions(-)
+ create mode 100644 tests/host/check-x64-nocopy-data-imports.py
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index f9202c8..5adef76 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -551,6 +551,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_X18_TRAMP_ALIGN", title: "x18 trampolines on their own page", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "1 (default): an image whose .data was shifted to a 16 KB page gets its x18 trampolines on the page after it, not on its last .data page (mapped without exec). 0: the old offsets.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_HOOK_ZONE", title: "Free room above a 64-bit program's ntdll for hook code", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: each 64-bit program keeps 16 MB of address space directly above its ntdll free for requests at a fixed address, and its other DLLs load below, so a hook that needs its target within 2 GB of the function finds room there, as on Windows (Far Cry 4's FC64.dll otherwise quits with 'Error at hooking'). Set it in the game's own file; read when each 64-bit program starts; logged as [hook-zone].", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_IMAGE_NOCOPY", title: "Pure-x64 images without a JIT-pool copy", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: an x64-only image (not ARM64EC hybrid, not a Wine builtin) in a 64-bit process is not copied into the JIT pool; the emulator runs its code from the loaded image, as 32-bit programs already do, and its executable protections are applied without EXEC. Frees the pool for hybrid DLL copies and code buffers. Hybrid images keep their copy. Set it in the game's own file; restart the session after changing it.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_X64_NOCOPY_DATAIMP", title: "Data imports of images without a pool copy", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "On (default): an image MADEIRA_X64_IMAGE_NOCOPY maps without a pool copy has its imports of an ARM64EC DLL's variables (msvcr100's _acmdln) pointed at the copy the DLL writes, as a pool-copied x64 image already has ([x64-data-imp]). 0: they keep the PE address.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "exe-window-mb", title: "Executable window size (MB)", kind: .int, defaultValue: "128", category: "Memory & JIT pool", note: "The address range at 0x140000000 kept for a game exe without relocations, which can only run there. Unset: 128 MB, or for a Madeira Dock launch the size of the largest such exe in the game's folder (The Adventures of Elliot: 473 MB -> 480). The JIT pool then starts above it and is that much smaller, so a large one also needs env.MADEIRA_X64_IMAGE_NOCOPY = 1 and pool-split = 1. A number sets it (129 to 960); 128 or less keeps 128 MB. Read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "fft-arena-patch", title: "", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "ml1299: Final Fantasy Tactics - The Ivalice Chronicles: shrink its 64 GB arena to the real part of oversize-reserve-mb", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "iat-noexec", title: "", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "ml1095: madeira.cfg iat-noexec = 1", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index de67a7c..24a6a88 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -6505,6 +6505,66 @@ static int ios_img_off_is_exec( const void *img, size_t img_size, size_t off )
+     return 0;   /* outside every section: headers/padding, not code */
+ }
+ 
++/* [x64-data-imp], images without a pool copy. A pure x64 image mapped with
++ * MADEIRA_X64_IMAGE_NOCOPY (VPROT_X64DATA) has no ios_jit_mappings[] entry, so
++ * ios_x64_iat_bind_live_data below finds no importer for it, and its IAT slots
++ * for DATA exports of ARM64EC modules would keep the PE address, where the
++ * module's live data is not (Far Cry 4 reads msvcr100's _acmdln at CRT startup).
++ * Such views are noted here when they are marked (map_image_into_view, virtual
++ * mutex held) and forgotten in delete_view; the binder looks them up without the
++ * lock. A full table leaves later images unbound (logged once).
++ * env.MADEIRA_X64_NOCOPY_DATAIMP = 0 keeps no table. */
++#define IOS_X64_NOCOPY_MAX 128
++static struct { uintptr_t base; size_t size; } ios_x64_nocopy_tab[IOS_X64_NOCOPY_MAX];
++
++static int ios_x64_nocopy_dataimp_enabled(void)
++{
++    static int cached = -1;
++    if (cached < 0)
++    {
++        const char *s = getenv( "MADEIRA_X64_NOCOPY_DATAIMP" );
++        cached = (s && s[0] == '0' && !s[1]) ? 0 : 1;
++    }
++    return cached;
++}
++
++static void ios_x64_nocopy_note( uintptr_t base, size_t size )
++{
++    static int full_said;
++    int i;
++
++    for (i = 0; i < IOS_X64_NOCOPY_MAX; i++)
++        if (!__atomic_load_n( &ios_x64_nocopy_tab[i].base, __ATOMIC_ACQUIRE ))
++        {
++            ios_x64_nocopy_tab[i].size = size;
++            __atomic_store_n( &ios_x64_nocopy_tab[i].base, base, __ATOMIC_RELEASE );
++            return;
++        }
++    if (!full_said++)
++        dprintf( 2, "[x64-data-imp] %d images without a pool copy are mapped: %p+%#lx and later ones keep "
++                    "their data imports' PE addresses\n", IOS_X64_NOCOPY_MAX, (void *)base, (unsigned long)size );
++}
++
++static void ios_x64_nocopy_forget( uintptr_t base )
++{
++    int i;
++    for (i = 0; i < IOS_X64_NOCOPY_MAX; i++)
++        if (__atomic_load_n( &ios_x64_nocopy_tab[i].base, __ATOMIC_ACQUIRE ) == base)
++            __atomic_store_n( &ios_x64_nocopy_tab[i].base, (uintptr_t)0, __ATOMIC_RELEASE );
++}
++
++static int ios_x64_nocopy_find( uintptr_t rs, uintptr_t re, uintptr_t *pe, size_t *size )
++{
++    int i;
++    for (i = 0; i < IOS_X64_NOCOPY_MAX; i++)
++    {
++        uintptr_t b = __atomic_load_n( &ios_x64_nocopy_tab[i].base, __ATOMIC_ACQUIRE );
++        size_t sz = ios_x64_nocopy_tab[i].size;
++        if (b && rs >= b && re <= b + sz) { *pe = b; *size = sz; return 1; }
++    }
++    return 0;
++}
++
+ /* ml1244: bind an x64 importer's DATA imports to the copy that is actually live.
+  *
+  * An ARM64EC/ARM64 module executes from its pool copy and reaches its own
+@@ -6529,6 +6589,8 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+ {
+     static int said, calls;
+     uintptr_t rs = (uintptr_t)base, re = rs + size, pe, lo, hi, page = 0;
++    size_t pe_size = 0;
++    int nocopy = 0;
+     IMAGE_NT_HEADERS64 nt;
+     IMAGE_DATA_DIRECTORY dir;
+     unsigned int lfanew = 0;
+@@ -6541,15 +6603,22 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+         uintptr_t b = (uintptr_t)ios_jit_mappings[i].pe_base;
+         if (b && rs >= b && re <= b + ios_jit_mappings[i].size) { imp = i; break; }
+     }
+-    /* ml1245: a pure x64 importer only; an EC module reads its pool-side IAT */
+-    if (imp < 0 || ios_jit_mapping_machine( imp ) != 0x8664 || ios_jit_mapping_is_hybrid( imp )) return;
++    if (imp >= 0)
++    {
++        /* ml1245: a pure x64 importer only; an EC module reads its pool-side IAT */
++        if (ios_jit_mapping_machine( imp ) != 0x8664 || ios_jit_mapping_is_hybrid( imp )) return;
++        pe = (uintptr_t)ios_jit_mappings[imp].pe_base;
++        pe_size = ios_jit_mappings[imp].size;
++    }
++    /* An image without a pool copy (see ios_x64_nocopy_note): pure x64 by how it is marked. */
++    else if (ios_x64_nocopy_dataimp_enabled() && ios_x64_nocopy_find( rs, re, &pe, &pe_size )) nocopy = 1;
++    else return;
+ 
+     /* The importer's headers are read fault-safe too, like its IAT pages below:
+      * this runs on every protection change inside an x64 image, and a packer or
+      * DRM stub may have made its own header page PAGE_NOACCESS. */
+-    pe = (uintptr_t)ios_jit_mappings[imp].pe_base;
+     if (!ios_safe_read( pe + offsetof( IMAGE_DOS_HEADER, e_lfanew ), &lfanew, sizeof(lfanew) )
+-        || (size_t)lfanew + sizeof(nt) > ios_jit_mappings[imp].size
++        || (size_t)lfanew + sizeof(nt) > pe_size
+         || !ios_safe_read( pe + lfanew, &nt, sizeof(nt) )) return;
+     if (nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+         nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IAT) return;
+@@ -6615,8 +6684,8 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+     /* One line per x64 IAT window for the first few calls, then only windows
+      * that bound something: a silent log must mean "never reached", not "maybe". */
+     if (++calls <= 6 || (bound && calls <= 400))
+-        dprintf( 2, "[x64-data-imp] ml1245 importer pe=%p IAT window %p+%#lx: %d slot(s), %d data import(s) bound%s\n",
+-                 (void *)pe, (void *)lo, (unsigned long)(hi - lo), scanned, bound,
++        dprintf( 2, "[x64-data-imp] ml1245 importer pe=%p%s IAT window %p+%#lx: %d slot(s), %d data import(s) bound%s\n",
++                 (void *)pe, nocopy ? " (no pool copy)" : "", (void *)lo, (unsigned long)(hi - lo), scanned, bound,
+                  unreadable ? " (ml1169: unreadable IAT page(s) skipped)" : "" );
+ }
+ 
+@@ -15379,6 +15448,8 @@ static void delete_view( struct file_view *view ) /* [in] View */
+     if ((view->protect & SEC_IMAGE) && ios_jit_image_retire_enabled())
+         ios_jit_retire_image( view->base, view->size );
+     if (view->protect & SEC_IMAGE) ios_jit_note_image_unmapped( view->base, view->size );
++    if ((view->protect & VPROT_X64DATA) && ios_x64_nocopy_dataimp_enabled())
++        ios_x64_nocopy_forget( (uintptr_t)view->base );   /* [x64-data-imp] */
+     ios_swap_release_range( view->base, view->size, 0 );   /* ml1077 */
+     if (!(view->protect & VPROT_SYSTEM) && ios_alias_release_enabled())
+         ios_alias_release_view( view->base, view->size );   /* MADEIRA_ALIAS_RELEASE */
+@@ -27082,6 +27153,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     {
+         static int x64_images;
+         view->protect |= VPROT_X64DATA;
++        if (ios_x64_nocopy_dataimp_enabled()) ios_x64_nocopy_note( (uintptr_t)ptr, total_size );   /* [x64-data-imp] */
+         if (x64_images++ < 64)
+             dprintf( 2, "[x64-image] %s %p+0x%lx mapped without a pool copy (pure x64: the emulator runs "
+                         "it at the PE VA; MADEIRA_X64_IMAGE_NOCOPY)\n",
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index f199024..fb13381 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -143,6 +143,11 @@ OVERLAY = {
+                         "image, as 32-bit programs already do, and its executable protections are applied without "
+                         "EXEC. Frees the pool for hybrid DLL copies and code buffers. Hybrid images keep their "
+                         "copy. Set it in the game's own file; restart the session after changing it."},
++    "env.MADEIRA_X64_NOCOPY_DATAIMP": {"category": "Memory & JIT pool", "title": "Data imports of images without a pool copy",
++                "kind": "bool", "default": "1",
++                "note": "On (default): an image MADEIRA_X64_IMAGE_NOCOPY maps without a pool copy has its imports of "
++                        "an ARM64EC DLL's variables (msvcr100's _acmdln) pointed at the copy the DLL writes, as a "
++                        "pool-copied x64 image already has ([x64-data-imp]). 0: they keep the PE address."},
+     "env.MADEIRA_FIXED_BASE_GUARD": {"category": "Memory & JIT pool", "title": "Keep 0x140000000 for a fixed-base game",
+                 "kind": "bool", "default": "0",
+                 "note": "Default off. 1: a resource-only image view (a version or resource query, e.g. the Rockstar "
+diff --git a/tests/host/check-x64-nocopy-data-imports.py b/tests/host/check-x64-nocopy-data-imports.py
+new file mode 100644
+index 0000000..951c944
+--- /dev/null
++++ b/tests/host/check-x64-nocopy-data-imports.py
+@@ -0,0 +1,145 @@
++#!/usr/bin/env python3
++"""[x64-data-imp]: the data imports of an x64 image without a pool copy.
++
++ios_x64_iat_bind_live_data (ml1244/ml1245) points a pure x64 importer's IAT
++slots for DATA exports of ARM64EC modules at the copy that is live, the pool
++copy. An image mapped with MADEIRA_X64_IMAGE_NOCOPY (VPROT_X64DATA) has no
++ios_jit_mappings[] entry; a small table of such views lets the binder find it.
++
++Checks, without a Wine run:
++  - the table's functions, compiled under ASan/UBSan with the production
++    source: a noted image is found for a range inside it and not for one that
++    crosses its end; a forgotten one is not found and its slot is reused; a
++    full table logs once and notes nothing more;
++  - the switch: on unless env.MADEIRA_X64_NOCOPY_DATAIMP is exactly "0";
++  - map_image_into_view notes the view right where it marks VPROT_X64DATA,
++    delete_view forgets a VPROT_X64DATA view, and the binder looks the range
++    up only when no ios_jit_mappings[] entry holds it, then reads the
++    importer's headers within the noted size;
++  - the catalog overlay documents the key.
++Needs python3 and a C compiler.
++"""
++from pathlib import Path
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++
++root = Path(__file__).resolve().parents[2]
++native = (root / 'build/ntdll-unix/virtual_ios.c').read_text(encoding='utf-8')
++catalog = (root / 'build/tools/gen-config-catalog.py').read_text(encoding='utf-8')
++CC = os.environ.get('CC') or shutil.which('cc') or shutil.which('clang')
++failures = 0
++
++
++def require(condition, label):
++    global failures
++    print(('PASS: ' if condition else 'FAIL: ') + label)
++    if not condition:
++        failures += 1
++
++
++def function(source, signature, start=0):
++    begin = source.index(signature, start)
++    return source[begin:source.index('\n}\n', begin) + 3]
++
++
++# ------------------------------------------------------------------ static rules
++mapper = function(native, 'static NTSTATUS map_image_into_view(')
++mark = mapper.index('view->protect |= VPROT_X64DATA;')
++require(mapper.count('view->protect |= VPROT_X64DATA;') == 1 and native.count('|= VPROT_X64DATA') == 1,
++        'one place marks a view VPROT_X64DATA')
++require(mapper[mark:mark + 200].split('\n')[1].strip() ==
++        'if (ios_x64_nocopy_dataimp_enabled()) ios_x64_nocopy_note( (uintptr_t)ptr, total_size );   /* [x64-data-imp] */'
++        and 'char *ptr = view->base;' in mapper,
++        'the mark notes the view (ptr is view->base) right after setting the flag')
++
++deleter = function(native, 'static void delete_view(')
++require('if ((view->protect & VPROT_X64DATA) && ios_x64_nocopy_dataimp_enabled())\n'
++        '        ios_x64_nocopy_forget( (uintptr_t)view->base );' in deleter and
++        deleter.index('ios_x64_nocopy_forget') < deleter.index('unmap_area( view->base, view->size );'),
++        'delete_view forgets a VPROT_X64DATA view before its pages go')
++
++binder = function(native, 'static void ios_x64_iat_bind_live_data(')
++lookup = binder.index('else if (ios_x64_nocopy_dataimp_enabled() && ios_x64_nocopy_find( rs, re, &pe, &pe_size )) nocopy = 1;')
++require(binder.index('if (imp >= 0)') < lookup < binder.index('else return;') and
++        binder.index('ios_jit_mapping_is_hybrid( imp )) return;') < lookup,
++        'the binder keeps ml1245\'s rule for pool-copied importers and looks a range up only when no mapping holds it')
++require('(size_t)lfanew + sizeof(nt) > pe_size' in binder and 'ios_jit_mappings[imp].size' in binder and
++        binder.count('ios_jit_mappings[imp]') == 2,
++        'the importer\'s headers are read within the size of whichever entry holds it')
++require('nocopy ? " (no pool copy)" : ""' in binder, 'the per-window log line says when the importer has no pool copy')
++require(native.index('static int ios_x64_nocopy_find(') < native.index('static void ios_x64_iat_bind_live_data('),
++        'the table is defined before the binder')
++require('"env.MADEIRA_X64_NOCOPY_DATAIMP"' in catalog, 'the catalog overlay documents env.MADEIRA_X64_NOCOPY_DATAIMP')
++
++# ------------------------------------------------------------------ compiled table
++table = native[native.index('#define IOS_X64_NOCOPY_MAX'):native.index('/* ml1244: bind an x64 importer')]
++prog = r'''
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++static int logged;
++#define dprintf(fd, ...) (logged++, fprintf(stderr, __VA_ARGS__))
++''' + table + r'''
++int main(int argc, char **argv)
++{
++    uintptr_t pe = 0;
++    size_t size = 0;
++    int bad = 0, i;
++    (void)argv;
++#define T(cond, label) do { if (!(cond)) { printf("FAIL %s\n", label); bad = 1; } } while (0)
++    if (argc > 1)   /* the switch: one answer per process (it is cached) */
++    {
++        printf("%d\n", ios_x64_nocopy_dataimp_enabled());
++        return 0;
++    }
++    ios_x64_nocopy_note( 0x114030000u, 0x1a000u );     /* FarCry4.exe, 2026-11-09 */
++    ios_x64_nocopy_note( 0x70e8db0000u, 0x5a00000u );  /* FC64.dll */
++    T(ios_x64_nocopy_find( 0x114037000u, 0x114038000u, &pe, &size ) && pe == 0x114030000u && size == 0x1a000u,
++      "a range inside the exe finds it");
++    T(ios_x64_nocopy_find( 0x114030000u, 0x11404a000u, &pe, &size ) && pe == 0x114030000u, "the whole image");
++    T(!ios_x64_nocopy_find( 0x114049000u, 0x11404b000u, &pe, &size ), "a range past its end");
++    T(!ios_x64_nocopy_find( 0x11402f000u, 0x114031000u, &pe, &size ), "a range starting below it");
++    T(ios_x64_nocopy_find( 0x70e8db1000u, 0x70e8db2000u, &pe, &size ) && pe == 0x70e8db0000u, "the second image");
++    ios_x64_nocopy_forget( 0x114030000u );
++    T(!ios_x64_nocopy_find( 0x114037000u, 0x114038000u, &pe, &size ), "forgotten");
++    T(ios_x64_nocopy_find( 0x70e8db1000u, 0x70e8db2000u, &pe, &size ), "the other image stays");
++    ios_x64_nocopy_note( 0x200000000u, 0x10000u );
++    T(ios_x64_nocopy_tab[0].base == 0x200000000u, "a forgotten slot is reused");
++    for (i = 0; i < IOS_X64_NOCOPY_MAX + 4; i++) ios_x64_nocopy_note( 0x300000000u + (uintptr_t)i * 0x100000u, 0x10000u );
++    T(logged == 1, "a full table logs once");
++    T(ios_x64_nocopy_find( 0x300000000u, 0x300001000u, &pe, &size ), "images noted before it filled are found");
++    T(!ios_x64_nocopy_find( 0x300000000u + (uintptr_t)(IOS_X64_NOCOPY_MAX + 3) * 0x100000u,
++                            0x300001000u + (uintptr_t)(IOS_X64_NOCOPY_MAX + 3) * 0x100000u, &pe, &size ),
++      "an image past a full table is not");
++    if (!bad) printf("ok\n");
++    return bad;
++}
++'''
++with tempfile.TemporaryDirectory(prefix='madeira-x64-dataimp-') as tmp:
++    tmp = Path(tmp)
++    (tmp / 't.c').write_text(prog, encoding='utf-8')
++    exe = tmp / 't'
++    cc = subprocess.run([CC, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
++                         '-fsanitize=address,undefined', '-o', str(exe), str(tmp / 't.c')])
++    require(cc.returncode == 0, 'the table compiles with the production source')
++    if cc.returncode == 0:
++        run = subprocess.run([str(exe)], capture_output=True, text=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
++        require(run.returncode == 0 and run.stdout.strip() == 'ok', 'note, find, forget and a full table ' + run.stdout.strip())
++        answers = {}
++        for value in ('0', '1', '', '00', 'off', None):
++            env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')
++            env.pop('MADEIRA_X64_NOCOPY_DATAIMP', None)
++            if value is not None:
++                env['MADEIRA_X64_NOCOPY_DATAIMP'] = value
++            answers[value] = subprocess.run([str(exe), 'switch'], capture_output=True, text=True, env=env).stdout.strip()
++        require(answers == {'0': '0', '1': '1', '': '1', '00': '1', 'off': '1', None: '1'},
++                'on unless env.MADEIRA_X64_NOCOPY_DATAIMP is exactly "0" (%s)' % answers)
++
++if failures:
++    print('FAILURES: %d' % failures)
++    sys.exit(1)
++print('PASS: all x64 no-copy data import checks')
+-- 
+2.43.0
+

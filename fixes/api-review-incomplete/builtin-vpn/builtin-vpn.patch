@@ -1,0 +1,603 @@
+diff -ruN orig/app/Madeira/BuiltinVPN.swift mod/app/Madeira/BuiltinVPN.swift
+--- orig/app/Madeira/BuiltinVPN.swift	1970-01-01 00:00:00.000000000 +0000
++++ mod/app/Madeira/BuiltinVPN.swift	2026-11-19 03:34:10.086000000 +0000
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright 2026 ft7t8drgwf-wq
++// Madeira Converter Exception: see LICENSE-EXCEPTION.md
++
++import Foundation
++import NetworkExtension
++
++/// (builtin-vpn) The app's side of Madeira's own tunnel (MadeiraTunnel extension). Off unless
++/// env.MADEIRA_BUILTIN_VPN = 1. JIT setup asks for it only when the loopback does not answer, and goes on to
++/// the Madeira JIT shortcut and LocalDevVPN, exactly as before, when the tunnel is off, fails or does not make
++/// 10.7.0.1 answer. First start: iOS asks once to allow the VPN configuration. Our own design.
++enum BuiltinVPN {
++    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_BUILTIN_VPN", fallback: false) }
++
++    /// The extension's bundle id: the app's own plus ".Tunnel" (the target's PRODUCT_BUNDLE_IDENTIFIER).
++    static var providerBundleID: String { (Bundle.main.bundleIdentifier ?? "com.willfaust.madeora") + ".Tunnel" }
++
++    /// The word the extension last wrote to the shared status file (nil without an app group or file).
++    static var sharedStatus: String? {
++        let group = ProcessInfo.processInfo.environment["MADEIRA_VPN_APP_GROUP"] ?? "group.dfbc88d056a46f1b.1"
++        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
++              let data = try? Data(contentsOf: folder.appendingPathComponent("madeira-tunnel-status.txt")) else { return nil }
++        return String(decoding: data, as: UTF8.self)
++    }
++
++    /// Creates or reuses the VPN configuration and starts the tunnel; `completion(true, ...)` when it reports
++    /// connected, `completion(false, why)` on any error or after `timeout` seconds. Never throws, never blocks.
++    static func start(timeout: TimeInterval = 10, completion: @escaping @MainActor (Bool, String) -> Void) {
++        NETunnelProviderManager.loadAllFromPreferences { managers, error in
++            Task { @MainActor in
++                if let error { completion(false, "load: \(error.localizedDescription)"); return }
++                let manager = managers?.first(where: {
++                    ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerBundleID
++                }) ?? NETunnelProviderManager()
++                let proto = NETunnelProviderProtocol()
++                proto.providerBundleIdentifier = providerBundleID
++                proto.serverAddress = "10.7.0.1"
++                manager.protocolConfiguration = proto
++                manager.localizedDescription = "Madeira"
++                manager.isEnabled = true
++                manager.saveToPreferences { error in
++                    Task { @MainActor in
++                        if let error { completion(false, "save: \(error.localizedDescription)"); return }
++                        // iOS wants a fresh load after the first save before the tunnel can start.
++                        manager.loadFromPreferences { error in
++                            Task { @MainActor in
++                                if let error { completion(false, "reload: \(error.localizedDescription)"); return }
++                                do { try manager.connection.startVPNTunnel() }
++                                catch { completion(false, "start: \(error.localizedDescription)"); return }
++                                waitUntilConnected(manager.connection, started: Date(), until: Date().addingTimeInterval(timeout), completion)
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    /// Turns the tunnel off (nothing happens when it was never created).
++    static func stop() {
++        NETunnelProviderManager.loadAllFromPreferences { managers, _ in
++            for m in managers ?? [] where (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerBundleID {
++                m.connection.stopVPNTunnel()
++            }
++        }
++    }
++
++    @MainActor private static func waitUntilConnected(_ connection: NEVPNConnection, started: Date, until deadline: Date,
++                                                      _ completion: @escaping @MainActor (Bool, String) -> Void) {
++        switch connection.status {
++        case .connected: completion(true, "connected \(sharedStatus.map { "(\($0))" } ?? "")")
++        case .invalid, .disconnected where Date().timeIntervalSince(started) > 1:
++            // A start that fell back to disconnected after its first second is a refusal (no profile, no entitlement).
++            completion(false, "tunnel stopped: \(connection.status.rawValue) \(sharedStatus ?? "")")
++        default:
++            if Date() > deadline { completion(false, "timed out (status \(connection.status.rawValue)) \(sharedStatus ?? "")"); return }
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
++                MainActor.assumeIsolated { waitUntilConnected(connection, started: started, until: deadline, completion) }
++            }
++        }
++    }
++}
+diff -ruN orig/app/Madeira/JITSetup.swift mod/app/Madeira/JITSetup.swift
+--- orig/app/Madeira/JITSetup.swift	2026-11-19 03:21:49.392000000 +0000
++++ mod/app/Madeira/JITSetup.swift	2026-11-19 03:22:27.015000000 +0000
+@@ -258,25 +258,47 @@
+                                        probe.reachable ? "reachable" : "unreachable", probe.milliseconds,
+                                        vpnWasUp ? 1 : 0, probe.detail))
+             self?.loopbackAnswered = probe.reachable
+-            guard let self, !probe.reachable, JITNetworkShortcut.shared.enabled else { proceed(false); return }
+-            status = "Running the \(JITNetworkShortcut.name) shortcut…"
+-            JITNetworkShortcut.shared.start { [weak self] outcome in
+-                if case .failed(let why) = outcome {
+-                    stopped("Your \(JITNetworkShortcut.name) shortcut stopped: \(why) Check its steps in Shortcuts, then try again.")
+-                    return
+-                }
+-                // LocalDevVPN's Connect returns before its tunnel routes (about 5 s
+-                // on the 18 Pro): go on the moment lockdownd answers.
+-                self?.status = L("Waiting for LocalDevVPN…")
+-                let waitStart = CFAbsoluteTimeGetCurrent()
+-                LoopbackProbe.waitUntilReachable(within: 15) { [weak self] probe in
+-                    LogStore.shared.log(String(format: "[jit-loopback] after the shortcut: %@ after %.1f s (vpn-interface=%d, %@)",
+-                                               probe.reachable ? "reachable" : "unreachable",
+-                                               CFAbsoluteTimeGetCurrent() - waitStart,
+-                                               LoopbackProbe.vpnInterfaceUp ? 1 : 0, probe.detail))
+-                    self?.loopbackAnswered = probe.reachable
+-                    proceed(true)
++            guard let self, !probe.reachable else { proceed(false); return }
++            // (builtin-vpn) env.MADEIRA_BUILTIN_VPN = 1: Madeira's own tunnel first. Whatever it does (off, fails,
++            // or starts but 10.7.0.1 still does not answer), the shortcut and LocalDevVPN path below runs as before.
++            if BuiltinVPN.enabled {
++                status = L("Starting Madeira's own tunnel…")
++                BuiltinVPN.start { [weak self] ok, detail in
++                    LogStore.shared.log("[builtin-vpn] \(ok ? "connected" : "failed"): \(detail)")
++                    guard self != nil else { return }
++                    LoopbackProbe.waitUntilReachable(within: ok ? 6 : 0.2) { [weak self] probe in
++                        LogStore.shared.log(String(format: "[builtin-vpn] loopback %@ (%@)", probe.reachable ? "reachable" : "unreachable", probe.detail))
++                        self?.loopbackAnswered = probe.reachable
++                        if probe.reachable { proceed(false); return }
++                        self?.connectViaShortcut(proceed: proceed, stopped: stopped)
++                    }
+                 }
++                return
++            }
++            self.connectViaShortcut(proceed: proceed, stopped: stopped)
++        }
++    }
++
++    /// The Madeira JIT shortcut path of ensureLoopback, unchanged: with the shortcut off, `proceed(false)`.
++    private func connectViaShortcut(proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
++        guard JITNetworkShortcut.shared.enabled else { proceed(false); return }
++        status = "Running the \(JITNetworkShortcut.name) shortcut…"
++        JITNetworkShortcut.shared.start { [weak self] outcome in
++            if case .failed(let why) = outcome {
++                stopped("Your \(JITNetworkShortcut.name) shortcut stopped: \(why) Check its steps in Shortcuts, then try again.")
++                return
++            }
++            // LocalDevVPN's Connect returns before its tunnel routes (about 5 s
++            // on the 18 Pro): go on the moment lockdownd answers.
++            self?.status = L("Waiting for LocalDevVPN…")
++            let waitStart = CFAbsoluteTimeGetCurrent()
++            LoopbackProbe.waitUntilReachable(within: 15) { [weak self] probe in
++                LogStore.shared.log(String(format: "[jit-loopback] after the shortcut: %@ after %.1f s (vpn-interface=%d, %@)",
++                                           probe.reachable ? "reachable" : "unreachable",
++                                           CFAbsoluteTimeGetCurrent() - waitStart,
++                                           LoopbackProbe.vpnInterfaceUp ? 1 : 0, probe.detail))
++                self?.loopbackAnswered = probe.reachable
++                proceed(true)
+             }
+         }
+     }
+diff -ruN orig/app/Madeira/Madeira.entitlements mod/app/Madeira/Madeira.entitlements
+--- orig/app/Madeira/Madeira.entitlements	2026-11-19 03:21:49.392000000 +0000
++++ mod/app/Madeira/Madeira.entitlements	2026-11-19 03:34:10.086000000 +0000
+@@ -6,6 +6,10 @@
+ 	<true/>
+ 	<key>com.apple.developer.kernel.increased-memory-limit</key>
+ 	<true/>
++	<key>com.apple.developer.networking.networkextension</key>
++	<array>
++		<string>packet-tunnel-provider</string>
++	</array>
+ 	<key>com.apple.security.cs.allow-jit</key>
+ 	<true/>
+ 	<key>get-task-allow</key>
+diff -ruN orig/app/Madeira.xcodeproj/project.pbxproj mod/app/Madeira.xcodeproj/project.pbxproj
+--- orig/app/Madeira.xcodeproj/project.pbxproj	2026-11-19 03:21:49.390000000 +0000
++++ mod/app/Madeira.xcodeproj/project.pbxproj	2026-11-19 03:22:14.908000000 +0000
+@@ -245,6 +245,10 @@
+ 		33A1199863C98CF2679931F9 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D1BE8A3B1F0B4C1A8E2D9F0 /* Foundation.framework */; };
+ 		A1005C0F /* SteamWorkshopFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2005C0F /* SteamWorkshopFiles.swift */; };
+ 		A1005C0E /* SteamWorkshop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2005C0E /* SteamWorkshop.swift */; };
++		C1000001 /* MadeiraTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2000001 /* MadeiraTunnelProvider.swift */; };
++		C1000002 /* PacketReflect.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2000002 /* PacketReflect.swift */; };
++		C1000003 /* MadeiraTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C2000005 /* MadeiraTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
++		C1000004 /* BuiltinVPN.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2000006 /* BuiltinVPN.swift */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXContainerItemProxy section */
+@@ -262,6 +266,13 @@
+ 			remoteGlobalIDString = 0EE299295F380151C9B3BFFA;
+ 			remoteInfo = MadeiraMemoryHost;
+ 		};
++		C3000001 /* PBXContainerItemProxy */ = {
++			isa = PBXContainerItemProxy;
++			containerPortal = A6000001 /* Project object */;
++			proxyType = 1;
++			remoteGlobalIDString = C5000001;
++			remoteInfo = MadeiraTunnel;
++		};
+ /* End PBXContainerItemProxy section */
+ 
+ /* Begin PBXCopyFilesBuildPhase section */
+@@ -293,6 +304,7 @@
+ 			dstSubfolderSpec = 13;
+ 			files = (
+ 				1686FBF2209ABE0E71A12807 /* MadeiraMemoryHost.appex in Embed Foundation Extensions */,
++				C1000003 /* MadeiraTunnel.appex in Embed Foundation Extensions */,
+ 			);
+ 			name = "Embed Foundation Extensions";
+ 			runOnlyForDeploymentPostprocessing = 0;
+@@ -560,6 +572,12 @@
+ 		6D1BE8A3B1F0B4C1A8E2D9F0 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+ 		A2005C0F /* SteamWorkshopFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SteamWorkshopFiles.swift; sourceTree = "<group>"; };
+ 		A2005C0E /* SteamWorkshop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SteamWorkshop.swift; sourceTree = "<group>"; };
++		C2000001 /* MadeiraTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadeiraTunnelProvider.swift; sourceTree = "<group>"; };
++		C2000002 /* PacketReflect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketReflect.swift; sourceTree = "<group>"; };
++		C2000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
++		C2000004 /* MadeiraTunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MadeiraTunnel.entitlements; sourceTree = "<group>"; };
++		C2000005 /* MadeiraTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MadeiraTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
++		C2000006 /* BuiltinVPN.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuiltinVPN.swift; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+ 
+ /* Begin PBXFrameworksBuildPhase section */
+@@ -629,6 +647,7 @@
+ 			isa = PBXGroup;
+ 			children = (
+ 				ED6FF0EF22443DC0F369BE29 /* MadeiraMemoryHost */,
++				C4000001 /* MadeiraTunnel */,
+ 				A4000002 /* Madeira */,
+ 				B4000001 /* MadeiraJITHelper */,
+ 				A4000004 /* Libraries */,
+@@ -639,6 +658,7 @@
+ 		A4000002 /* Madeira */ = {
+ 			isa = PBXGroup;
+ 			children = (
++				C2000006 /* BuiltinVPN.swift */,
+ 				B31D214EB6F64F7E730134B5 /* MemoryHostTest.m */,
+ 				32607841304656C675DB52CF /* MemoryHostTest.h */,
+ 				36023A5C635793C3C00F4FA5 /* MemoryHostProtocol.h */,
+@@ -861,6 +881,7 @@
+ 			isa = PBXGroup;
+ 			children = (
+ 				D80FB04E72418784BED70CF4 /* MadeiraMemoryHost.appex */,
++				C2000005 /* MadeiraTunnel.appex */,
+ 				A2000009 /* Madeira.app */,
+ 				B2000022 /* MadeiraJITHelper.appex */,
+ 			);
+@@ -931,6 +952,17 @@
+ 			path = MadeiraMemoryHost;
+ 			sourceTree = "<group>";
+ 		};
++		C4000001 /* MadeiraTunnel */ = {
++			isa = PBXGroup;
++			children = (
++				C2000001 /* MadeiraTunnelProvider.swift */,
++				C2000002 /* PacketReflect.swift */,
++				C2000003 /* Info.plist */,
++				C2000004 /* MadeiraTunnel.entitlements */,
++			);
++			path = MadeiraTunnel;
++			sourceTree = "<group>";
++		};
+ /* End PBXGroup section */
+ 
+ /* Begin PBXNativeTarget section */
+@@ -969,6 +1001,7 @@
+ 			dependencies = (
+ 				EBD383F4060AA06F203FA32B /* PBXTargetDependency */,
+ 				B3000006 /* PBXTargetDependency */,
++				C3000011 /* PBXTargetDependency */,
+ 			);
+ 			name = Madeira;
+ 			productName = Madeira;
+@@ -992,6 +1025,21 @@
+ 			productReference = B2000022 /* MadeiraJITHelper.appex */;
+ 			productType = "com.apple.product-type.app-extension";
+ 		};
++		C5000001 /* MadeiraTunnel */ = {
++			isa = PBXNativeTarget;
++			buildConfigurationList = C7000001 /* Build configuration list for PBXNativeTarget "MadeiraTunnel" */;
++			buildPhases = (
++				C3000010 /* Sources */,
++			);
++			buildRules = (
++			);
++			dependencies = (
++			);
++			name = MadeiraTunnel;
++			productName = MadeiraTunnel;
++			productReference = C2000005 /* MadeiraTunnel.appex */;
++			productType = "com.apple.product-type.app-extension";
++		};
+ /* End PBXNativeTarget section */
+ 
+ /* Begin PBXProject section */
+@@ -1034,6 +1082,7 @@
+ 				A5000001 /* Madeira */,
+ 				0EE299295F380151C9B3BFFA /* MadeiraMemoryHost */,
+ 				B5000001 /* MadeiraJITHelper */,
++				C5000001 /* MadeiraTunnel */,
+ 			);
+ 		};
+ /* End PBXProject section */
+@@ -1296,6 +1345,7 @@
+ 				A1000980 /* JITPoolMeter.swift in Sources */,
+ 				A1005C0F /* SteamWorkshopFiles.swift in Sources */,
+ 				A1005C0E /* SteamWorkshop.swift in Sources */,
++				C1000004 /* BuiltinVPN.swift in Sources */,
+ 				B1000001 /* JITSetup.swift in Sources */,
+ 				B1000050 /* JITNetwork.swift in Sources */,
+ 				B1000002 /* JITBuiltInHost.swift in Sources */,
+@@ -1323,6 +1373,15 @@
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
++		C3000010 /* Sources */ = {
++			isa = PBXSourcesBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				C1000001 /* MadeiraTunnelProvider.swift in Sources */,
++				C1000002 /* PacketReflect.swift in Sources */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
+ /* End PBXSourcesBuildPhase section */
+ 
+ /* Begin PBXTargetDependency section */
+@@ -1337,6 +1396,12 @@
+ 			target = 0EE299295F380151C9B3BFFA /* MadeiraMemoryHost */;
+ 			targetProxy = DBC4FD56549A5B791A43BF65 /* PBXContainerItemProxy */;
+ 		};
++		C3000011 /* PBXTargetDependency */ = {
++			isa = PBXTargetDependency;
++			name = MadeiraTunnel;
++			target = C5000001 /* MadeiraTunnel */;
++			targetProxy = C3000001 /* PBXContainerItemProxy */;
++		};
+ /* End PBXTargetDependency section */
+ 
+ /* Begin XCBuildConfiguration section */
+@@ -1617,6 +1682,58 @@
+ 			};
+ 			name = Release;
+ 		};
++		C8000001 /* Debug */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				APPLICATION_EXTENSION_API_ONLY = YES;
++				CODE_SIGN_ENTITLEMENTS = MadeiraTunnel/MadeiraTunnel.entitlements;
++				CODE_SIGN_STYLE = Automatic;
++				CURRENT_PROJECT_VERSION = 1;
++				DEVELOPMENT_TEAM = V8NU3FX3TL;
++				GENERATE_INFOPLIST_FILE = NO;
++				INFOPLIST_FILE = MadeiraTunnel/Info.plist;
++				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
++				LD_RUNPATH_SEARCH_PATHS = (
++					"$(inherited)",
++					"@executable_path/../../Frameworks",
++				);
++				MARKETING_VERSION = 0.2.0;
++				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).Tunnel";
++				PRODUCT_NAME = "$(TARGET_NAME)";
++				SKIP_INSTALL = YES;
++				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
++				SUPPORTS_MACCATALYST = NO;
++				SWIFT_VERSION = 5.0;
++				TARGETED_DEVICE_FAMILY = "1,2";
++			};
++			name = Debug;
++		};
++		C8000002 /* Release */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				APPLICATION_EXTENSION_API_ONLY = YES;
++				CODE_SIGN_ENTITLEMENTS = MadeiraTunnel/MadeiraTunnel.entitlements;
++				CODE_SIGN_STYLE = Automatic;
++				CURRENT_PROJECT_VERSION = 1;
++				DEVELOPMENT_TEAM = V8NU3FX3TL;
++				GENERATE_INFOPLIST_FILE = NO;
++				INFOPLIST_FILE = MadeiraTunnel/Info.plist;
++				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
++				LD_RUNPATH_SEARCH_PATHS = (
++					"$(inherited)",
++					"@executable_path/../../Frameworks",
++				);
++				MARKETING_VERSION = 0.2.0;
++				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER).Tunnel";
++				PRODUCT_NAME = "$(TARGET_NAME)";
++				SKIP_INSTALL = YES;
++				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
++				SUPPORTS_MACCATALYST = NO;
++				SWIFT_VERSION = 5.0;
++				TARGETED_DEVICE_FAMILY = "1,2";
++			};
++			name = Release;
++		};
+ /* End XCBuildConfiguration section */
+ 
+ /* Begin XCConfigurationList section */
+@@ -1655,6 +1772,15 @@
+ 			);
+ 			defaultConfigurationIsVisible = 0;
+ 			defaultConfigurationName = Release;
++		};
++		C7000001 /* Build configuration list for PBXNativeTarget "MadeiraTunnel" */ = {
++			isa = XCConfigurationList;
++			buildConfigurations = (
++				C8000001 /* Debug */,
++				C8000002 /* Release */,
++			);
++			defaultConfigurationIsVisible = 0;
++			defaultConfigurationName = Release;
+ 		};
+ /* End XCConfigurationList section */
+ 	};
+diff -ruN orig/app/MadeiraTunnel/Info.plist mod/app/MadeiraTunnel/Info.plist
+--- orig/app/MadeiraTunnel/Info.plist	1970-01-01 00:00:00.000000000 +0000
++++ mod/app/MadeiraTunnel/Info.plist	2026-11-19 03:21:49.442000000 +0000
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleDevelopmentRegion</key>
++	<string>$(DEVELOPMENT_LANGUAGE)</string>
++	<key>CFBundleDisplayName</key>
++	<string>Madeira Tunnel</string>
++	<key>CFBundleExecutable</key>
++	<string>$(EXECUTABLE_NAME)</string>
++	<key>CFBundleIdentifier</key>
++	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
++	<key>CFBundleInfoDictionaryVersion</key>
++	<string>6.0</string>
++	<key>CFBundleName</key>
++	<string>$(PRODUCT_NAME)</string>
++	<key>CFBundlePackageType</key>
++	<string>XPC!</string>
++	<key>CFBundleShortVersionString</key>
++	<string>$(MARKETING_VERSION)</string>
++	<key>CFBundleVersion</key>
++	<string>$(CURRENT_PROJECT_VERSION)</string>
++	<key>NSExtension</key>
++	<dict>
++		<key>NSExtensionPointIdentifier</key>
++		<string>com.apple.networkextension.packet-tunnel</string>
++		<key>NSExtensionPrincipalClass</key>
++		<string>$(PRODUCT_MODULE_NAME).MadeiraTunnelProvider</string>
++	</dict>
++</dict>
++</plist>
+diff -ruN orig/app/MadeiraTunnel/MadeiraTunnel.entitlements mod/app/MadeiraTunnel/MadeiraTunnel.entitlements
+--- orig/app/MadeiraTunnel/MadeiraTunnel.entitlements	1970-01-01 00:00:00.000000000 +0000
++++ mod/app/MadeiraTunnel/MadeiraTunnel.entitlements	2026-11-19 03:21:49.453000000 +0000
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.developer.networking.networkextension</key>
++	<array>
++		<string>packet-tunnel-provider</string>
++	</array>
++	<key>get-task-allow</key>
++	<true/>
++</dict>
++</plist>
+diff -ruN orig/app/MadeiraTunnel/MadeiraTunnelProvider.swift mod/app/MadeiraTunnel/MadeiraTunnelProvider.swift
+--- orig/app/MadeiraTunnel/MadeiraTunnelProvider.swift	1970-01-01 00:00:00.000000000 +0000
++++ mod/app/MadeiraTunnel/MadeiraTunnelProvider.swift	2026-11-19 03:34:10.084000000 +0000
+@@ -0,0 +1,77 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright 2026 ft7t8drgwf-wq
++// Madeira Converter Exception: see LICENSE-EXCEPTION.md
++
++import Foundation
++import NetworkExtension
++
++/// (builtin-vpn) Madeira's own packet tunnel, the extension behind env.MADEIRA_BUILTIN_VPN = 1 (BuiltinVPN.swift
++/// starts it; it is never started otherwise). It does what LocalDevVPN's loopback does for JIT setup and signing
++/// refresh and nothing more: it claims one address, 10.7.0.1, and turns every packet sent there back at this
++/// device (PacketReflect.swift). Every other address keeps its normal route, so no other traffic enters the tunnel.
++/// Our own design.
++final class MadeiraTunnelProvider: NEPacketTunnelProvider {
++    /// This device's address inside the tunnel. LoopbackProbe accepts a VPN interface whose address starts 10.7.
++    private static let deviceAddress = "10.7.1.1"
++    private let lock = NSLock()
++    private var running = false
++
++    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
++        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
++        let ipv4 = NEIPv4Settings(addresses: [Self.deviceAddress], subnetMasks: ["255.255.0.0"])
++        ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255")]
++        settings.ipv4Settings = ipv4
++        settings.mtu = 1400
++        setTunnelNetworkSettings(settings) { [weak self] error in
++            guard let self else { completionHandler(error); return }
++            if error == nil {
++                self.setRunning(true)
++                self.pump()
++                self.publish("up")
++            } else {
++                self.publish("failed: \(error?.localizedDescription ?? "?")")
++            }
++            completionHandler(error)
++        }
++    }
++
++    override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
++        setRunning(false)
++        publish("stopped (\(reason.rawValue))")
++        completionHandler()
++    }
++
++    /// The app asks "status" and gets the last word the tunnel wrote.
++    override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
++        completionHandler?(Data(status.utf8))
++    }
++
++    private func setRunning(_ value: Bool) { lock.lock(); running = value; lock.unlock() }
++    private var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
++
++    private func pump() {
++        packetFlow.readPackets { [weak self] packets, protocols in
++            guard let self, self.isRunning else { return }
++            var out: [Data] = [], outProtocols: [NSNumber] = []
++            for (i, packet) in packets.enumerated() {
++                if let turned = PacketReflect.reflect(packet) { out.append(turned); outProtocols.append(protocols[i]) }
++            }
++            if !out.isEmpty { self.packetFlow.writePackets(out, withProtocols: outProtocols) }
++            self.pump()
++        }
++    }
++
++    // MARK: status for the app
++
++    private var lastStatus = "starting"
++    /// Read on the message queue, written on the tunnel queue: both go through `lock`.
++    private var status: String { lock.lock(); defer { lock.unlock() }; return lastStatus }
++    /// Where the app and this extension share a small status file: the first app group of the signing
++    /// profile (env MADEIRA_VPN_APP_GROUP overrides). Without a group the app uses its message above.
++    private func publish(_ text: String) {
++        lock.lock(); lastStatus = text; lock.unlock()
++        let group = ProcessInfo.processInfo.environment["MADEIRA_VPN_APP_GROUP"] ?? "group.dfbc88d056a46f1b.1"
++        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return }
++        try? Data(text.utf8).write(to: folder.appendingPathComponent("madeira-tunnel-status.txt"), options: .atomic)
++    }
++}
+diff -ruN orig/app/MadeiraTunnel/PacketReflect.swift mod/app/MadeiraTunnel/PacketReflect.swift
+--- orig/app/MadeiraTunnel/PacketReflect.swift	1970-01-01 00:00:00.000000000 +0000
++++ mod/app/MadeiraTunnel/PacketReflect.swift	2026-11-19 03:21:49.413000000 +0000
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright 2026 ft7t8drgwf-wq
++// Madeira Converter Exception: see LICENSE-EXCEPTION.md
++
++import Foundation
++
++/// (builtin-vpn) The one rule of Madeira's own tunnel: a packet this device sends to 10.7.0.1 is handed back
++/// to this device as if 10.7.0.1 had sent it. The device's own services (lockdownd on 62078, the JIT debug
++/// port) then answer, and the answer takes the same turn back to the program that asked.
++///
++/// The turn is a swap of the IPv4 source and destination addresses and nothing else. The IPv4 header checksum
++/// and the TCP/UDP checksum (its pseudo header holds both addresses) are sums, so exchanging two terms leaves
++/// them as they were: no checksum is recomputed. Ports, flags and payload are untouched.
++///
++/// Foundation only, so a host check can run it. Our own design.
++enum PacketReflect {
++    /// 10.7.0.1, the address JIT setup reaches (LoopbackProbe.address).
++    static let target: [UInt8] = [10, 7, 0, 1]
++
++    /// The packet with its two addresses exchanged, or nil (the packet is dropped) when it is not an IPv4
++    /// packet to the target, is shorter than its own header says, or has a header length below 20.
++    static func reflect(_ packet: Data) -> Data? {
++        guard packet.count >= 20 else { return nil }
++        let bytes = [UInt8](packet)
++        guard bytes[0] >> 4 == 4, Int(bytes[0] & 0x0f) * 4 >= 20 else { return nil }
++        let total = Int(bytes[2]) << 8 | Int(bytes[3])
++        guard total >= 20, total <= bytes.count else { return nil }
++        guard Array(bytes[16..<20]) == target else { return nil }
++        var out = bytes
++        for i in 0..<4 { out.swapAt(12 + i, 16 + i) }
++        return Data(out)
++    }
++}
+diff -ruN orig/tools/build/package-ipa.sh mod/tools/build/package-ipa.sh
+--- orig/tools/build/package-ipa.sh	2026-11-19 03:34:10.063000000 +0000
++++ mod/tools/build/package-ipa.sh	2026-11-19 03:34:10.086000000 +0000
+@@ -53,6 +53,20 @@
+ 
+ python3 "$ROOT/tools/build/runtime-components.py" bundle "$APP"
+ 
++# (builtin-vpn) The packet tunnel extension needs its own networkextension entitlement in its own
++# signature, or iOS never starts the provider. Sign it before the app; the app's signature below
++# seals it as nested code. The signer replaces this ad-hoc signature, keeping the entitlement.
++TUNNEL="$APP/PlugIns/MadeiraTunnel.appex"
++if [[ -d "$TUNNEL" ]]; then
++  codesign --force --sign - \
++    --entitlements "$ROOT/app/MadeiraTunnel/MadeiraTunnel.entitlements" \
++    "$TUNNEL"
++  codesign -d --entitlements :- "$TUNNEL" 2>/dev/null | grep -q 'packet-tunnel-provider' || {
++    echo "ERROR: MadeiraTunnel.appex is missing the packet-tunnel-provider entitlement" >&2
++    exit 1
++  }
++fi
++
+ # Preserve Madeira's requested JIT/debug entitlements in the IPA. SideStore will
+ # replace this ad-hoc signature with the user's development signature while
+ # retaining the supported entitlements.

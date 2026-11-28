@@ -1,0 +1,716 @@
+From 84b378e6a8f299e2b949dcbcd62061c4c9a93af6 Mon Sep 17 00:00:00 2001
+From: Russell Barton <barton5russell@gmail.com>
+Date: Mon, 9 Nov 2026 20:46:51 +0000
+Subject: [PATCH 19/19] FEX: an atomic whose operand crosses a 16-byte boundary
+ is done inline (MADEIRA_FEX_SPLIT_LOCK)
+
+An x86 `xchg [mem], reg` or `lock xadd/add/sub/and/or/xor` on a
+misaligned operand is legal and atomic on x86. FEX lowers each to one
+LSE instruction, which Apple's cores (LSE2) run on any operand inside
+one 16-byte block but fault on one that crosses a 16-byte boundary; the
+exception thread then does the operation ([mach_exc] UNALIGNED-LSE),
+25-30 us each with the faulting thread waiting. Far Cry 4's FC64.dll does
+about 450,000 at each start of FarCry4.exe (about 54 s of the 93 s from
+launch to the splash screen), then about 5,000 a second in game;
+Ubisoft Connect's 32-bit upc.exe about 200,000 at its start.
+
+build/fex-patches/0002-ios-split-lock-atomics-inline.patch (both
+modules, FEX_IOS_HOST only) routes AtomicSwap and
+AtomicFetch{Add,Sub,And,CLR,Or,Xor} through one emitter helper: a
+three-instruction test of bit 4 of first ^ last byte's address (NZCV not
+touched); not crossing, the original instruction as before; crossing,
+both ends probed with an atomic byte add of zero (a fault is raised at
+the access's own pages before anything is held), then load, compute and
+store under a per-process spin lock with full barriers, the old value to
+the destination zero-extended. A lock not had within 65,536 tries leaves
+the operation to the original instruction and its trap. Byte operands,
+CAS, CASPair, AtomicFetchNeg and the LL/SC paths are emitted as before.
+The patch message has the details.
+
+On by default, because it changes nothing but the cost of operations
+that trapped before; MADEIRA_FEX_SPLIT_LOCK=0 when a program starts
+emits the original instruction alone, byte for byte. Catalog entry; the
+session end clears it, so one game's 0 does not reach the next.
+
+tests/host/check-fex-split-lock.py: the patch applies on the pinned FEX
+after 0001 and touches nothing but the seven LSE instructions; the
+helper, cut from the patched file and built with FEX's own emitter for
+both register sets, every operation, size and register layout; with
+unicorn: aligned and in-block operands take the original instruction and
+never touch the lock; crossing operands, in a page and across two, give
+the right memory and destination and keep NZCV and every other register;
+an unmapped first or last page faults at a probe with the lock
+untouched; a lock held elsewhere is tried 65,536 times, then the
+original instruction runs. Needs xtajit64.dll and xtajit.dll rebuilt
+(the windows runtime component does it in CI).
+
+Written with AI assistance (Claude Code) and tested on the device by me.
+This is a Madeira build patch (build/fex-patches), not a contribution
+to FEX-Emu.
+
+Signed-off-by: Russell Barton <barton5russell@gmail.com>
+---
+ app/Madeira/ConfigCatalog.generated.swift     |   1 +
+ app/Madeira/WineProcessBridge.m               |   1 +
+ .../0002-ios-split-lock-atomics-inline.patch  | 218 +++++++++++
+ build/fex-patches/README.md                   |   1 +
+ build/tools/gen-config-catalog.py             |   8 +
+ tests/host/check-fex-split-lock.py            | 366 ++++++++++++++++++
+ 6 files changed, 595 insertions(+)
+ create mode 100644 build/fex-patches/0002-ios-split-lock-atomics-inline.patch
+ create mode 100755 tests/host/check-fex-split-lock.py
+
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 5adef76..bcc7a6d 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -840,6 +840,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "env.MADEIRA_FEX_FAIL_CALLRET", title: "", kind: .text, defaultValue: "", category: "x86 emulation (FEX)", note: "MADEIRA_FEX_FAIL_CALLRET=threadstate:N fails the Nth thread-state allocation, so this containment path can be proven rather than assumed -- it only occurs naturally once the band is exhausted.", choices: [], sources: ["FEX/FEXCore/Source/Interface/Core/Core.cpp", "FEX/Source/Windows/Common/CallRetStack.h"]),
+         ConfigOption(key: "env.MADEIRA_FEX_PRELOADED_IMAGES", title: "FEX: record images loaded before it starts", kind: .bool, defaultValue: "1", category: "x86 emulation (FEX)", note: "ml2260: on (default): when FEX starts in a 64-bit process it records the code sections of every image already loaded (kernel32, kernelbase, ucrtbase are mapped for it before its notifications work). Before, their x64 export thunks were not known as code: a 64-bit x64 program's call into one ended it with c0000005 (log 120: the DirectX redistributable's x64 helper, at its first kernel32 call). 0: as before.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp"]),
+         ConfigOption(key: "env.MADEIRA_FEX_SMC_FASTPATH", title: "", kind: .text, defaultValue: "", category: "x86 emulation (FEX)", note: "madeira-bcd: smc-store-fastpath v1. MADEIRA_FEX_SMC_FASTPATH=0 restores the locked path.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp"]),
++        ConfigOption(key: "env.MADEIRA_FEX_SPLIT_LOCK", title: "Atomics across a 16-byte boundary done inline", kind: .bool, defaultValue: "1", category: "x86 emulation (FEX)", note: "On by default. An x86 atomic (xchg with memory, lock xadd/add/sub/and/or/xor) whose operand crosses a 16-byte boundary faults on Apple's processors, and the exception thread then does it ([mach_exc] UNALIGNED-LSE, 25-30 microseconds each). With this the emulator tests the operand first and does such an operation inline under a lock, with the same result; other atomics are unchanged. 0 keeps the trap. Read when each program starts.", choices: [], sources: ["build/fex-patches/0002-ios-split-lock-atomics-inline.patch"]),
+         ConfigOption(key: "env.MADEIRA_INVALIDATION_NESTED", title: "", kind: .text, defaultValue: "", category: "x86 emulation (FEX)", note: "MADEIRA: CodeInvalidationMutex is not recursive. When this thread already write-owns it, a second exclusive lock parks the thread behind itself, and every other thread queues behind it for good (log 56: one thread waiting on the lock it ...", choices: [], sources: ["FEX/Source/Windows/Common/InvalidationTracker.cpp"]),
+         ConfigOption(key: "env.MADEIRA_IR_TOPO", title: "", kind: .text, defaultValue: "", category: "x86 emulation (FEX)", note: "iOS-Madeira ml599: name the pass that breaks the intrusive node list. DFE and RA both detect corruption at their own entry, but by then the damage is upstream and anonymous. This sweeps every block after every pass and reports the FIRST ...", choices: [], sources: ["FEX/FEXCore/Source/Interface/IR/PassManager.cpp"]),
+         ConfigOption(key: "env.MADEIRA_IR_TOPO_MIN", title: "", kind: .text, defaultValue: "", category: "x86 emulation (FEX)", note: "ml599b: only sweep BIG functions. ml599 swept every block after every pass on every compile and that alone stalled the renderer -- it spent as much time in ValidateBlockTopology as in the whole x86 decoder, and Steam never reached the UI...", choices: [], sources: ["FEX/FEXCore/Source/Interface/IR/PassManager.cpp"]),
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index a7210de..aad82c7 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2772,6 +2772,7 @@ static void *wine_process_thread(void *arg) {
+         unsetenv("MADEIRA_APC_BUSY_QUEUE");    /* the Dock sets it for a shared launcher's session (ContentView.startDock) */
+         unsetenv("MADEIRA_KILL_REAP"); unsetenv("MADEIRA_UBI_CEF");   /* a game's kill-reap and ubi-cef choices end with its session */
+         unsetenv("MADEIRA_SLEEP_KERNEL_APC"); unsetenv("MADEIRA_WOA_RECHECK");   /* a game's sleep and wait rules end with its session */
++        unsetenv("MADEIRA_FEX_SPLIT_LOCK");    /* a game's 0 must not reach the next game */
+         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
+         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
+         /* madeira-bcd: the server's per-launch switches end with the session */
+diff --git a/build/fex-patches/0002-ios-split-lock-atomics-inline.patch b/build/fex-patches/0002-ios-split-lock-atomics-inline.patch
+new file mode 100644
+index 0000000..c36d73b
+--- /dev/null
++++ b/build/fex-patches/0002-ios-split-lock-atomics-inline.patch
+@@ -0,0 +1,218 @@
++iOS: an atomic whose operand crosses a 16-byte boundary is done inline
++
++An x86 `xchg [mem], reg` or `lock xadd/add/sub/and/or/xor` on a
++misaligned operand is legal and atomic on x86 (a split lock). FEX lowers
++each to one LSE instruction (SWPAL, LDADDAL, LDCLRAL, LDSETAL, LDEORAL).
++Apple's cores (LSE2) run those on any operand inside one 16-byte block
++and raise an alignment fault for one that crosses a 16-byte boundary;
++Madeira's exception thread then does the operation ([mach_exc]
++UNALIGNED-LSE, signal_arm64_ios.c), 25-30 us each with the faulting
++thread waiting.
++
++- Far Cry 4 (FC64.dll, ARM64EC module): about 450,000 at each start of
++  FarCry4.exe (three per launch), about 54 s of the 93 s from launch to
++  the splash screen, then about 5,000 a second in game.
++- Ubisoft Connect (32-bit upc.exe, WOW64 module): about 200,000 at its
++  start.
++
++With FEX_IOS_HOST, AtomicSwap and AtomicFetch{Add,Sub,And,CLR,Or,Xor}
++go through one emitter helper. For an operand of 2, 4 or 8 bytes it
++first tests bit 4 of the first ^ last byte's address (add, eor, tbnz;
++NZCV, which holds the guest flags, is not touched). Not crossing: the
++original instruction, as before. Crossing: the first and the last byte
++are probed with an atomic byte add of zero, so a fault (unmapped,
++read-only or guard page) is raised at the access's own pages before
++anything is held; a per-process spin lock is taken (full barrier after
++it), the operand is loaded, computed and stored with plain accesses, the
++lock is released (stlr, then a full barrier) and the old value goes to
++the destination zero-extended, as the LSE instruction does. A lock not
++had within 65,536 tries leaves the operation to the original instruction
++and its trap. Crossing atomics stay serialised with each other, as the
++exception thread serialised them, and are not atomic against other
++threads' plain accesses, as before. A byte operand cannot cross and is
++emitted as before, as are CAS, CASPair, AtomicFetchNeg and the LL/SC
++paths (a crossing lock cmpxchg still traps). The lock's address is a
++constant in the generated code, which is fine while FEX's code cache
++(EnableCodeCachingWIP) stays off, as in Madeira.
++
++On by default; MADEIRA_FEX_SPLIT_LOCK=0 when a program starts emits the
++original instruction alone, byte for byte.
++
++Applies on willfaust/FEX 1dc6ed4 (Madeira's FEX pin), both modules
++(xtajit64.dll and xtajit.dll). Madeira-only: not for FEX-Emu.
++
++diff --git a/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp b/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp
++index 094e6f4..8b02d9e 100644
++--- a/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp
+++++ b/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp
++@@ -8,8 +8,107 @@ $end_info$
++ #include "Interface/Context/Context.h"
++ #include "Interface/Core/Dispatcher/Dispatcher.h"
++ #include "Interface/Core/JIT/JITClass.h"
+++#include <cstdlib>
++ 
++ namespace FEXCore::CPU {
+++// split-lock-test:begin
+++/* MADEIRA split locks: an LSE atomic whose operand crosses a 16-byte boundary raises an alignment fault on Apple's
+++ * cores (LSE2), and Madeira's exception thread does the operation ([mach_exc] UNALIGNED-LSE, 25-30 us each). On iOS such
+++ * an operation is done inline under a lock instead (EmitAtomicRMW); MADEIRA_FEX_SPLIT_LOCK=0 keeps the trap. */
+++enum class SplitLockOp { Swap, Add, Clr, Set, Eor };
+++
+++static void EmitLSE(Arm64Emitter& E, SplitLockOp Op, ARMEmitter::SubRegSize Size, ARMEmitter::Register Value, ARMEmitter::Register Dst,
+++                    ARMEmitter::Register Mem) {
+++  switch (Op) {
+++  case SplitLockOp::Swap: E.ldswpal(Size, Value, Dst, Mem); break;
+++  case SplitLockOp::Add: E.ldaddal(Size, Value, Dst, Mem); break;
+++  case SplitLockOp::Clr: E.ldclral(Size, Value, Dst, Mem); break;
+++  case SplitLockOp::Set: E.ldsetal(Size, Value, Dst, Mem); break;
+++  case SplitLockOp::Eor: E.ldeoral(Size, Value, Dst, Mem); break;
+++  }
+++}
+++
+++#ifdef FEX_IOS_HOST
+++// Unset or anything but "0": on. Read once, when the process's emulator first emits an atomic.
+++static bool SplitLockEnabled() {
+++  static const bool On = [] {
+++    const char* Env = getenv("MADEIRA_FEX_SPLIT_LOCK");
+++    return !(Env && Env[0] == '0' && !Env[1]);
+++  }();
+++  return On;
+++}
+++
+++// The lock of this process's crossing atomics, and how many times a waiter tries it before it leaves the operation to the trap.
+++alignas(64) static uint32_t SplitLockWord;
+++constexpr uint64_t SplitLockTries = 0x10000;
+++#endif
+++
+++// The LSE read-modify-write `Op` of `Size` bytes at [Mem] with `Value`, the old value to `Dst`; on iOS a crossing operand is done
+++// inline under the process's split lock instead of faulting.
+++static void EmitAtomicRMW(Arm64Emitter& E, SplitLockOp Op, ARMEmitter::SubRegSize Size, ARMEmitter::Register Value,
+++                          ARMEmitter::Register Dst, ARMEmitter::Register Mem) {
+++#ifdef FEX_IOS_HOST
+++  const uint32_t Bytes = 1u << FEXCore::ToUnderlying(Size);
+++  if (Bytes > 1 && SplitLockEnabled()) {
+++    ARMEmitter::ForwardLabel Crossing, Locked, Done;
+++    ARMEmitter::BackwardLabel Spin;
+++
+++    // Bit 4 of first ^ last byte's address: set exactly when the operand (at most 8 bytes) crosses a 16-byte boundary.
+++    E.add(ARMEmitter::Size::i64Bit, TMP1, Mem, Bytes - 1);
+++    E.eor(ARMEmitter::Size::i64Bit, TMP1, TMP1, Mem);
+++    (void)E.tbnz(TMP1, 4, &Crossing);
+++    EmitLSE(E, Op, Size, Value, Dst, Mem);
+++    (void)E.b(&Done);
+++
+++    (void)E.Bind(&Crossing);
+++    E.stadd(ARMEmitter::SubRegSize::i8Bit, ARMEmitter::Reg::zr, Mem);
+++    E.add(ARMEmitter::Size::i64Bit, TMP1, Mem, Bytes - 1);
+++    E.stadd(ARMEmitter::SubRegSize::i8Bit, ARMEmitter::Reg::zr, TMP1);
+++    E.LoadConstant(ARMEmitter::Size::i64Bit, TMP1, reinterpret_cast<uintptr_t>(&SplitLockWord));
+++    E.LoadConstant(ARMEmitter::Size::i64Bit, TMP3, SplitLockTries);
+++    (void)E.Bind(&Spin);
+++    E.movz(ARMEmitter::Size::i32Bit, TMP4, 1);
+++    E.ldswpa(ARMEmitter::SubRegSize::i32Bit, TMP4, TMP4, TMP1);
+++    (void)E.cbz(ARMEmitter::Size::i32Bit, TMP4, &Locked);
+++    E.yield();
+++    E.sub(ARMEmitter::Size::i64Bit, TMP3, TMP3, 1);
+++    (void)E.cbnz(ARMEmitter::Size::i64Bit, TMP3, &Spin);
+++    EmitLSE(E, Op, Size, Value, Dst, Mem);
+++    (void)E.b(&Done);
+++
+++    (void)E.Bind(&Locked);
+++    E.dmb(ARMEmitter::BarrierScope::ISH);
+++    E.ldr(Size, TMP3, Mem);
+++    switch (Op) {
+++    case SplitLockOp::Swap: E.str(Size, Value, Mem); break;
+++    case SplitLockOp::Add:
+++      E.add(ARMEmitter::Size::i64Bit, TMP4, TMP3, Value);
+++      E.str(Size, TMP4, Mem);
+++      break;
+++    case SplitLockOp::Clr:
+++      E.bic(ARMEmitter::Size::i64Bit, TMP4, TMP3, Value);
+++      E.str(Size, TMP4, Mem);
+++      break;
+++    case SplitLockOp::Set:
+++      E.orr(ARMEmitter::Size::i64Bit, TMP4, TMP3, Value);
+++      E.str(Size, TMP4, Mem);
+++      break;
+++    case SplitLockOp::Eor:
+++      E.eor(ARMEmitter::Size::i64Bit, TMP4, TMP3, Value);
+++      E.str(Size, TMP4, Mem);
+++      break;
+++    }
+++    E.stlr(ARMEmitter::WReg::zr, TMP1);
+++    E.dmb(ARMEmitter::BarrierScope::ISH);
+++    E.mov(ARMEmitter::Size::i64Bit, Dst, TMP3.R());
+++    (void)E.Bind(&Done);
+++    return;
+++  }
+++#endif
+++  EmitLSE(E, Op, Size, Value, Dst, Mem);
+++}
+++// split-lock-test:end
+++
++ // Guest window: every address here is a guest address and is converted once, up front, into the reserved
++ // REG_GUEST_ADDR_TMP (see Arm64Emitter.h). Using a reserved register rather than one of TMP1-TMP4 is
++ // deliberate and load-bearing for exactly this file: CASPair and the LL/SC loops below park values
++@@ -164,7 +263,7 @@ DEF_OP(AtomicSwap) {
++                                                           ARMEmitter::SubRegSize::i8Bit;
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++-    ldswpal(SubEmitSize, Src, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Swap, SubEmitSize, Src, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -184,7 +283,7 @@ DEF_OP(AtomicFetchAdd) {
++   auto Src = GetReg(Op->Value);
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++-    ldaddal(SubEmitSize, Src, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Add, SubEmitSize, Src, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -206,7 +305,7 @@ DEF_OP(AtomicFetchSub) {
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++     neg(EmitSize, TMP2, Src);
++-    ldaddal(SubEmitSize, TMP2, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Add, SubEmitSize, TMP2, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -228,7 +327,7 @@ DEF_OP(AtomicFetchAnd) {
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++     mvn(EmitSize, TMP2, Src);
++-    ldclral(SubEmitSize, TMP2, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Clr, SubEmitSize, TMP2, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -249,7 +348,7 @@ DEF_OP(AtomicFetchCLR) {
++   auto Src = GetReg(Op->Value);
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++-    ldclral(SubEmitSize, Src, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Clr, SubEmitSize, Src, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -270,7 +369,7 @@ DEF_OP(AtomicFetchOr) {
++   auto Src = GetReg(Op->Value);
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++-    ldsetal(SubEmitSize, Src, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Set, SubEmitSize, Src, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
++@@ -291,7 +390,7 @@ DEF_OP(AtomicFetchXor) {
++   auto Src = GetReg(Op->Value);
++ 
++   if (CTX->HostFeatures.SupportsAtomics) {
++-    ldeoral(SubEmitSize, Src, GetReg(Node), MemSrc);
+++    EmitAtomicRMW(*this, SplitLockOp::Eor, SubEmitSize, Src, GetReg(Node), MemSrc);
++   } else {
++     ARMEmitter::BackwardLabel LoopTop;
++     (void)Bind(&LoopTop);
+diff --git a/build/fex-patches/README.md b/build/fex-patches/README.md
+index f7e0fb2..43c85ef 100644
+--- a/build/fex-patches/README.md
++++ b/build/fex-patches/README.md
+@@ -12,6 +12,7 @@ These patches are for Madeira only and are not to be sent to FEX-Emu.
+ | Patch | What it fixes |
+ |---|---|
+ | `0001-windows-ios-smc-traps-per-16k-host-page.patch` | Self-modifying-code write traps per 16 KB iOS host page, both modules (The Escapists 2, Project Zomboid) |
++| `0002-ios-split-lock-atomics-inline.patch` | An atomic whose operand crosses a 16-byte boundary is done inline instead of trapping, both modules; `MADEIRA_FEX_SPLIT_LOCK=0` keeps the trap (Far Cry 4, Ubisoft Connect) |
+ 
+ A patch must apply on the current FEX pin. When the pin moves, rebase the
+ patches onto it (or drop a patch the new pin already covers).
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index fb13381..96152b0 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -1229,6 +1229,14 @@ OVERLAY = {
+                         "the 64-bit JIT at once instead of testing the native-code bitmap first; the JIT's dispatcher "
+                         "already tests every address it has no translation for. 11 instructions less per return from a "
+                         "system DLL. 0: the test as before. Read when a program starts."},
++    # FEX's split-lock atomics (build/fex-patches/0002-ios-split-lock-atomics-inline.patch, both modules).
++    "env.MADEIRA_FEX_SPLIT_LOCK": {"category": "x86 emulation (FEX)", "title": "Atomics across a 16-byte boundary done inline",
++                "kind": "bool", "default": "1", "sources": ["build/fex-patches/0002-ios-split-lock-atomics-inline.patch"],
++                "note": "On by default. An x86 atomic (xchg with memory, lock xadd/add/sub/and/or/xor) whose operand "
++                        "crosses a 16-byte boundary faults on Apple's processors, and the exception thread then does it "
++                        "([mach_exc] UNALIGNED-LSE, 25-30 microseconds each). With this the emulator tests the operand "
++                        "first and does such an operation inline under a lock, with the same result; other atomics are "
++                        "unchanged. 0 keeps the trap. Read when each program starts."},
+     "env.MADEIRA_FEX_EC_RET": {"category": "x86 emulation (FEX)", "title": "Returns from native code through the return predictor",
+                 "kind": "bool", "default": "1",
+                 "note": "Default on. A guest call into native (ARM64EC) code leaves the JIT with BLR and its return "
+diff --git a/tests/host/check-fex-split-lock.py b/tests/host/check-fex-split-lock.py
+new file mode 100755
+index 0000000..50cf3b2
+--- /dev/null
++++ b/tests/host/check-fex-split-lock.py
+@@ -0,0 +1,366 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Copyright 2026 Russell Barton
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++"""FEX on iOS: a guest atomic whose operand crosses a 16-byte boundary is done inline under a lock
++(build/fex-patches/0002-ios-split-lock-atomics-inline.patch).
++
++Needs the FEX submodule (CodeEmitter, FEXCore, FEXHeaderUtils, External/fmt) and a host C++ compiler; no Wine, FEX
++build or game.
++  1. The patch applies to the pinned FEX's AtomicOps.cpp, after 0001, as apply.sh applies it, and touches nothing else;
++     the only lines of FEX's file that go are the seven LSE instructions of AtomicSwap and
++     AtomicFetch{Add,Sub,And,CLR,Or,Xor} (CAS, CASPair, AtomicFetchNeg and every LL/SC loop stay as they are).
++  2. The patched EmitAtomicRMW, cut from the patched file, compiled on the host with FEX's own emitter for both register
++     sets (ARM64EC's TMP1-TMP4 = x10-x13, WOW64's x0-x3), for each operation, size and register layout (the value in
++     TMP2, the value register as the destination, the address register as the destination, the guest-window address
++     register x24): a byte operand, and every operand with MADEIRA_FEX_SPLIT_LOCK=0, emit exactly the original
++     instruction; "", "1" and unset emit the test. With Python's unicorn module (skipped with a note when it is not
++     installed), each emitted sequence runs from one state: an aligned operand runs the original instruction alone and
++     never touches the lock; a misaligned one inside a 16-byte block reaches the original instruction; a crossing one
++     (inside a page and across two pages) gives the old value zero-extended in the destination and the new value in
++     memory, writes nothing else, leaves NZCV and every register but TMP1, TMP3, TMP4 and the destination as they were,
++     and releases the lock; a crossing operand on an unmapped page faults at the probe with the lock untouched; with the
++     lock held elsewhere it gives up after the tries and leaves the operation to the original instruction.
++  3. Both FEX builds run apply.sh, the README lists the patch, the catalog documents the switch (on by default) and the
++     session end clears it.
++NOT covered: building xtajit64.dll / xtajit.dll (the iOS build does), the trap path itself (signal_arm64_ios.c), two
++threads at once, and a device run.
++"""
++from pathlib import Path
++import os
++import re
++import struct
++import subprocess
++import sys
++import tempfile
++
++root = Path(__file__).resolve().parents[2]
++fex = Path(os.environ.get("FEX_SRC") or (root / "FEX"))
++patch_file = root / "build/fex-patches/0002-ios-split-lock-atomics-inline.patch"
++ATOMIC = "FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp"
++ok = True
++
++
++def check(what, cond, detail=""):
++    global ok
++    print(("PASS: " if cond else "FAIL: ") + what + (("\n      " + str(detail)[:2000]) if detail and not cond else ""))
++    ok = ok and bool(cond)
++
++
++if not (fex / ATOMIC).is_file():
++    print("FAIL: the FEX submodule (or FEX_SRC) has " + ATOMIC)
++    sys.exit(1)
++
++# ---------------------------------------------------------------- 1. the patch
++text = patch_file.read_text()
++check("the patch touches AtomicOps.cpp alone", re.findall(r"^diff --git a/(\S+)", text, re.M) == [ATOMIC])
++orig = subprocess.run(["git", "-C", str(fex), "show", "HEAD:" + ATOMIC], capture_output=True, text=True).stdout or (fex / ATOMIC).read_text()
++with tempfile.TemporaryDirectory() as tmp:
++    t = Path(tmp) / ATOMIC
++    t.parent.mkdir(parents=True)
++    t.write_text(orig)
++    for earlier in sorted((root / "build/fex-patches").glob("*.patch")):
++        if earlier.name < patch_file.name and ATOMIC in earlier.read_text():
++            subprocess.run(["git", "apply", str(earlier)], cwd=tmp, check=True)
++    base = t.read_text()
++    r = subprocess.run(["git", "apply", str(patch_file)], cwd=tmp, capture_output=True, text=True)
++    check("the patch applies to the pinned FEX's AtomicOps.cpp (after the patches before it)", r.returncode == 0, r.stderr)
++    patched = t.read_text()
++    r = subprocess.run(["git", "apply", "--reverse", "--check", str(patch_file)], cwd=tmp, capture_output=True, text=True)
++    check("and is then seen as applied (apply.sh skips it)", r.returncode == 0, r.stderr)
++orig = base
++SITES = ["    ldswpal(SubEmitSize, Src, GetReg(Node), MemSrc);", "    ldaddal(SubEmitSize, Src, GetReg(Node), MemSrc);",
++         "    ldaddal(SubEmitSize, TMP2, GetReg(Node), MemSrc);", "    ldclral(SubEmitSize, TMP2, GetReg(Node), MemSrc);",
++         "    ldclral(SubEmitSize, Src, GetReg(Node), MemSrc);", "    ldsetal(SubEmitSize, Src, GetReg(Node), MemSrc);",
++         "    ldeoral(SubEmitSize, Src, GetReg(Node), MemSrc);"]
++gone = [l for l in orig.splitlines() if l not in patched.splitlines()]
++check("the only lines of FEX's file that go are the seven LSE instructions", sorted(gone) == sorted(SITES), gone)
++for name in ("CAS", "CASPair", "AtomicFetchNeg"):
++    body = lambda t: t[t.index("DEF_OP(%s) {" % name):t.index("\n}\n", t.index("DEF_OP(%s) {" % name))]
++    check("DEF_OP(%s) is unchanged" % name, body(orig) == body(patched))
++check("every LL/SC loop is unchanged", orig.count("ldaxr(") == patched.count("ldaxr(") and orig.count("stlxr(") == patched.count("stlxr("))
++
++# ---------------------------------------------------------------- 2. the emitter, on the host
++region = patched[patched.index("// split-lock-test:begin"):patched.index("// split-lock-test:end")]
++FIXTURE = r'''
++#include <CodeEmitter/Emitter.h>
++#include <cstdio>
++#include <cstdlib>
++namespace FEXCore::Allocator {
++void* aligned_alloc(size_t a, size_t s) { return ::aligned_alloc(a, (s + a - 1) / a * a); }
++void aligned_free(void* p) { ::free(p); }
++}
++namespace fextl { void ReportAllocationFailure(size_t, size_t) { abort(); } }
++namespace FEXCore::CPU {
++#ifdef WOW_TMPS
++constexpr auto TMP1 = ARMEmitter::XReg::x0; constexpr auto TMP2 = ARMEmitter::XReg::x1;
++constexpr auto TMP3 = ARMEmitter::XReg::x2; constexpr auto TMP4 = ARMEmitter::XReg::x3;
++#else
++constexpr auto TMP1 = ARMEmitter::XReg::x10; constexpr auto TMP2 = ARMEmitter::XReg::x11;
++constexpr auto TMP3 = ARMEmitter::XReg::x12; constexpr auto TMP4 = ARMEmitter::XReg::x13;
++#endif
++class Arm64Emitter : public ARMEmitter::Emitter {
++public:
++  using ARMEmitter::Emitter::Emitter;
++  void LoadConstant(ARMEmitter::Size s, ARMEmitter::Register Reg, uint64_t C) {
++    movz(s, Reg, C & 0xffff, 0);
++    for (uint32_t k = 1; k < 4; ++k) if ((C >> (16 * k)) & 0xffff) movk(s, Reg, (C >> (16 * k)) & 0xffff, 16 * k);
++  }
++};
++''' + region + r'''
++}
++using namespace FEXCore::CPU;
++static void hex(const uint32_t* b, size_t n) { for (size_t i = 0; i < n; ++i) printf("%08x", b[i]); }
++int main() {
++#ifdef FEX_IOS_HOST
++  printf("lock %llx\n", (unsigned long long)(uintptr_t)&SplitLockWord);
++#endif
++  const ARMEmitter::Register V = ARMEmitter::Reg::r5, D = ARMEmitter::Reg::r6, M = ARMEmitter::Reg::r7;
++  // value, destination, address: plain; value as destination; the value in TMP2 and the guest-window address register; the
++  // address register as the destination
++  const ARMEmitter::Register Layout[4][3] = {{V, D, M}, {V, V, M}, {TMP2.R(), D, ARMEmitter::Reg::r24}, {V, M, M}};
++  for (int Op = 0; Op < 5; ++Op)
++    for (int Size = 0; Size < 4; ++Size)
++      for (int L = 0; L < 4; ++L) {
++        alignas(16) uint32_t Buf[128] {}, Orig[4] {};
++        Arm64Emitter E(reinterpret_cast<uint8_t*>(Buf), sizeof(Buf)), O(reinterpret_cast<uint8_t*>(Orig), sizeof(Orig));
++        const auto S = static_cast<ARMEmitter::SubRegSize>(Size);
++        EmitAtomicRMW(E, static_cast<SplitLockOp>(Op), S, Layout[L][0], Layout[L][1], Layout[L][2]);
++        switch (Op) {
++        case 0: O.ldswpal(S, Layout[L][0], Layout[L][1], Layout[L][2]); break;
++        case 1: O.ldaddal(S, Layout[L][0], Layout[L][1], Layout[L][2]); break;
++        case 2: O.ldclral(S, Layout[L][0], Layout[L][1], Layout[L][2]); break;
++        case 3: O.ldsetal(S, Layout[L][0], Layout[L][1], Layout[L][2]); break;
++        default: O.ldeoral(S, Layout[L][0], Layout[L][1], Layout[L][2]); break;
++        }
++        printf("%d %d %d %u %u %u ", Op, Size, L, Layout[L][0].Idx(), Layout[L][1].Idx(), Layout[L][2].Idx());
++        hex(Buf, E.GetCursorOffset() / 4);
++        printf(" ");
++        hex(Orig, O.GetCursorOffset() / 4);
++        printf("\n");
++      }
++}
++'''
++
++
++def build_and_run(tmp, wow, ios=True):
++    src = Path(tmp) / "fx.cpp"
++    exe = Path(tmp) / ("fx-%d-%d" % (wow, ios))
++    src.write_text(FIXTURE)
++    inc = ["-I" + str(fex / d) for d in ("CodeEmitter", "FEXCore/include", "FEXHeaderUtils", "External/fmt/include")]
++    flags = ["-std=c++20", "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-const-variable"] + (["-DWOW_TMPS"] if wow else []) + (["-DFEX_IOS_HOST=1"] if ios else [])
++    r = subprocess.run([os.environ.get("CXX", "c++"), *flags, *inc, str(src), "-o", str(exe)], capture_output=True, text=True)
++    if r.returncode:
++        return None, r.stderr
++    return exe, ""
++
++
++def run(exe, value):
++    env = {k: v for k, v in os.environ.items() if k != "MADEIRA_FEX_SPLIT_LOCK"}
++    if value is not None:
++        env["MADEIRA_FEX_SPLIT_LOCK"] = value
++    out = subprocess.run([str(exe)], env=env, capture_output=True, text=True, check=True).stdout.split("\n")
++    lock = int(out[0].split()[1], 16) if out[0].startswith("lock ") else None
++    rows = []
++    for line in out[1 if lock is not None else 0:]:
++        if line:
++            f = line.split()
++            rows.append(dict(op=int(f[0]), size=int(f[1]), layout=int(f[2]), v=int(f[3]), d=int(f[4]), m=int(f[5]),
++                             code=bytes.fromhex(f[6]), orig=bytes.fromhex(f[7])))
++    return lock, rows
++
++
++def words(b):
++    return [int.from_bytes(b[i:i + 4], "big") for i in range(0, len(b), 4)]   # printed big-endian per word
++
++
++def le(b):
++    return b"".join(struct.pack("<I", w) for w in words(b))
++
++
++try:
++    import unicorn
++    from unicorn import arm64_const as A
++except ImportError:
++    unicorn = None
++
++def unlock(b, tmp1):
++    """The code with the MOVZ/MOVK words that load the lock's address into TMP1 zeroed: the address differs from run to run."""
++    return [0 if (w & 0x7F800000) in (0x52800000, 0x72800000) and (w & 0x1F) == tmp1 else w for w in words(b)]
++
++
++results = {}
++with tempfile.TemporaryDirectory() as tmp:
++    for wow in (0, 1):
++        tmps = (0, 1, 2, 3) if wow else (10, 11, 12, 13)
++        exe, err = build_and_run(tmp, wow)
++        check("EmitAtomicRMW compiles with FEX's emitter (%s registers, -Wall -Werror)" % ("WOW64" if wow else "ARM64EC"), exe is not None, err)
++        if exe is None:
++            continue
++        exe_off, err = build_and_run(tmp, wow, ios=False)
++        check("and without FEX_IOS_HOST", exe_off is not None, err)
++        if exe_off is None:
++            continue
++        lock, rows = run(exe, None)
++        _, rows_off = run(exe, "0")
++        _, rows_one = run(exe, "1")
++        _, rows_empty = run(exe, "")
++        _, rows_zz = run(exe, "00")
++        _, rows_noios = run(exe_off, None)
++        check("a byte operand emits the original instruction alone", all(r["code"] == r["orig"] for r in rows if r["size"] == 0))
++        check("MADEIRA_FEX_SPLIT_LOCK=0, and a build without FEX_IOS_HOST, emit the original instruction alone for every operand",
++              all(r["code"] == r["orig"] for r in rows_off + rows_noios))
++        check("unset, \"1\", \"\" and \"00\" emit the test for every operand of 2, 4 and 8 bytes",
++              all(r["code"] != r["orig"] and len(r["code"]) > 4 for r in rows + rows_one + rows_empty if r["size"] > 0)
++              and [unlock(r["code"], tmps[0]) for r in rows] == [unlock(r["code"], tmps[0]) for r in rows_one]
++              == [unlock(r["code"], tmps[0]) for r in rows_empty] == [unlock(r["code"], tmps[0]) for r in rows_zz])
++        # NZCV and the registers are checked by running the code below; here: where the test falls through
++        check("the fast path is the test, the original instruction, a branch past the inline path",
++              all(words(r["code"])[3] == words(r["orig"])[0] for r in rows if r["size"] > 0))
++        # ordering cannot be seen on one emulated thread: the inline path has a full barrier (dmb ish) after the lock is taken and
++        # after it is released (stlr wzr to the lock), as an x86 locked operation is a full barrier
++        def barriers(w, tmp1):
++            stlr = [i for i, x in enumerate(w) if x == (0x889FFC1F | (tmp1 << 5))]
++            dmb = [i for i, x in enumerate(w) if x == 0xD5033BBF]
++            return len(stlr) == 1 and len(dmb) == 2 and dmb[0] < stlr[0] < dmb[1] == stlr[0] + 1
++        check("the inline path: a full barrier after taking the lock and after its release",
++              all(barriers(words(r["code"]), tmps[0]) for r in rows if r["size"] > 0))
++        results[wow] = (lock, rows, tmps)
++
++if unicorn is None:
++    print("NOTE: Python's unicorn module is not installed; the emitted sequences were not run (pip install unicorn)")
++else:
++    CODE, DATA, PAGE = 0x100000, 0x400000, 0x1000
++
++    def expect(op, size, old, val):
++        mask = (1 << (8 << size)) - 1
++        new = {0: val, 1: old + val, 2: old & ~val, 3: old | val, 4: old ^ val}[op]
++        return new & mask
++
++    def emulate(r, tmps, lock, offset, *, first_page=True, second_page=True, lock_held=False, stop_at=None):
++        mu = unicorn.Uc(unicorn.UC_ARCH_ARM64, unicorn.UC_MODE_ARM)
++        mu.ctl_set_cpu_model(A.UC_CPU_ARM64_MAX)
++        code = le(r["code"]) + struct.pack("<I", 0xD4200000)    # brk #0 at the end
++        mu.mem_map(CODE, 0x10000)
++        mu.mem_write(CODE, code)
++        if first_page:
++            mu.mem_map(DATA, PAGE)
++        if second_page:
++            mu.mem_map(DATA + PAGE, PAGE)
++        pattern = bytes((i * 37 + 11) & 0xFF for i in range(PAGE * 2))
++        if first_page:
++            mu.mem_write(DATA, pattern[:PAGE])
++        if second_page:
++            mu.mem_write(DATA + PAGE, pattern[PAGE:])
++        lpage = lock & ~(PAGE - 1)
++        mu.mem_map(lpage, PAGE)
++        mu.mem_write(lock, struct.pack("<I", 1 if lock_held else 0))
++        regs = {}
++        for i in range(31):
++            regs[i] = (0x1111111111111111 * ((i % 15) + 1)) ^ (i << 56)
++            mu.reg_write(getattr(A, "UC_ARM64_REG_X%d" % i), regs[i])
++        regs[r["m"]] = DATA + offset
++        mu.reg_write(getattr(A, "UC_ARM64_REG_X%d" % r["m"]), DATA + offset)
++        nzcv = 0xA0000000
++        mu.reg_write(A.UC_ARM64_REG_NZCV, nzcv)
++        executed = []
++        mu.hook_add(unicorn.UC_HOOK_CODE, lambda uc, addr, size, user: executed.append(addr))
++        lock_writes = []
++        mu.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, access, addr, size, value, user: lock_writes.append((addr, value)),
++                    begin=lock, end=lock + 3)
++        fault = None
++        try:
++            mu.emu_start(CODE, stop_at if stop_at is not None else CODE + len(code) - 4)
++        except unicorn.UcError as e:
++            fault = e
++        regs_after = {i: mu.reg_read(getattr(A, "UC_ARM64_REG_X%d" % i)) for i in range(31)}
++        mem = (bytes(mu.mem_read(DATA, PAGE)) if first_page else b"") + (bytes(mu.mem_read(DATA + PAGE, PAGE)) if second_page else b"")
++        return dict(fault=fault, pc=mu.reg_read(A.UC_ARM64_REG_PC), regs=regs, after=regs_after, mem=mem, pattern=pattern,
++                    nzcv=mu.reg_read(A.UC_ARM64_REG_NZCV), lock=struct.unpack("<I", bytes(mu.mem_read(lock, 4)))[0],
++                    lock_writes=lock_writes, executed=executed, code_len=len(code))
++
++    for wow, (lock, rows, tmps) in sorted(results.items()):
++        name = "WOW64" if wow else "ARM64EC"
++        bad = {k: [] for k in ("aligned", "inside", "crossing", "pages", "probe", "tries")}
++        for r in rows:
++            if r["size"] == 0:
++                continue
++            nb = 1 << r["size"]
++            fast_lse = CODE + 12
++            # aligned, at a block's start and ending at its last byte: the original instruction alone, the lock never touched
++            for off in (0x40, 0x50 - nb):
++                e = emulate(r, tmps, lock, off)
++                lse_runs = [a for a in e["executed"] if a == fast_lse]
++                if e["fault"] or len(lse_runs) != 1 or e["lock_writes"] or e["nzcv"] != 0xA0000000:
++                    bad["aligned"].append((r["op"], r["size"], r["layout"], off, e["fault"], e["lock_writes"]))
++            # misaligned inside one 16-byte block, also across an 8-byte boundary (unicorn has no LSE2, so it runs up to the
++            # instruction): the fast path
++            for off in (0x41, 0x48 - nb + 1, 0x50 - nb - 1):
++                e = emulate(r, tmps, lock, off, stop_at=fast_lse)
++                if e["fault"] or e["pc"] != fast_lse or e["lock_writes"]:
++                    bad["inside"].append((r["op"], r["size"], r["layout"], off, e["fault"], hex(e["pc"])))
++            # crossing a 16-byte boundary inside a page, and across two pages
++            for off, key in ((0x50 - nb + 1, "crossing"), (PAGE - nb + 1, "pages")):
++                e = emulate(r, tmps, lock, off)
++                old = int.from_bytes(e["pattern"][off:off + nb], "little")
++                val = e["regs"][r["v"]] if r["v"] != 31 else 0
++                new = expect(r["op"], r["size"], old, val)
++                want_mem = bytearray(e["pattern"])
++                want_mem[off:off + nb] = new.to_bytes(nb, "little")
++                changed = {i for i in range(31) if e["after"][i] != e["regs"][i]}
++                allowed = {tmps[0], tmps[2], tmps[3], r["d"]}
++                problems = []
++                if e["fault"]:
++                    problems.append("fault %s at +%#x" % (e["fault"], e["pc"] - CODE))
++                if e["mem"] != bytes(want_mem):
++                    problems.append("memory")
++                if e["after"][r["d"]] != old:
++                    problems.append("dst %#x != old %#x" % (e["after"][r["d"]], old))
++                if not changed <= allowed:
++                    problems.append("registers %s" % sorted(changed - allowed))
++                if e["nzcv"] != 0xA0000000:
++                    problems.append("NZCV %#x" % e["nzcv"])
++                if e["lock"] != 0 or [v for _, v in e["lock_writes"]] != [1, 0]:
++                    problems.append("lock %s %s" % (e["lock"], e["lock_writes"]))
++                if fast_lse in e["executed"]:
++                    problems.append("the original instruction ran")
++                if problems:
++                    bad[key].append((r["op"], r["size"], r["layout"], problems))
++            # a crossing operand with its first or its last byte on a page that is not mapped: a fault at a probe, before the lock
++            for first, second in ((True, False), (False, True)):
++                e = emulate(r, tmps, lock, PAGE - nb + 1, first_page=first, second_page=second)
++                pc_word = words(r["code"])[(e["pc"] - CODE) // 4] if CODE <= e["pc"] < CODE + len(r["code"]) else None
++                if not e["fault"] or e["lock_writes"] or pc_word is None or (pc_word & 0xFFFFFC1F) != 0x383F001F:
++                    bad["probe"].append((r["op"], r["size"], r["layout"], first, str(e["fault"]), pc_word and hex(pc_word)))
++            # the lock held elsewhere: after the tries, the original instruction (which traps here, as on the device)
++            if r["layout"] == 0 and r["op"] in (0, 1):
++                e = emulate(r, tmps, lock, 0x50 - nb + 1, lock_held=True)
++                pc_word = words(r["code"])[(e["pc"] - CODE) // 4] if CODE <= e["pc"] < CODE + len(r["code"]) else None
++                spins = sum(1 for a in e["executed"] if a == CODE + 4 * next(i for i, w in enumerate(words(r["code"])) if (w & 0xFFE0FC00) == 0xB8A08000))
++                if not e["fault"] or pc_word != words(r["orig"])[0] or e["lock"] != 1 or spins != 0x10000 or e["mem"] != e["pattern"][:len(e["mem"])]:
++                    bad["tries"].append((r["op"], r["size"], str(e["fault"]), pc_word and hex(pc_word), e["lock"], spins))
++        check("%s: an aligned operand runs the original instruction alone, the lock untouched, NZCV kept" % name, not bad["aligned"], bad["aligned"][:3])
++        check("%s: an operand inside one 16-byte block (misaligned, across an 8-byte boundary, ending at the block's end) takes the "
++              "original instruction" % name, not bad["inside"], bad["inside"][:3])
++        check("%s: a crossing operand: old value zero-extended to the destination, new value in memory, nothing else written, "
++              "NZCV and other registers kept, the lock taken and released, the original instruction not run" % name, not bad["crossing"], bad["crossing"][:3])
++        check("%s: the same across two pages" % name, not bad["pages"], bad["pages"][:3])
++        check("%s: a crossing operand with its first or last byte on an unmapped page faults at a probe, the lock untouched" % name, not bad["probe"], bad["probe"][:3])
++        check("%s: with the lock held elsewhere, 65536 tries, then the original instruction (its trap), memory and lock untouched" % name,
++              not bad["tries"], bad["tries"][:3])
++
++# ---------------------------------------------------------------- 3. the wiring
++apply = (root / "build/fex-patches/apply.sh").read_text()
++builds = [(root / f).read_text() for f in ("build/fex-arm64ec/build.sh", "build/fex-wow64/build.sh")]
++readme = (root / "build/fex-patches/README.md").read_text()
++check("both FEX builds run apply.sh, which applies every build/fex-patches/*.patch in order; the README lists the patch",
++      all('bash "$R/build/fex-patches/apply.sh"' in b for b in builds) and '"$R"/build/fex-patches/*.patch' in apply
++      and "`" + patch_file.name + "`" in readme)
++gen = (root / "build/tools/gen-config-catalog.py").read_text()
++cat = (root / "app/Madeira/ConfigCatalog.generated.swift").read_text()
++bridge = (root / "app/Madeira/WineProcessBridge.m").read_text()
++check("the catalog documents the switch, on by default; the session end clears it",
++      re.search(r'"env\.MADEIRA_FEX_SPLIT_LOCK": \{[^}]*"default": "1"', gen, re.S) is not None
++      and 'key: "env.MADEIRA_FEX_SPLIT_LOCK"' in cat and 'unsetenv("MADEIRA_FEX_SPLIT_LOCK");' in bridge)
++print("PASS: fex-split-lock" if ok else "FAILED: fex-split-lock")
++sys.exit(0 if ok else 1)
+-- 
+2.43.0
+
