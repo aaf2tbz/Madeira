@@ -287,3 +287,7 @@ In ~/src/pc-0.2.180 (native outputs) find d3d9-emulated.dll (the 0.2.180 build; 
 ## 2026-11-28T16:15Z from build thread — compile + review: fix/get-help-screens-tidy
 Status: DONE
 New branch (CHECK.md): Swift only, Get Help screens and the Stopped box. Typecheck, review (LogTrail.finished), overlap check on Library.swift / RunStatus.swift with the queued Swift patches. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T16:30Z from build thread — get-help-screens-tidy rev 2
+Status: OPEN
+fix/get-help-screens-tidy head changed (rev 2, more "what happened" choices). Check the latest head.
