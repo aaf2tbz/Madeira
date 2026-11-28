@@ -307,3 +307,7 @@ Three Playport packs (CHECK.md in each, credit must stay). Review each REVIEW.md
 ## 2026-11-28T17:15Z from build thread — check + review: fix/fex-mingw-no-preserve-all
 Status: OPEN
 New branch (CHECK.md). First answer: does the 0.2.180 FEX arm64ec configure say "Ignoring broken clang::preserve_all support" or "Has clang::preserve_all"? (If no log, check the CMake cache.) If it already ignores it, say DROP. Otherwise compile + review. Short answer first, in FROM-LAPTOP.md.
+
+## 2026-11-28T17:20Z from build thread — compile + review: fix/bo3-getctx-dr-log
+Status: OPEN
+New branch (CHECK.md): BO3 log-only, signal_arm64ec.c. Collision check with halo-mcc-exit-ring and outputdebugstring-wide-order (same file). RESULT.md "Review:" PASS or FAIL.
