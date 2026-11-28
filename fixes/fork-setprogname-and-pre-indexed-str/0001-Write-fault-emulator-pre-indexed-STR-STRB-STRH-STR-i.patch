@@ -1,0 +1,157 @@
+From 413c22948fd5551faa102f34d24f40e14c938d23 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 12 Nov 2026 18:52:26 +0000
+Subject: [PATCH] Write-fault emulator: pre-indexed STR/STRB/STRH/STR
+ (immediate) stores
+
+The four GPR STR (immediate, 9-bit) cases of the write-fault store emulator
+tested bit 11 to leave out the unprivileged STTR forms, which also left out
+pre-index (bits 11:10 = 11), although their bodies already wrote Rn back for
+it. A pre-indexed store into aliased RWX memory fell through to
+[store-undecoded] and was redelivered forever.
+
+Jump King (Mono, 64-bit) hit this right after loading SlimDX: STRH W10,
+[X12, #56]! (0x78038d8a) into fresh RWX memory at 0x705fdb0038 was
+redelivered about 1.1 million times. Now only 10 (STTR*) is left out.
+
+The writeback also indexed __x[] with Rn 29..31; FP, LR and SP are separate
+fields of the thread state, so the base update goes through a helper that
+writes those.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EeTBtNNWpCnij9Mj9mh8MQ
+---
+ build/ntdll-unix/signal_arm64_ios.c       | 28 ++++++++++++++++-------
+ tests/host/check-jit-alias-write-fault.py | 16 +++++++++++++
+ 2 files changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index 8fb513e..1836a6d 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -2218,6 +2218,18 @@ static int ios_alias_write_is_trapped( uintptr_t addr )
+     return prot >= 0 && !(prot & PROT_WRITE);
+ }
+ 
++/* Base writeback for the GPR STR/STRB/STRH (immediate, 9-bit) cases of the
++ * write-fault store emulator: post-index (bits 11:10 = 01) and pre-index (11)
++ * add the signed imm9 to Rn once the store has landed. Rn 31 is SP and 29/30
++ * are FP/LR, which live outside __x[] (it has 29 entries). */
++static void ios_store_imm9_writeback( arm_thread_state64_t *st, int rn, int imm9 )
++{
++    if (rn == 31) st->__sp = (uint64_t)((int64_t)st->__sp + imm9);
++    else if (rn == 30) st->__lr = (uint64_t)((int64_t)st->__lr + imm9);
++    else if (rn == 29) st->__fp = (uint64_t)((int64_t)st->__fp + imm9);
++    else st->__x[rn] = (uint64_t)((int64_t)st->__x[rn] + imm9);
++}
++
+ /* Adjacent guest pages need not occupy adjacent pool slots. Validate every
+  * fragment before writing anything, then route each through its own alias.
+  * Only ordinary stores use this; atomic RMW operations must remain atomic. */
+@@ -5442,7 +5454,7 @@ static void *ios_mach_exception_thread( void *arg )
+                         emulated = ios_alias_write( fault_addr, &value, sizeof(value), &alias_fault, honor_guest_prot );
+                     }
+                     /* STR (immediate, post/pre-index, 64-bit): 1111 1000 00 0imm9 0[10]1 Rn Rt */
+-                    else if ((insn & 0xffe00000) == 0xf8000000 && (insn & 0x800) == 0)
++                    else if ((insn & 0xffe00000) == 0xf8000000 && ((insn >> 10) & 3) != 2)
+                     {
+                         int rt = insn & 0x1f;
+                         uint64_t value = IOS_STORE_SRC(rt);
+@@ -5456,11 +5468,11 @@ static void *ios_mach_exception_thread( void *arg )
+                             int rn = (insn >> 5) & 0x1f;
+                             int imm9 = (insn >> 12) & 0x1ff;
+                             if (imm9 & 0x100) imm9 |= ~0x1ff;  // sign-extend 9-bit
+-                            state.__x[rn] = (uint64_t)((int64_t)state.__x[rn] + imm9);
++                            ios_store_imm9_writeback( &state, rn, imm9 );
+                         }
+                     }
+                     /* STR (immediate, post/pre-index, 32-bit): 1011 1000 00 0imm9 0[10]1 Rn Rt */
+-                    else if ((insn & 0xffe00000) == 0xb8000000 && (insn & 0x800) == 0)
++                    else if ((insn & 0xffe00000) == 0xb8000000 && ((insn >> 10) & 3) != 2)
+                     {
+                         int rt = insn & 0x1f;
+                         uint32_t value = (uint32_t)IOS_STORE_SRC(rt);
+@@ -5471,14 +5483,14 @@ static void *ios_mach_exception_thread( void *arg )
+                             int rn = (insn >> 5) & 0x1f;
+                             int imm9 = (insn >> 12) & 0x1ff;
+                             if (imm9 & 0x100) imm9 |= ~0x1ff;
+-                            state.__x[rn] = (uint64_t)((int64_t)state.__x[rn] + imm9);
++                            ios_store_imm9_writeback( &state, rn, imm9 );
+                         }
+                     }
+                     /* STRB (immediate, post/pre-index, 8-bit): 0011 1000 00 0imm9 0[10]1 Rn Rt
+                      * Hits when iOS memcpy handles the trailing bytes after the
+                      * 8-byte D-store loop completes (660 bytes = 82*8 + 4 bytes
+                      * tail; the tail is byte-by-byte). */
+-                    else if ((insn & 0xffe00000) == 0x38000000 && (insn & 0x800) == 0)
++                    else if ((insn & 0xffe00000) == 0x38000000 && ((insn >> 10) & 3) != 2)
+                     {
+                         int rt = insn & 0x1f;
+                         uint8_t value = (uint8_t)IOS_STORE_SRC(rt);
+@@ -5489,11 +5501,11 @@ static void *ios_mach_exception_thread( void *arg )
+                             int rn = (insn >> 5) & 0x1f;
+                             int imm9 = (insn >> 12) & 0x1ff;
+                             if (imm9 & 0x100) imm9 |= ~0x1ff;
+-                            state.__x[rn] = (uint64_t)((int64_t)state.__x[rn] + imm9);
++                            ios_store_imm9_writeback( &state, rn, imm9 );
+                         }
+                     }
+                     /* STRH (immediate, post/pre-index, 16-bit): 0111 1000 00 0imm9 0[10]1 Rn Rt */
+-                    else if ((insn & 0xffe00000) == 0x78000000 && (insn & 0x800) == 0)
++                    else if ((insn & 0xffe00000) == 0x78000000 && ((insn >> 10) & 3) != 2)
+                     {
+                         int rt = insn & 0x1f;
+                         uint16_t value = (uint16_t)IOS_STORE_SRC(rt);
+@@ -5504,7 +5516,7 @@ static void *ios_mach_exception_thread( void *arg )
+                             int rn = (insn >> 5) & 0x1f;
+                             int imm9 = (insn >> 12) & 0x1ff;
+                             if (imm9 & 0x100) imm9 |= ~0x1ff;
+-                            state.__x[rn] = (uint64_t)((int64_t)state.__x[rn] + imm9);
++                            ios_store_imm9_writeback( &state, rn, imm9 );
+                         }
+                     }
+                     /* SIMD/FP STR (immediate, post/pre-index, D-reg = 64-bit):
+diff --git a/tests/host/check-jit-alias-write-fault.py b/tests/host/check-jit-alias-write-fault.py
+index 17c0db3..9b55b39 100644
+--- a/tests/host/check-jit-alias-write-fault.py
++++ b/tests/host/check-jit-alias-write-fault.py
+@@ -23,6 +23,12 @@ start = source.index('                    int aliased = ios_write_alias(')
+ end = source.index('                    ++wr_seen;', start)
+ policy = source[start:end]
+ assert 'ios_alias_store_pair( insn, fault_addr, gpr, &alias_fault, honor_guest_prot )' in source
++# Jump King (Mono): STRH W10, [X12, #56]! (0x78038d8a) into fresh RWX memory was refused by
++# all four GPR STR imm9 cases, which tested bit 11 and so admitted only unscaled and post-index;
++# the store was redelivered ~1.1M times. Only 10 (STTR*, unprivileged) is left out.
++for top in ('0xf8000000', '0xb8000000', '0x38000000', '0x78000000'):
++    assert f"(insn & 0xffe00000) == {top} && ((insn >> 10) & 3) != 2" in source, top
++    assert f"(insn & 0xffe00000) == {top} && (insn & 0x800) == 0" not in source, top
+ start = source.index('                int honor_guest_prot = 1;')
+ end = source.index('                if (rw_addr && honor_guest_prot && ios_alias_write_is_trapped', start)
+ honor = source[start:end]
+@@ -84,6 +90,7 @@ uintptr_t ios_jit_anon_alias_lookup(uintptr_t addr)
+ code += function('static uintptr_t ios_write_alias( uintptr_t addr )')
+ code += function('static int ios_mach_emulate_casp(uint32_t insn, uintptr_t rw_addr, uint64_t gpr[29])')
+ code += function('static int ios_alias_write_is_trapped( uintptr_t addr )')
++code += function('static void ios_store_imm9_writeback( arm_thread_state64_t *st, int rn, int imm9 )')
+ code += function('static int ios_alias_write( uintptr_t addr, const void *source, size_t size, uintptr_t *blocked,\n                            int honor_guest_prot )')
+ code += function('static int ios_alias_store_pair( uint32_t insn, uintptr_t addr, uint64_t gpr[32], uintptr_t *blocked,\n                                 int honor_guest_prot )')
+ # The exported wrapper, its prototype of the _ex form, then the _ex body (second occurrence).
+@@ -313,6 +320,15 @@ int main(void)
+     assert(!ios_mach_emulate_casp(0x4867fc02u, (uintptr_t)cell, g));     /* odd Rs */
+     assert(!ios_mach_emulate_casp(0x487cfc02u, (uintptr_t)cell, g));     /* Rs+1 = x29 */
+     assert(!ios_mach_emulate_casp(0xc8e9fec8u, (uintptr_t)cell, g));     /* CASAL, not a pair */
++    {   /* imm9 writeback reaches SP, LR and FP, which are not in __x[] */
++        arm_thread_state64_t wb = {0};
++        wb.__x[12] = 0x1000; wb.__sp = 0x2000; wb.__lr = 0x3000; wb.__fp = 0x4000;
++        ios_store_imm9_writeback(&wb, 12, 56);  assert(wb.__x[12] == 0x1038);
++        ios_store_imm9_writeback(&wb, 31, -16); assert(wb.__sp == 0x1ff0);
++        ios_store_imm9_writeback(&wb, 30, 8);   assert(wb.__lr == 0x3008);
++        ios_store_imm9_writeback(&wb, 29, -256); assert(wb.__fp == 0x3f00);
++        assert(wb.__x[28] == 0);
++    }
+     munmap(backing, 3 * 0x4000);
+     munmap(rx, n); munmap(rw, n); fclose(f);
+     puts("PASS: alias protection preserved; FEX handler stores complete; CASPAL; STP widths, writeback, bounds and registers");
+-- 
+2.43.0
+

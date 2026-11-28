@@ -1,0 +1,74 @@
+From d5cc8cfa7cc647f071c8a843c47fcb6a03c05550 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 12 Nov 2026 19:36:18 +0000
+Subject: [PATCH] Keep the process name alive for setprogname
+
+setprogname() stores the pointer it is given. On iOS a Wine process is a
+thread of the app and argv[0] is the launcher's local exe_path buffer
+(WineProcessBridge.m), so once a game exited the name pointed into a dead
+stack. The next system reader of getprogname() crashed the whole app: after
+LonaRPG quit, nwi_state_copy -> xpc_dictionary_set_string -> strdup read it
+from a UIKit animation completion.
+
+set_process_name now passes a copy in static storage.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EeTBtNNWpCnij9Mj9mh8MQ
+---
+ build/ntdll-unix/env_ios.c        | 12 +++++++++++-
+ tests/host/check-progname-copy.py | 20 ++++++++++++++++++++
+ 2 files changed, 31 insertions(+), 1 deletion(-)
+ create mode 100644 tests/host/check-progname-copy.py
+
+diff --git a/build/ntdll-unix/env_ios.c b/build/ntdll-unix/env_ios.c
+index c2f88ad..1886e27 100644
+--- a/build/ntdll-unix/env_ios.c
++++ b/build/ntdll-unix/env_ios.c
+@@ -532,7 +532,17 @@ static void set_process_name( const char *name )
+     if ((p = strrchr( name, '\\' ))) name = p + 1;
+     if ((p = strrchr( name, '/' ))) name = p + 1;
+ #ifdef HAVE_SETPROGNAME
+-    setprogname( name );
++    {
++        /* Madeira: setprogname() keeps the pointer, not a copy, and on iOS the
++         * name lives in the app's process for good. Here argv is the launching
++         * thread's (WineProcessBridge.m: a local exe_path buffer), gone once a
++         * game exits; the next system reader of getprogname() then crashed the
++         * app (LonaRPG: nwi_state_copy -> strdup on a dead stack after the
++         * game quit). Hand it a copy that lives as long as the process. */
++        static char progname[256];
++        snprintf( progname, sizeof(progname), "%s", name );
++        setprogname( progname );
++    }
+ #endif
+ #ifdef HAVE_PRCTL
+ #ifndef PR_SET_NAME
+diff --git a/tests/host/check-progname-copy.py b/tests/host/check-progname-copy.py
+new file mode 100644
+index 0000000..0798322
+--- /dev/null
++++ b/tests/host/check-progname-copy.py
+@@ -0,0 +1,20 @@
++#!/usr/bin/env python3
++"""setprogname() must get a name that outlives the game.
++
++setprogname() keeps the pointer it is given. On iOS the Wine "process" is a
++thread of the app, and argv[0] is the launcher's local buffer, so the name
++dangled once a game exited and the app crashed in the next getprogname()
++reader (nwi_state_copy -> strdup). The name is copied into static storage.
++"""
++from pathlib import Path
++import re
++
++root = Path(__file__).resolve().parents[2]
++src = (root / 'build/ntdll-unix/env_ios.c').read_text()
++start = src.index('static void set_process_name( const char *name )')
++body = src[start:src.index('\n}', start)]
++calls = re.findall(r'setprogname\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)', body)
++assert calls == ['progname'], f'setprogname is called with {calls}, not the static copy'
++assert re.search(r'static char progname\[\d+\];', body), 'the copy is not static storage'
++assert 'snprintf( progname, sizeof(progname), "%s", name );' in body
++print('PASS: setprogname gets a static copy of the process name')
+-- 
+2.43.0
+

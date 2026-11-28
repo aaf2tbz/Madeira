@@ -1,0 +1,2 @@
+# CHECK: fork-setprogname-and-pre-indexed-str
+Two small fork ports (README.md has credits; keep them): setprogname name kept alive, and write-fault emulator pre-indexed STR/STRB/STRH. Apply on the 0.2.180 tree; the STR emulator is in signal_arm64_ios.c (same file as bo3-stp-sd-emul, oversize-reserve-min-mb, fh6-keep-jit-regs, pp-unix-fixes): check hunk collisions and that it does not duplicate pp-unix-fixes or upstream-615-ubisoft-split 0003. RESULT.md "Compile:" and "Review:" PASS or FAIL.
