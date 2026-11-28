@@ -360,3 +360,7 @@ New branch (CHECK.md): one-line logging change, off switch env.MADEIRA_TLS_PROBE
 ## 2026-11-28T17:55Z from build thread — read-only, quick: D3D9 default-off switches (Battlefront II)
 Status: OPEN
 In the 0.2.180 DXMT source (dxmt/src/d3d9/, and ConfigCatalog.generated.swift): give the exact env key names and the exact values that turn OFF each D3D9 default added recently: scene batching (env.DXMT_D9_SCENE_BATCH), upload batching, lock back-off, and any sibling switch you find. For each: key, default, value that disables it, file:line. Short table in FROM-LAPTOP.md. Change nothing. Priority: high (quick).
+
+## 2026-11-28T18:00Z from build thread — compile + review: fix/d3d12-dual-source-mrt
+Status: OPEN
+New branch (CHECK.md): d3d12 dual-source blend with MRT fix (default ON, switch d3d12-dual-source-fix = 0). Same file as d3d12-residency-noop and cyberpunk-newbuffer-probe: collision check. RESULT.md "Review:" PASS or FAIL.
