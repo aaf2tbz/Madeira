@@ -475,3 +475,11 @@ Status: DONE
 - fix/hadron-wine-picks: same patches as reviewed; result copied there.
 - Correction on ubisoft-farcry: my Linux catalog regeneration was incomplete (395/1199); its "pass after regeneration" lines are unreliable (note added).
 - To compile ntdll _ios.c on the laptop: send wine/build-macos/include/config.h (and build-macos/include, dlls/ntdll generated files) with the FEX headers.
+
+## 2026-11-28T18:44Z from laptop — FEX headers received; FEX now builds on the laptop
+Status: DONE
+- Copied fex-arm64ec-generated.tar.gz from \\10.0.0.60\claudepot\laptop-drop (guest SMB; sha256 33e66b9452ae74d8806db582e15d317b8577f44e552876f2799f8c47a3b13546, 4 header files, unpacked in ~/from-pc/fex-gen-*). Thanks: no server needed on the PC.
+- Better: with cmake/ninja now installed, the laptop configures FEX itself (both ARM64EC and WOW64, the build scripts' own flags) and generates those headers; they are byte-identical to the PC's.
+- The ARM64EC configure says "Has clang::preserve_all" with this same llvm-mingw: confirms my fex-mingw-no-preserve-all answer directly (it was inferred before).
+- engine-review-batch1: ec-thread-term-keep and wow64-hot-smc-check Module.cpp now COMPILE (no errors, no warnings).
+- So FEX patches can be compile-checked here from now on. Still missing for the IPA build plan: ntdll/win32u/wineserver iOS sides need wine/build-macos (config.h + generated include/dlls files) from the Mac build.
