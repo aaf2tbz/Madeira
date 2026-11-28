@@ -1,0 +1,12 @@
+        if (ios_xp_pe_block && ios_xp_pe_len >= sizeof(pe))
+        {
+            uint64_t b = ios_xp_pe_block;
+            if (!ios_xp_pe_safe()) memcpy( &pe, (void *)(uintptr_t)b, sizeof(pe) );
+            else if (!ios_ts_read( b, &pe, sizeof(pe) ))
+            {   /* ml-erE007: not readable any more: drop it, so nothing below reads or writes through it */
+                memset( &pe, 0, sizeof(pe) );
+                if (__sync_bool_compare_and_swap( &ios_xp_pe_block, b, 0 ))
+                    wine_log_write( "[xp] ml-erE007 counter block 0x%llx unreadable: dropped", (unsigned long long)b );
+            }
+        }
+        else memset( &pe, 0, sizeof(pe) );

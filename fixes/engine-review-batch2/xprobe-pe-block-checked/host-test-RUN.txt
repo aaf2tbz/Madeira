@@ -1,0 +1,6 @@
+Cut from b/build/ntdll-unix/server_ios.c (patched):
+ cut_funcs.c = from "volatile uint64_t ios_xp_pe_block" up to (not incl.) "void ios_xp_set_role"
+ cut_read.c  = the 12 lines from "if (ios_xp_pe_block && ios_xp_pe_len >= sizeof(pe))" in ios_xprobe_main
+Build: gcc -std=gnu11 -Wall -Wextra -Wno-unused-variable -fsanitize=address,undefined harness.c -o h
+Run: ./h ; MADEIRA_XP_PE_SAFE=0 ./h ; MADEIRA_XP_PE_SAFE=1 ./h  -> all three print ALL PASS (0 failures)
+Also clang -O2 -Wall -Wextra: ALL PASS. Linux x86-64 host; process_vm_readv stands in for vm_read_overwrite.

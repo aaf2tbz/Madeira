@@ -1,0 +1,43 @@
+volatile uint64_t ios_xp_pe_block, ios_xp_pe_len;
+static struct { uint64_t tid; uint32_t wtid; char role[6]; } ios_xp_roles[32];
+static volatile int ios_xp_nroles;
+static pthread_mutex_t ios_xp_role_lock = PTHREAD_MUTEX_INITIALIZER;
+/* ml-erE007: the block is a static inside madeira_d3d12.dll of ONE pseudo-process.
+ * Remember which (its PEB), copy it with the checked ios_ts_read instead of
+ * memcpy, and forget it (and the role table, which only madeira-d3d12 fills)
+ * when that process exits, so a stale pointer is neither read nor written nor
+ * keeps DXMT's cap pacing off (ios_fps_cap_dxmt_pace). MADEIRA_XP_PE_SAFE, read
+ * once: "1" or unset = this; "0" = the old plain memcpy and no forgetting. */
+static volatile uint64_t ios_xp_pe_owner;
+static int ios_xp_pe_safe( void )
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_XP_PE_SAFE" );
+        if (e && !strcmp( e, "0" )) on = 0;
+        else if (e && !strcmp( e, "1" )) on = 1;
+        else on = 1;   /* default: new behaviour */
+    }
+    return on;
+}
+/* MadeiraCtl op 5 (winemetal_unix.c), on the publishing process's own thread */
+void ios_xp_pe_publish( uint64_t ptr, uint64_t len )
+{
+    ios_xp_pe_block = 0;
+    ios_xp_pe_len = len;
+    ios_xp_pe_owner = (uint64_t)(uintptr_t)ios_jit_current_peb();
+    ios_xp_pe_block = ptr;
+}
+/* process exit (process_exit_wrapper, storm-end): drop the block if this PEB published it */
+static void ios_xp_pe_forget( void *peb )
+{
+    uint64_t b = ios_xp_pe_block;
+    if (!peb || !ios_xp_pe_safe() || ios_xp_pe_owner != (uint64_t)(uintptr_t)peb) return;
+    ios_xp_pe_owner = 0;
+    if (b) __sync_bool_compare_and_swap( &ios_xp_pe_block, b, 0 );
+    pthread_mutex_lock( &ios_xp_role_lock );
+    ios_xp_nroles = 0;
+    pthread_mutex_unlock( &ios_xp_role_lock );
+    wine_log_write( "[xp] ml-erE007 counter block 0x%llx of peb %p dropped: its process ended", (unsigned long long)b, peb );
+}
