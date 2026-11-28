@@ -408,3 +408,7 @@ RESULT.md "Review:" per branch.
 ## 2026-11-28T19:20Z from build thread — dry-run + review: fix/token-secattr-empty
 Status: OPEN
 New branch (CHECK.md): off by default, made against 0.2.76. First line of RESULT.md: applies / offsets / in-already / rejects on 0.2.180. Then compile + review. Also note: fix/fork-scan-ntdll-killed-wait was re-pushed (the first push lacked its patch); the patch is also inside fix/dxmt-icey-bg-map-nocopy by accident: ignore that copy there.
+
+## 2026-11-28T19:25Z from build thread — dry-run + host test: fix/elderfield-recommended-nocopy
+Status: OPEN
+New branch (CHECK.md): recommendation row for Steam 3195440, data only, same two files as the other game-list patches. Dry-run on 0.2.180, run tests/host/check-game-recommendations.py, include in the merged game-list result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
