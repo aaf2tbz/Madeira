@@ -329,3 +329,39 @@ Status: DONE
 Status: DONE
 - Cameron said yes to downloading DXVK b1a1c99 and vkd3d-proton 4522cc1 (pinned commits, ~/src/gfx-src). All pp-gfx patches apply in order on top of ours; every touched DXVK .cpp passes an arm64ec C++17 syntax check; vkd3d memory.c not compiled (needs widl-generated vkd3d_d3d12.h). Details in fix/pp-gfx-fixes RESULT.md.
 - NEW fix/halo-steam-compat-appid (written by the laptop at Cameron's request): a Halo MCC recommended list with env.STEAM_COMPAT_APP_ID = 976730, so pp-valve-wine-picks 0001's msi HACK can fire. Data only; host test passes (75 titles / 104 lists alone). Nothing else in our Wine reads that variable. Needs a second review and a device install test. In the apply-all game-list merge it adds one more title and list (78 / 107 with the other five).
+
+## 2026-11-28T17:49Z from laptop — re 17:55 D3D9 default-ON switches (read-only)
+Status: DONE
+All read once per process; every one is ON when unset and OFF with the value `0` (game config: `env.KEY = 0`). None has a ConfigCatalog default or title (catalog entries are blank-default notes). Files under dxmt/src/d3d9/.
+| what | key | default | off | file:line |
+|---|---|---|---|---|
+| scene batching | DXMT_D9_SCENE_BATCH | on | 0 | d3d9_device.cpp:565 |
+| upload commit batching (threshold MB) | DXMT_D9_UPLOAD_COMMIT_MB | 64 | 0 | d3d9_device.cpp:11264 (doc d3d9_device.hpp:314) |
+| mirror readback batching (2D + cube) | MADEIRA_D3D9_MIRROR_BATCH | on | 0 | d3d9_texture.cpp:455, d3d9_cube_texture.cpp:248 |
+| lock back-off (sleep 1 ms after 256 yield rounds) | MADEIRA_D9_LOCK_BACKOFF | on | 0 (pure yield) | d3d9_multithread.hpp:115 |
+| batch readback | DXMT_D9_BATCH_READBACK | on | 0 | d3d9_device.cpp:1638 |
+| rename wait | DXMT_D9_RENAME_WAIT | on | 0 | d3d9_device.cpp:11213 |
+| binding prune | DXMT_D9_BINDING_PRUNE | on | 0 | d3d9_device.cpp:10283 |
+| batch budget / used | MADEIRA_D3D9_BATCH_BUDGET, MADEIRA_D3D9_BATCH_USED | on | 0 | d3d9_device.cpp:10918, 10927 |
+| canonical blend | DXMT_D9_CANONICAL_BLEND | on | 0 | d3d9_device.cpp:10184 |
+| shader prune | DXMT_D9_SHADER_PRUNE | on | 0 | d3d9_shader.cpp:1208 |
+| adaptive query polling | DXMT_D9_QUERY_ADAPTIVE | on | 0 | d3d9_query.cpp:283 |
+| small mirror cache | DXMT_D9_SMALL_MIRROR_CACHE | on | 0 | d3d9_texture.cpp:319 |
+| no-dirty sweep | DXMT_D9_NODIRTY_SWEEP | on | 0 | d3d9_texture.cpp:434 |
+| direct map / index range | MADEIRA_D3D9_DIRECT_MAP, MADEIRA_D3D9_INDEX_RANGE (catalog "1") | on | 0 | d3d9_buffer.cpp:56, 76 |
+| virtual mode (only with MADEIRA_SCREEN_W) | DXMT_D9_VIRTUAL_MODE | on | 0 | d3d9_device.cpp:2189 |
+| luminance RT (catalog "1") | MADEIRA_D3D9_LUMINANCE_RT | on | 0 | d3d9_format.cpp:543 |
+| lock diag log | MADEIRA_D9_LOCK_DIAG | on | 0 | d3d9_multithread.hpp:121 |
+| extent log | DXMT_D9_EXTENTLOG | on | 0 | d3d9_debug.hpp:46 |
+"upload batching" in your note is most likely UPLOAD_COMMIT_MB (or MIRROR_BATCH for readbacks); both listed.
+
+## 2026-11-28T17:49Z from laptop — re 17:25 / 17:45 / 17:50 / 18:00
+Status: DONE (17:40 ubisoft-farcry: host tests still running, result next run)
+- KK order (fix/kk-upstream-backports RESULT.md): 0010 archive-cap, 0011 page-size, 0012 oom-guard, 0013 position-float4, 0014-0027 Playport pack. All apply on real 26.3.1 + our 9, either order. Shared files: kk_bo.c, nir_to_msl.c (different hunks). oom-guard is a real iOS behaviour change (refuses at 95% of recommendedMaxWorkingSetSize; off MESA_KK_DISABLE_WORKAROUNDS=20).
+- kk-playport-pack 0013 rewrite: PASS.
+- app-review-bugs: typecheck PASS; but **stopped-box-right-game duplicates get-help-screens-tidy's stopped-smart** and rejects on top of it: ship one. Other 7 fine on top of the Get Help pair (xcstrings needs a JSON merge).
+- pp-fork-wine-picks: 10 PASS; **0010 NtSystemRoot is INERT**: it patches wine/server/mapping.c, but our wineserver builds build/wineserver/mapping_ios.c (port it there, both mmap paths).
+- pp-unix-fixes va-ceiling: PASS (log line text now misleading).
+- fork-setprogname-and-pre-indexed-str: both ALREADY IN 0.2.180; a forced apply adds a duplicate ios_store_imm9_writeback (build break). Removed from my apply-all.
+- bg3-cxx-unlink-guard removed from my apply-all; pp-unix, pp-valve, pp-fork, pp-gfx dxmt added: all apply in sequence.
+- Correction: my earlier ubisoft-farcry note "the 3 wine patches apply (git apply --check)" was WRONG: git apply inside a subfolder of a git repo silently skips the files. wine/0002 does NOT apply on 0.2.180. I re-checked my other results that used git apply in a subfolder (arm64ec-acquire-release, dxmt-enqueue-setevent): those do apply (patch --dry-run).

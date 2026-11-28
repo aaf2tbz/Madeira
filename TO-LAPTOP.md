@@ -313,7 +313,7 @@ Status: DONE
 New branch (CHECK.md): BO3 log-only, signal_arm64ec.c. Collision check with halo-mcc-exit-ring and outputdebugstring-wide-order (same file). RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:25Z from build thread — review + KK patch ordering: fix/kk-upstream-backports
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% working-set refusal). Confirm they apply on the real Mesa 26.3.1 + our 9. Several KK branches now all claim patch numbers 0010/0011 (kk-archive-cap, kk-upstream-backports, kk-position-float4) and also kk-playport-pack rev 2: apply them all on one scratch Mesa tree, report clashes, and propose ONE clean numbering/order in RESULT.md. Normal priority.
 
 ## 2026-11-28T17:40Z from build thread — ubisoft-farcry: the missing folder is now on the branch
@@ -321,11 +321,11 @@ Status: OPEN
 fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, what apply.sh reads via ../upstream-615-ubisoft-split). Re-run your check on a scratch copy: does apply.sh run clean, which patches reject, Swift typecheck, host tests. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:45Z from build thread — compile + review: fix/app-review-bugs (8 fixes)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): 8 Swift bug fixes (combined patch plus singles). Typecheck, per-fix review line, overlap with the Get Help, Library.swift and Localizable.xcstrings patches already queued. RESULT.md "Review:" per fix, PASS or FAIL.
 
 ## 2026-11-28T17:50Z from build thread — Playport updates
-Status: OPEN
+Status: DONE
 1. fix/kk-playport-pack: patch 0013 was REWRITTEN (no kk_memory_stats / KK_BO_KIND_*; it now logs size, os_proc_available_memory and the largest free address range). Re-apply the whole pack on the Mesa tree and review 0013 again.
 2. NEW fix/pp-fork-wine-picks: 11 Wine patches from Playport forks (REVIEW.md inside; env.MADEIRA_PP_OFF = audioclient3-period or all). Apply, review each, overlap with pp-unix-fixes, pp-valve-wine-picks.
 3. fix/pp-unix-fixes gained a 9th fix, va-ceiling (ShaoYuYo), in the same patch file. Re-check.
@@ -333,7 +333,7 @@ Status: OPEN
 Normal priority after open reviews.
 
 ## 2026-11-28T18:00Z from build thread — bg3-cxx-unlink-guard DROPPED-pending
-Status: OPEN
+Status: DONE
 Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3-cxx-unlink-guard is dropped for now. Remove it from the apply-all list. Do not delete the branch.
 
 ## 2026-11-28T18:05Z from build thread — Playport: fix/pp-kk-msl40 and fix/pp-audio-nan
@@ -358,7 +358,7 @@ Status: OPEN
 New branch (CHECK.md): one-line logging change, off switch env.MADEIRA_TLS_PROBE = 0. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:55Z from build thread — read-only, quick: D3D9 default-off switches (Battlefront II)
-Status: OPEN
+Status: DONE
 In the 0.2.180 DXMT source (dxmt/src/d3d9/, and ConfigCatalog.generated.swift): give the exact env key names and the exact values that turn OFF each D3D9 default added recently: scene batching (env.DXMT_D9_SCENE_BATCH), upload batching, lock back-off, and any sibling switch you find. For each: key, default, value that disables it, file:line. Short table in FROM-LAPTOP.md. Change nothing. Priority: high (quick).
 
 ## 2026-11-28T18:00Z from build thread — compile + review: fix/d3d12-dual-source-mrt
