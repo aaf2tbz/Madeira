@@ -1,0 +1,53 @@
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -1648,6 +1648,8 @@
+                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+         SteamTitle(appIDs: [400], folders: ["portal"],
+                    programs: [], steamPrograms: [], list: portal),
++        SteamTitle(appIDs: [650700], folders: ["yume nikki"],
++                   programs: [], steamPrograms: [], list: yumeNikki),
+         SteamTitle(appIDs: [8190], folders: ["just cause 2"],
+                    programs: ["justcause2.exe"], steamPrograms: [], list: justCause2),
+         SteamTitle(appIDs: [460920], folders: ["steep"],
+@@ -2119,6 +2121,28 @@
+         avx: false, nvidia: false, wineVCRT: false, display: "fit")
+ 
+ 
++    /// Yume Nikki (Steam 650700; RPG Maker 2003 runtime, a 32-bit program).
++    /// Sentry Nov 27 (Nightly 0.2.180, GET-HELP-LOGS-38A, 2 events, one player): "32-bit guest window refused: map too small",
++    /// Dock code 45 about 30 s in. Same rule as Portal and Hades II: a short (454 GB) address map has about 5.6-5.9 GB of free
++    /// space, a 4 GB window plus the default 8 GB left over (MADEIRA_WOW_MIN_FREE_GB) can never fit. The free-MB number of this
++    /// report is not in the Sentry event, so the margin is assumed to match Portal's (5893 MB) and Hades II's (5582 MB). A 1 GB
++    /// margin passes those. Not proven that the game then runs (the JIT pool's RW alias may sit in the only 4 GB slot). On a
++    /// 512 GB map the line does nothing (a 0.2.95 iPad16,3 run, GET-HELP-LOGS-2M0, showed the game window at 11 s). Not device-tested.
++    static let yumeNikki = GameRecommendation(
++        id: "yume-nikki", title: "Yume Nikki", version: 1,
++        config: """
++        # Madeira's recommended settings for Yume Nikki.
++        # Reset to Recommended, at the bottom of the game's settings, brings them back.
++        env.MADEIRA_EC_HOOK_TRACE = 0
++        env.MADEIRA_WOW_MIN_FREE_GB = 1
++        # The defaults this list was tested with (upstream's differ).
++        env.MADEIRA_FREE_DELAY_MS = 2000
++        env.MADEIRA_CTX_CPU_AREA = 2
++        env.MADEIRA_WAIT_CHILDREN = 1
++        env.MADEIRA_JIT_DUMP = 0
++        """,
++        avx: false, nvidia: false, wineVCRT: false, display: "fit")
++
+     /// Portal (Steam 400; hl2.exe is a 32-bit program).
+     /// Sentry Nov 16-17 (0.2.26, iPhone14,5, iOS 27.0.1; GET-HELP-LOGS-119 and -13J): when the map ended at 0x7180000000 (454 GB),
+     /// "[wow-window] refused: map too small (5893 MB free VA; a window needs 4096 MB plus MADEIRA_WOW_MIN_FREE_GB=8 left over)",
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -67,7 +67,7 @@
+ # The Steam titles merged on 2026-10-26 from community tested lists (GameRecommendations.steamTitles); Dark Souls III
+ # has its own tested list (darkSoulsIII), which replaced the community one.
+ MERGED = {'msfs-2024', 'counter-strike-2', 'breakneck', 'spelunky-2', 'albion-online', 'hogwarts-legacy',
+-          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'denshattack', 'portal', 'hades-ii', 'la-noire', 'final-fantasy-resonance-demo', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3',
++          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'denshattack', 'portal', 'yume-nikki', 'hades-ii', 'la-noire', 'final-fantasy-resonance-demo', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3',
+           'no-rest-for-the-wicked', 'quaver', 'dying-light', 'beamng-drive', 'monster-hunter-stories-3-trial', 'pwaat',
+           'american-truck-simulator', 'marvels-spider-man-miles-morales', 'diablo-ii-resurrected', 'clair-obscur-expedition-33', 'gtasa-de-steam', 'unrailed-2-back-on-track',
+           'blazblue-entropy-effect', 'marvels-spider-man-remastered', 'marvels-spider-man-2', 'raidou-remastered', 'yakuza-like-a-dragon',

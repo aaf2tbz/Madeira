@@ -1,0 +1,10 @@
+# Yume Nikki: 32-bit window on a short (454 GB) address map
+Online: searched Yume Nikki + Wine/CrossOver/Proton (CodeWeavers compat page, WineHQ bugs, ProtonDB 650700, Lutris): nothing about Mac/ARM address-space limits; it is a plain 32-bit RPG Maker 2003 game. No open/merged Wine, FEX or MoltenVK PR found for it. The cause is Madeira's own rule.
+Evidence: Sentry GET-HELP-LOGS-38A (Nightly 0.2.180, one player, Nov 27, 2 events): "32-bit guest window refused: map too small" and "Dock couldn't finish the Steam launch, helper closed with code 45 about 30 seconds in". The events carry no log lines, so the free-MB number is UNPROVEN for this player.
+Rule that refuses (ios_wow_map_allows_window): refused when free VA < 4096 MB + MADEIRA_WOW_MIN_FREE_GB (default 8). A 454 GB map has about 5.6-5.9 GB free (Portal 5893 MB, Hades II 5582 MB), so the default can never pass.
+Other report GET-HELP-LOGS-2M0 (0.2.95, iPad16,3): game window shown at 11.4 s, then iOS ended Madeira in the background. Separate problem, not fixed here.
+Change: own recommended list for Steam 650700 with env.MADEIRA_WOW_MIN_FREE_GB = 1, same as the shipped Portal and Hades II lists; 'yume-nikki' added to MERGED in the host test. Patch applies clean (patch -p1 --dry-run on 0.2.180 files). check-game-recommendations.py NOT run, Swift NOT compiled.
+Off switch: Reset to Recommended, or delete the env.MADEIRA_WOW_MIN_FREE_GB line from the game's config.
+Risks: (1) the JIT pool RW alias sits at 0x7000000000, the only 4 GB slot on a short map, so the window may still be rejected (same code 45); Portal/Hades II have no short-map device result either, so this is UNPROVEN. Next step then is held short-map-rw-alias plus a floor change. (2) 64-bit side may starve instead. (3) folder name "yume nikki" is a guess; app ID 650700 matches regardless.
+Test: a short-map phone (map ends 0x7180000000); Cameron's 512 GB devices cannot test it. Success = no "refused: map too small", then "[wow-window] reserved" or a new failure.
+Fix marker: src:app/Madeira/GameRecommendations.swift | static let yumeNikki
