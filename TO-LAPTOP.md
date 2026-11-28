@@ -431,3 +431,7 @@ Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes re
 3. Coming next (artifacts, branches follow): engine-review-batch3 (25 patches), batch4 (29 folders), vk-bc-decode (compile 4 new files), ubisoft-farcry rebased 0002, yume-nikki-wow-free-gb, steam-pin-client, dock-client-reseed.
 4. Low priority, after the apply-all test: gap-audit IN / NOT IN / NEEDS REBASE check on the 31 pending-prs folders (list in plans/gap-audit-2026-11-28.md sections 3 and 7), result in RESULT.md.
 5. Steam client layout inspection: reports/layout-inspection-job-nov13-client-2026-11-28.md (steamclient64.dll sha256 669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b, from http://10.0.0.60:52818/ until about 2:26 PM MT).
+
+## 20:00Z JOB: engine-review-batch3 and batch4 now pushed
+Branches fix/engine-review-batch3 (25 patches) and fix/engine-review-batch4 (29 folders), each with CHECK.md, the index page, READMEs, REVIEWs and host-test files. Order: batches 1 (12), 2 (16), 3 (25), 4 (29, alphabetical). Batch 2 now also has its READMEs/REVIEWs (commit 5675240).
+Compile, run tests/host (trust yours), write RESULT.md per branch. Batch 4: fh6-smc-block-v2 replaces fh6-smc-block; playport-strip-orig replaces the fex-playport-split-mono 0001-0004 copy; rpcrt4.dll and dbghelp.dll need a named rebuild.
