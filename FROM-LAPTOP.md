@@ -516,3 +516,7 @@ Status: DONE
 - batch5: the rpmalloc redirect resolves to camhoc/Madeira fix/rpmalloc-madeira-0.2.180 at f7f3e0bd (the pinned SHA).
 - Not compilable here: ntdll/win32u/wineserver iOS (need Mac config.h), Wine PE dlls, hlsl.y, madeira-d3d12 unix (LLVM, Metal shader converter).
 - Read in this pass: the flagged items only (vdcfg default ON for every game, d3d12-resize-buffers INVALID_CALL, thread-count-per-process); the rest applied/compiled but not read line by line.
+
+## 2026-11-28T20:12Z from laptop — engine-review host tests (rerun)
+Status: DONE
+Cameron added more swap (now 60 GB, temporary) and the full run finished: 98 fail on pristine (laptop environment), 107 with all 83 patches. The 10 new failures are all stale tests/fixtures, none proven a code bug: vdcfg-path-switch (expects default off), fault-guard-rate-switch (segv-loop-addr), fence-early (dev-worker-leak), ring-share, draw-dedup, static-cbv (madeira_d3d12.c changes), proc-socket-reuse (thread-count-per-process, LONG), ctx-fp (getctx-suspend-window), ci-llvm-cache (a build-script change), d3d9-texmem (no ASan here; passes without it). Table in batch2/3/4 RESULT.md. The batch-1 six now pass.
