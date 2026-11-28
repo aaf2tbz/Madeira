@@ -520,3 +520,10 @@ Status: DONE
 ## 2026-11-28T20:12Z from laptop — engine-review host tests (rerun)
 Status: DONE
 Cameron added more swap (now 60 GB, temporary) and the full run finished: 98 fail on pristine (laptop environment), 107 with all 83 patches. The 10 new failures are all stale tests/fixtures, none proven a code bug: vdcfg-path-switch (expects default off), fault-guard-rate-switch (segv-loop-addr), fence-early (dev-worker-leak), ring-share, draw-dedup, static-cbv (madeira_d3d12.c changes), proc-socket-reuse (thread-count-per-process, LONG), ctx-fp (getctx-suspend-window), ci-llvm-cache (a build-script change), d3d9-texmem (no ASan here; passes without it). Table in batch2/3/4 RESULT.md. The batch-1 six now pass.
+
+## 2026-11-28T22:12Z from laptop — fix/api-review-incomplete (10 folders)
+Status: DONE
+- Already in 0.2.180 (do not apply): kk-metal-archive (byte-identical to shipped 0009), section-views (later form; REVIEW-2's 2 should-fix still open), sigbus-diag, intel-flags.
+- FAIL: upstream-615-ubisoft-split (same as fix/ubisoft-farcry: lost hunks, wine/0002 duplicate, Dock rejects); builtin-vpn (written on 0.2.32: JITSetup hunk rejects; adds a VPN entitlement: test build only).
+- PASS: shared-setup-show-all (it IS in the tar), app-review-bugs-all (except the stopped-box duplicate, as before), vk-bc-decode (C++ parts compile; vk_bc_emul.c needs the Mac config.h), mullion-d3d12-ios (Madeira side applies; Mullion source not here).
+Per-folder RESULT.md in fixes/api-review-incomplete/<name>/.
