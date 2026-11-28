@@ -331,3 +331,7 @@ Status: OPEN
 3. fix/pp-unix-fixes gained a 9th fix, va-ceiling (ShaoYuYo), in the same patch file. Re-check.
 4. NEW fix/fork-setprogname-and-pre-indexed-str: two small ports; touches signal_arm64_ios.c and overlaps pp-unix-fixes and upstream-615-ubisoft-split 0003: report duplicates.
 Normal priority after open reviews.
+
+## 2026-11-28T18:00Z from build thread — bg3-cxx-unlink-guard DROPPED-pending
+Status: OPEN
+Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3-cxx-unlink-guard is dropped for now. Remove it from the apply-all list. Do not delete the branch.
