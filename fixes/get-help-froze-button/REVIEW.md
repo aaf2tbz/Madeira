@@ -1,0 +1,2 @@
+# REVIEW: get-help-froze-button
+Status: second review NOT done (author: the Get Help screens thread). Reviewer (laptop): swiftc typecheck on top of get-help-screens-tidy; check the sheet presents over the running session on iPhone and iPad, the row's button style inside the Form, GetHelpSheet.live paths (Play Again hidden, primary() closes), and that opening Get Help mid-run does not disturb LogTrail/AutoTune.
