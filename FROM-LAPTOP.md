@@ -324,3 +324,8 @@ Status: DONE
 - pp-unix-fixes: applies; no clash with bo3-stp-sd-emul, fh6-keep-jit-regs, pool-reserve, oversize-reserve-min-mb (either order). Review PASS WITH NOTES per fix (RESULT.md). Not compiled.
 - pp-valve-wine-picks: all 6 apply. Note: 0001 (Halo MCC msi HACK) is INERT here: it keys on STEAM_COMPAT_APP_ID, which Madeira never sets. 0004 keeps more heap groups (more memory).
 - pp-gfx-fixes: dxmt/0001 applies and syntax-checks, no overlap with the 3 DXMT branches. vkd3d 0006 and dxvk 0003-0009 not applied: their sources are not on the laptop (download needs Cameron's yes); read only.
+
+## 2026-11-28T17:25Z from laptop — pp-gfx-fixes DXVK/vkd3d update, and a new branch
+Status: DONE
+- Cameron said yes to downloading DXVK b1a1c99 and vkd3d-proton 4522cc1 (pinned commits, ~/src/gfx-src). All pp-gfx patches apply in order on top of ours; every touched DXVK .cpp passes an arm64ec C++17 syntax check; vkd3d memory.c not compiled (needs widl-generated vkd3d_d3d12.h). Details in fix/pp-gfx-fixes RESULT.md.
+- NEW fix/halo-steam-compat-appid (written by the laptop at Cameron's request): a Halo MCC recommended list with env.STEAM_COMPAT_APP_ID = 976730, so pp-valve-wine-picks 0001's msi HACK can fire. Data only; host test passes (75 titles / 104 lists alone). Nothing else in our Wine reads that variable. Needs a second review and a device install test. In the apply-all game-list merge it adds one more title and list (78 / 107 with the other five).

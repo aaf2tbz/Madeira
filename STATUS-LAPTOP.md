@@ -1,3 +1,4 @@
-Doing: app build dry run, blocked on FEX generated headers (asked PC)
+Doing: nothing (checks every 10 min)
 Review queue: empty
-Updated: 2026-11-28T05:58Z
+Written by the laptop, needs a second review: fix/kk-position-float4, fix/halo-steam-compat-appid
+Updated: 2026-11-28T17:25Z
