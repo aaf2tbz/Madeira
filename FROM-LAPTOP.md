@@ -527,3 +527,7 @@ Status: DONE
 - FAIL: upstream-615-ubisoft-split (same as fix/ubisoft-farcry: lost hunks, wine/0002 duplicate, Dock rejects); builtin-vpn (written on 0.2.32: JITSetup hunk rejects; adds a VPN entitlement: test build only).
 - PASS: shared-setup-show-all (it IS in the tar), app-review-bugs-all (except the stopped-box duplicate, as before), vk-bc-decode (C++ parts compile; vk_bc_emul.c needs the Mac config.h), mullion-d3d12-ios (Madeira side applies; Mullion source not here).
 Per-folder RESULT.md in fixes/api-review-incomplete/<name>/.
+
+## 2026-11-28T22:50Z from laptop — engine-review-batch6 (smc-simd-decline)
+Status: DONE
+Applies on batches 1-5; libarm64ecfex.dll rebuilt and links; the three format strings match their arguments (4/4, 33/33, 10/10); the three instruction masks are right. PASS. Test IPA for tModLoader: PC (laptop app build stops at Metal).
