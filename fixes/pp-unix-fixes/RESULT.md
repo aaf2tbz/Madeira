@@ -21,3 +21,6 @@ Applies with `patch -p1` at the root. Overlap: applies after bo3-stp-sd-emul, ov
 - Applies (git apply --check on 0.2.180-og), and in order after bo3-stp-sd-emul, msvcr-mixed-builtin, pool-reserve etc. in the all-fixes test (offsets only).
 - va-ceiling: PASS WITH NOTE. With the fix ON (default), get_host_addr_space_limit returns the kernel's max_address whenever it is >= 4 GB, also when it is BELOW the walk (before: only when above). The small-map-end probe above it still returns first when it applies. Note: the [va-limit] ml749 log line was not changed, so when kernel < walk it still prints "keeping walk" while the kernel value is used: misleading in logs.
 - Off: MADEIRA_PP_OFF = va-ceiling (or all). Not compiled.
+
+## Correction 2026-11-28T18:00Z: queue-mask is not needed
+Agree with the engine review: skip the queue-mask hunk (message_ios.c). 0.2.180's server (build/wineserver/queue_ios.c:3189, DECL_HANDLER(set_queue_mask)) already stores wake_mask/changed_mask when the queue has no fd (it only skips the fd part), so the bug the hunk works around is already fixed there. The hunk still applies (it is harmless), which is why I missed it.
