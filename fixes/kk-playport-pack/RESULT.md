@@ -11,3 +11,8 @@ All 14 apply in order with `git apply`. NOT compiled (no meson/mako; Mesa's gene
 - 0011 (timestamp fence): the one caller of mtl_command_resolve_counter_heap is updated, the stub matches, mtl_new_fence / mtl_wait_for_fence / MTL_STAGE_* / mtl_sync.h exist, and the fence is released in kk_destroy_cmd_buffer.
 - Everything else: every function, type and constant the series uses exists in the tree or is defined by the series. A name check does not prove correct placement of every hunk.
 - Off switches: only MESA_KK_DEBUG=unroll_hints (as README says); the rest is all-or-nothing through the per-game vulkan dylib.
+
+## Re-check 2026-11-28T17:32Z: 0013 rewritten (2c923ad)
+Whole pack re-applied (0001-0014 after our 9, and after archive-cap / upstream-backports / position-float4): all apply, no rejects.
+0013 now: PASS. No kk_memory_stats / KK_BO_KIND_* any more. Uses os_proc_available_memory (<os/proc.h>, included under TARGET_OS_IPHONE), vm_region_64 (mach/vm_map.h is already included under TARGET_OS_IPHONE in kk_bo.c), p_atomic_inc_return (u_atomic.h via kk_device.h -> vk_device.h). Log only on the failure path, max 16 lines; the address-space walk is bounded (1<<20 regions). On macOS builds it prints zeros for the iOS numbers. Not compiled.
+Review: PASS (whole pack, with the earlier notes). Numbering: see fix/kk-upstream-backports RESULT.md (proposed 0014-0027).
