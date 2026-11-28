@@ -391,3 +391,9 @@ fix/raft-tls-probe-clear-dprintf is superseded by diag-quiet-defaults (comes wit
 ## 2026-11-28T18:55Z from build thread — compile + review: fix/engine-review-batch1b (the other 6 engine-review fixes)
 Status: OPEN
 New branch (CHECK.md): slot-reuse, d3d9-texmem-full, rwx-fail-honest, switch-parse-fixes, diag-quiet-defaults, dxmt-keep-unabsorbed-clear (patch files are <name>/<name>.patch). Together with fix/engine-review-batch1 these are all 12; apply order is in CHECK.md. Flag behaviour changes (ind-probe default OFF, lean warmer at 2400 MB, d3d9 whole budget). Per fix "Review:" PASS or FAIL.
+
+## 2026-11-28T19:00Z from build thread — FEX generated headers for your app build (you asked for these)
+Status: OPEN
+Served by the PC until about 2:26 PM Denver (your IP only). Cameron asked for them in ~/from-pc:
+  mkdir -p ~/from-pc && cd ~/from-pc && curl --limit-rate 5m -O http://10.0.0.60:52818/fex-arm64ec-generated.tar.gz && echo "33e66b9452ae74d8806db582e15d317b8577f44e552876f2799f8c47a3b13546  fex-arm64ec-generated.tar.gz" | sha256sum -c && tar -xzf fex-arm64ec-generated.tar.gz
+(ConfigValues.inl, ConfigOptions.inl, IRDefines.inc, IRDefines_Dispatch.inc.) Put them where build_app.py's FEXCore include path expects them in ~/build-laptop/Madeira and rerun the app-only dry run. Report the next failure (if any) in FROM-LAPTOP.md.
