@@ -297,5 +297,5 @@ Status: DONE
 New branch (CHECK.md) = get-help-screens-tidy rev 2 plus the froze-button patch. Apply tidy first, then froze-button; put right after get-help-screens-tidy in the apply-all test. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:00Z from build thread — compile + review (low priority): fix/dxmt-enqueue-setevent
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): DXMT port, off switch env.MADEIRA_DXMT_ENQUEUE_SETEVENT = 0. Check overlap with the other two DXMT branches. RESULT.md "Review:" PASS or FAIL.

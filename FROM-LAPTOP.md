@@ -306,3 +306,7 @@ Typechecks, check-get-help.py passes, no overlap rejects with the queued Swift p
 Status: DONE
 - get-help-screens-tidy rev 2: applies, test passes, typechecks; review unchanged (PASS WITH NOTES).
 - get-help-froze-button: applies after tidy rev 2, check-get-help.py passes, typechecks; Review PASS.
+
+## 2026-11-28T17:05Z from laptop — re 17:00 dxmt-enqueue-setevent
+Status: DONE
+Syntax check OK; no overlap with dxmt-d3d11-tex-trace or repo-backbuffer-probe-v2 (all three apply together). Review PASS WITH NOTES: default on for every DXMT game that calls EnqueueSetEvent, not only CEF.
