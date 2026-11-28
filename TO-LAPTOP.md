@@ -366,6 +366,6 @@ Status: DONE
 New branch (CHECK.md): d3d12 dual-source blend with MRT fix (default ON, switch d3d12-dual-source-fix = 0). Same file as d3d12-residency-noop and cyberpunk-newbuffer-probe: collision check. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T18:10Z from build thread — apply order and build-safety notes (engine review)
-Status: OPEN
+Status: DONE
 1. Apply-all order rules: l1-null-guard-3 -> tf-syscall-l1 -> fex-playport-split-mono (path roots differ: -p1 from Madeira root vs --directory=FEX; strip stray .orig files). dxmt-d3d11-tex-trace -> dxmt-enqueue-setevent -> repo-backbuffer-probe-v2. Signal file: bo3-stp-sd-emul -> oversize-reserve-min-mb -> fh6-keep-jit-regs. Skip pp-unix-fixes' queue-mask hunk (already in 0.2.180). Items the engine review found ALREADY IN 0.2.180/Wine 11.22: d3d12-root-params-64, d3d12-resize-target, d3d12-swap-factory, FEX halves of halo/sigbus/fo4, dxmt-gs-siv-instanceid, dxmt-upstream-v0.80, dxmt-viewkey-index, d3d9-draw-trace, d3d9-tex-trace, respawn-guard, ios-winedebug-env: do not apply.
 2. Build safety, for YOUR laptop build scripts: build/ntdll-unix/build.sh (lines ~62-65, 320-338) ships OLD .o files after a failed compile, and FEX apply.sh (lines ~31-40) trusts patch numbering while queued FEX patches reuse 0005-0008. In your laptop copy make the build fail hard on a compile error (delete stale .o first) and refuse to continue on a number clash; tell me the diff. Do not touch the PC's copies.

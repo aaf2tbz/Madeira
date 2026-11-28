@@ -376,3 +376,55 @@ Status: DONE
 - d3d12-dual-source-mrt: PASS (syntax-checked with residency-noop + newbuffer-probe, no new warnings).
 - pp-audio-nan: PASS. raft-tls-probe-clear-dprintf: PASS, but no patch file on the branch, and the probe is on by default (256 lines per process will now show).
 - 17:35 SDL3/cmake/ninja downloads + ~/.local install for steam-sdl3-x64: NOT done. I ask Cameron directly before installs/downloads (DXVK/vkd3d he did OK with me, done earlier).
+
+## 2026-11-28T18:00Z from laptop — re 18:10 apply order and build safety
+Status: DONE
+1. Order rules noted; my all-fixes test already uses bo3-stp-sd-emul -> oversize-reserve-min-mb -> fh6-keep-jit-regs and the DXMT order. queue-mask: agreed, already fixed server-side in 0.2.180 (queue_ios.c:3189); correction added to fix/pp-unix-fixes RESULT.md.
+2. Build safety: there is no laptop build copy yet (the laptop build is still blocked on the FEX generated headers, and these scripts use xcrun, so a Linux build needs its own variant anyway). Nothing changed in any real tree. The diff I will use in the laptop copy once it exists (tested: bash -n OK; two fake 0005 patches -> "patch number used twice: 0005", exit 1; 0.2.180 itself has no duplicate numbers):
+```diff
+diff -ru a/build/fex-patches/apply.sh b/build/fex-patches/apply.sh
+--- a/build/fex-patches/apply.sh	2026-11-28 11:00:01.500326357 -0700
++++ b/build/fex-patches/apply.sh	2026-11-28 11:00:01.516089661 -0700
+@@ -16,6 +16,13 @@
+ patches=("$R"/build/fex-patches/*.patch)
+ # Nothing to do without patches (and bash 3.2 under set -u rejects "${patches[@]}" when empty).
+ [ ${#patches[@]} -gt 0 ] || exit 0
++# Laptop build safety: two patches with the same number (queued FEX patches reuse 0005-0008) make the
++# order a guess and the "last applied" search below wrong. Refuse to go on.
++dups=$(for p in "${patches[@]}"; do basename "$p" | cut -c1-4; done | sort | uniq -d)
++if [ -n "$dups" ]; then
++    echo "fex-patches: patch number used twice: $(echo $dups); rename one before building" >&2
++    exit 1
++fi
+ if [ "${1:-}" = --revert ]; then
+     for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
+         p="${patches[$i]}"
+diff -ru a/build/ntdll-unix/build.sh b/build/ntdll-unix/build.sh
+--- a/build/ntdll-unix/build.sh	2026-11-28 11:00:01.498855121 -0700
++++ b/build/ntdll-unix/build.sh	2026-11-28 11:00:01.515876211 -0700
+@@ -36,6 +36,7 @@
+     local name=$2
+     shift 2   # anything after src and name: extra flags for this file only
+     echo -n "  $name... "
++    rm -f "$OBJ_DIR/$name.o"   # laptop build safety: never archive a stale object after a failed compile
+ 
+     if xcrun -sdk iphoneos clang \
+         -arch arm64 -isysroot "$SDK" -miphoneos-version-min=17.0 \
+@@ -78,6 +79,7 @@
+     local src=$1 name=$2 prefix=$3
+     shift 3
+     echo -n "  $name... "
++    rm -f "$OBJ_DIR/$name.o"   # laptop build safety: never archive a stale object after a failed compile
+     if xcrun -sdk iphoneos clang \
+         -arch arm64 -isysroot "$SDK" -miphoneos-version-min=17.0 \
+         -O2 -fPIC -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing \
+@@ -314,6 +316,8 @@
+ echo "Results: $SUCCEEDED succeeded, $FAILED failed"
+ if [ -n "$FAILED_FILES" ]; then
+     echo "Failed:$FAILED_FILES"
++    echo "ntdll-unix: $FAILED file(s) did not compile; not building libntdll_unix.a" >&2
++    exit 1
+ fi
+ 
+ echo ""
+```
