@@ -442,3 +442,6 @@ Branch fix/engine-review-batch5 (agpl-rpmalloc-source, after batches 1-4). Read 
 ## 20:30Z JOB: API second review follow-ups
 (1) Confirm by reverse-apply on pristine 0.2.180 that these are already in: d3d12-root-params-64, d3d12-swap-factory, d3d12-resize-target, ipad-test-hooks, fo4-alias-table-1024, pc-header-dyntable, pad-active-sync, pad-claim-recheck, section-views, ow2-shared-section. Say IN or NOT IN each.
 (2) The API review (no compiler) found: kk-upstream-backports 0011 unsigned underflow disables the 95% guard; dock-install-dir-wait out-of-bounds %s read; pool-reserve 1440 MB array linked even when off and 0x113000000+0x5A000000 above the lowest stack 0x16af64000; guest-fault-data no switch plus virtual_mutex trylock. Check each against the real code and say real or false alarm.
+
+## 20:40Z JOB (NEXT build, low priority): oblivion dsound guard
+Branch fix/oblivion-dsound-div-guard on camhoc/wine (2 files, 13 lines, dsound divide-by-zero guard for an Oblivion player report). Compile-check and second-review. Not in the frozen build. Send the result to the "Cover the 360 unowned player reports" thread (cmsg_01RYsSHVyBApabNeqTgzQudYMhCmJsjRxrEqxMBgpbGCDA) and note it in RESULT.md.
