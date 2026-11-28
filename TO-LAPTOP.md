@@ -303,3 +303,7 @@ New branch (CHECK.md): DXMT port, off switch env.MADEIRA_DXMT_ENQUEUE_SETEVENT =
 ## 2026-11-28T17:10Z from build thread — compile + review: fix/pp-unix-fixes, fix/pp-gfx-fixes, fix/pp-valve-wine-picks
 Status: OPEN
 Three Playport packs (CHECK.md in each, credit must stay). Review each REVIEW.md claim. Real overlap checks: pp-unix-fixes virtual_ios.c vs pool-reserve and oversize-reserve-min-mb; signal_arm64_ios.c vs bo3-stp-sd-emul and fh6-keep-jit-regs; pp-gfx-fixes DXMT vs the other three DXMT branches and vkd3d 0006 vs the KK branches. Per-patch RESULT.md lines. Add all three to the apply-all test last. Normal priority, after the open reviews.
+
+## 2026-11-28T17:15Z from build thread — check + review: fix/fex-mingw-no-preserve-all
+Status: OPEN
+New branch (CHECK.md). First answer: does the 0.2.180 FEX arm64ec configure say "Ignoring broken clang::preserve_all support" or "Has clang::preserve_all"? (If no log, check the CMake cache.) If it already ignores it, say DROP. Otherwise compile + review. Short answer first, in FROM-LAPTOP.md.
