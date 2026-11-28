@@ -1,0 +1,64 @@
+diff -ru a/FEX/Source/Windows/ARM64EC/Module.cpp b/FEX/Source/Windows/ARM64EC/Module.cpp
+--- a/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 18:00:29.845392941 +0000
++++ b/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 18:00:51.948181450 +0000
+@@ -3809,6 +3809,25 @@
+   return STATUS_SUCCESS;
+ }
+ 
++#ifdef FEX_IOS_HOST
++// ml-er6: keep another thread's FEX state at ThreadTerm (see there). Read once. Off with
++// MADEIRA_EC_TERM_KEEP=0, and off when MADEIRA_REAL_SUSPEND=1 (parsed as the wineserver does,
++// mach_ios.c ios_real_suspend_enabled): then the suspend really stops the victim and the free is safe.
++static bool IosEcTermKeep() {
++  static const bool Keep = [] {
++    const char* K = getenv("MADEIRA_EC_TERM_KEEP");
++    const char* R = getenv("MADEIRA_REAL_SUSPEND");
++    const bool Off = K && strcmp(K, "0") == 0;
++    const bool Real = R && R[0] == '1';
++    LogMan::Msg::EFmt("[thread-term] ml-er6 keep-other-thread-state {}", Off ? "off (MADEIRA_EC_TERM_KEEP=0)" :
++                                                                         Real ? "off (MADEIRA_REAL_SUSPEND=1)" :
++                                                                                "on");
++    return !Off && !Real;
++  }();
++  return Keep;
++}
++#endif
++
+ NTSTATUS ThreadTerm(HANDLE Thread, LONG ExitCode) {
+   if (!FEX::Windows::ValidateHandleAccess(Thread, THREAD_TERMINATE)) {
+     // ml435 (#73): every exit that bails here leaks the thread's rpmalloc heap
+@@ -3845,6 +3864,34 @@
+     return Err;
+   }
+ 
++#ifdef FEX_IOS_HOST
++  /* ml-er6 (engine review item 6): the WOW64 ml1200 rule, for ARM64EC. On iOS the NtSuspendThread above
++   * is logical unless MADEIRA_REAL_SUSPEND=1, so a thread ended from another thread is still running in
++   * the JIT here, and the teardown below (frontend data, call-ret stack, block ring, FEXCore state) is a
++   * use-after-free under it. Keep that state: the victim dies at its next server request. Its Threads
++   * entry stays too, so code invalidation still reaches it (thread ids are never reused, ml400). Its
++   * sweep slot goes now: the slot points at InSimulation in the victim's CPU area, which ntdll frees
++   * with the TEB, so the sweeper must stop reading it. Cost: the code generation the victim holds
++   * stays pinned. env.MADEIRA_EC_TERM_KEEP = 0 restores the free. */
++  if (!Self && IosEcTermKeep()) {
++    bool Known;
++    {
++      std::scoped_lock Lock(ThreadCreationMutex);
++      Known = Threads.find(ThreadTID) != Threads.end();
++    }
++    if (Known) {
++      IosSweepUnregisterThread(CPUArea.ThreadState()); // no locks held, as at the call below
++      static std::atomic<uint32_t> KeepCount;
++      const uint32_t N = KeepCount.fetch_add(1) + 1;
++      if (N <= 32 || (N & 255) == 0) {
++        LogMan::Msg::EFmt("[thread-term] ml-er6 #{} TID {:#x} terminated by TID {:#x}: its FEX state is kept (no real suspend on iOS)",
++                          N, ThreadTID, GetCurrentThreadId());
++      }
++      return STATUS_SUCCESS;
++    }
++  }
++#endif
++
+   {
+     std::scoped_lock Lock(ThreadCreationMutex);
+     auto it = Threads.find(ThreadTID);

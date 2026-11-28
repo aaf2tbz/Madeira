@@ -1,0 +1,119 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:01:48.173930752 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:05:38.644198492 +0000
+@@ -3036,6 +3036,31 @@
+     return bump_ok && range >= 32u * 1024 * 1024 && range / 4 >= want;
+ }
+ 
++/* ml-er5: set by callers that hold virtual_mutex (mprotect_exec, via
++ * ios_pool_alloc_range_vm). The reuse-grace waits below sleep with only
++ * ios_pool_lock dropped, so under virtual_mutex up to 2 x 4 s froze every other
++ * thread's alloc/protect/fault. Under the lock a wait is capped at 200 ms and the
++ * request falls back as it does when the grace has not passed; the grace itself is
++ * never shortened. A bump-short request (no fallback but EXHAUSTED) keeps the full
++ * wait. env.MADEIRA_POOL_GRACE_SKIP_LOCKED = 0 restores the full wait everywhere. */
++static __thread int ios_pool_under_vmutex;
++
++static int ios_pool_grace_steps( int no_fallback )
++{
++    static int full = -1;
++    static int n_cap;
++    if (full < 0)
++    {
++        const char *e = getenv( "MADEIRA_POOL_GRACE_SKIP_LOCKED" );  /* "0" = old, "1"/unset/other = new */
++        full = (e && e[0] == '0' && !e[1]);
++    }
++    if (full || no_fallback || !ios_pool_under_vmutex) return 40;
++    if (n_cap++ < 8)
++        dprintf( 2, "[pool-grace] ml-er5 virtual_mutex held: a reuse-grace wait is capped at 200 ms "
++                 "(env.MADEIRA_POOL_GRACE_SKIP_LOCKED = 0 restores the 4 s wait)\n" );
++    return 2;
++}
++
+ /* Allocate a page-aligned range from the pool head: free list first
+  * (grace-expired best-fit, ios_pool_best_fit; remainder returned to the
+  * list), bump second.
+@@ -3097,8 +3122,8 @@
+     if (pool_limit && ios_pool_big_size && !ios_pool_big_taken && alloc_size >= IOS_POOL_BIG_MIN &&
+         alloc_size <= ios_pool_big_size)
+     {
+-        int waited = 0;
+-        while (now - ios_pool_big_freed_at < IOS_POOL_REUSE_GRACE_SEC && waited < 40)
++        int waited = 0, wait_max = now - ios_pool_big_freed_at < IOS_POOL_REUSE_GRACE_SEC ? ios_pool_grace_steps( 0 ) : 0; /* ml-er5 */
++        while (now - ios_pool_big_freed_at < IOS_POOL_REUSE_GRACE_SEC && waited < wait_max)
+         {
+             pthread_mutex_unlock( &ios_pool_lock );
+             { struct timespec ts = { 0, 100 * 1000 * 1000 }; nanosleep( &ts, NULL ); }
+@@ -3131,7 +3156,7 @@
+     }
+     if (off == (size_t)-1 && (alloc_size >= 32u * 1024 * 1024 || bump_short))
+     {
+-        int waited = 0;
++        int waited = 0, wait_max = -1; /* ml-er5: set on the first pending pass */
+         for (;;)
+         {
+             int ready = 0, pending = 0;
+@@ -3142,7 +3167,9 @@
+                 if (!IOS_POOL_IN_REACH(ios_pool_freelist[i].off)) continue;
+                 if (now - ios_pool_freelist[i].freed_at < IOS_POOL_REUSE_GRACE_SEC) pending = 1; else ready = 1;
+             }
+-            if (ready || !pending || waited >= 40) break;
++            if (ready || !pending) break;
++            if (wait_max < 0) wait_max = ios_pool_grace_steps( bump_short );
++            if (waited >= wait_max) break;
+             pthread_mutex_unlock( &ios_pool_lock );
+             { struct timespec ts = { 0, 100 * 1000 * 1000 }; nanosleep( &ts, NULL ); }
+             waited++;
+@@ -3656,6 +3683,16 @@
+     return ios_pool_alloc_range_tagged( alloc_size, pool_limit, 0 );
+ }
+ 
++/* ml-er5: the same, for a caller that holds virtual_mutex (see ios_pool_grace_steps). */
++static size_t ios_pool_alloc_range_vm( size_t alloc_size, size_t pool_limit, uint64_t tag )
++{
++    size_t off;
++    ios_pool_under_vmutex++;
++    off = ios_pool_alloc_range_tagged( alloc_size, pool_limit, tag );
++    ios_pool_under_vmutex--;
++    return off;
++}
++
+ /* Default-off overflow for small image copies. EC_CODE and images reserve
+  * from the same atomic region-C cursor, so neither can overwrite the other.
+  * Live code buffers, the low-VA margin and existing reuse grace are untouched. */
+@@ -21169,13 +21206,13 @@
+                     }
+                 }
+ 
+-                size_t offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
++                size_t offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, 0); /* ml-er5 */
+                 if (offset == (size_t)-1)
+                 {
+                     /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                     ios_tail_carve_census_once( "anon RWX", alloc_size );
+                     if (ios_pool_tail_for_head( alloc_size, "anon RWX" ))
+-                        offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
++                        offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, 0); /* ml-er5 */
+                 }
+                 if (offset == (size_t)-1)
+                 {
+@@ -21463,16 +21500,16 @@
+                             (unsigned long)image_size, reload_pe, (unsigned long)reload_size,
+                             (unsigned long)(image_alloc + tramp_prealloc));
+                 reload_jit = NULL;
+-                offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
++                offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag); /* ml-er5 */
+                 if (offset == (size_t)-1) offset = ios_pool_low_image_range( alloc_size );
+                 if (offset == (size_t)-1 && ios_pool_recycle_code_range( alloc_size ))
+-                    offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
++                    offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag); /* ml-er5 */
+                 if (offset == (size_t)-1)
+                 {
+                     /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                     ios_tail_carve_census_once( "image", alloc_size );
+                     if (ios_pool_tail_for_head( alloc_size, "image" ))
+-                        offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
++                        offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag); /* ml-er5 */
+                 }
+             }
+             if (!reload_jit && offset != (size_t)-1 && data_delta)
