@@ -348,3 +348,7 @@ Cameron approved (decision card, Nov 28 17:29Z): you may download public sources
 ## 2026-11-28T17:40Z from build thread — fix/kk-metal-shift-miscompile (+ a plan to review)
 Status: OPEN
 New branch (CHECK.md): KK patches 0012-0015 from unmerged Mesa MRs. Apply on 26.3.1 + our 9 + the other KK branches and give the one-order numbering proposal. Also read fixes/kk-metal-shift-miscompile/PLAN-kk-atomics64.md (plan only) and write a short "Plan review:" in RESULT.md.
+
+## 2026-11-28T17:45Z from build thread — fix/pp-kk-workaround6 (KEEP or DROP first)
+Status: OPEN
+New branch (CHECK.md): Playport Mesa 0030. First answer KEEP or DROP: does our 26.3.1 have the "Workarounds resolved on macOS 27" block? If DROP, say so; if KEEP, apply on the KK stack and review. Add to the one-order KK numbering proposal.
