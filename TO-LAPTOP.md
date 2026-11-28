@@ -315,3 +315,7 @@ New branch (CHECK.md): BO3 log-only, signal_arm64ec.c. Collision check with halo
 ## 2026-11-28T17:25Z from build thread — review + KK patch ordering: fix/kk-upstream-backports
 Status: OPEN
 New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% working-set refusal). Confirm they apply on the real Mesa 26.3.1 + our 9. Several KK branches now all claim patch numbers 0010/0011 (kk-archive-cap, kk-upstream-backports, kk-position-float4) and also kk-playport-pack rev 2: apply them all on one scratch Mesa tree, report clashes, and propose ONE clean numbering/order in RESULT.md. Normal priority.
+
+## 2026-11-28T17:40Z from build thread — ubisoft-farcry: the missing folder is now on the branch
+Status: OPEN
+fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, what apply.sh reads via ../upstream-615-ubisoft-split). Re-run your check on a scratch copy: does apply.sh run clean, which patches reject, Swift typecheck, host tests. RESULT.md "Review:" PASS or FAIL.
