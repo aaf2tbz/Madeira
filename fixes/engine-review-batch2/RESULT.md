@@ -18,3 +18,19 @@ Tree: pristine 0.2.180 + batch 1 (12) + batch 2 (16, CHECK order) + batch 3 (25,
 - vdcfg-path-default: BEHAVIOUR CHANGE for every game, as flagged: MADEIRA_VDCFG_PATH is now ON unless 0/off/false/no; QueryDisplayConfig lists the virtual monitor's path. Golden-games pass needed. Off: MADEIRA_VDCFG_PATH=0.
 - xprobe-pe-block-checked: needs ntdll-unix and DXMT rebuilt together (both sides compiled/checked as above, ntdll side not compilable here).
 - Other 13: applied and compiled where possible (see above); not read line by line in this pass.
+
+## Host tests 2026-11-28T20:11Z (rerun with more swap): all 5 batches applied vs pristine 0.2.180
+391 tests on 0.2.180 (98 fail on this Linux laptop for environment reasons), 392 on the patched tree (107 fail). Newly failing, with the cause I found (patch blamed by which file/field the test trips on):
+| test | why | from |
+|---|---|---|
+| check-vdcfg-path-switch | expects the switch default OFF | batch2 vdcfg-path-default (intended change: update the test) |
+| check-fault-guard-rate-switch | `if (this_pc == *lastp)` substring gone | batch2 segv-loop-addr (stale text) |
+| check-fence-early | fixture's struct mad_device has no retire_tid | batch2 dev-worker-leak (fixture) |
+| check-ring-share | fixture's struct mad_list has no ring_cap | madeira_d3d12.c ring change (batch3 arg-ring-grow-check, likely) (fixture) |
+| check-draw-dedup | extracted helper now calls GetEnvironmentVariableA, not in the host stub | a madeira_d3d12.c patch adding an env switch there (fixture) |
+| check-static-cbv | helpers fail to link on the host | batch3 render-pass-emul or batch4 indirect-args-bounds (fixture) |
+| check-proc-socket-reuse | harness: unknown type LONG | batch3 thread-count-per-process (adds LONG nb_threads to ios_proc_sockets) (fixture) |
+| check-ctx-fp | `if (have_native && ios_ctx_fp_enabled())` text changed | batch4 getctx-suspend-window (stale text) |
+| check-ci-llvm-cache | "a missing FEX archive must request a real build" | a build-script change in these batches (fex-ios-apply / build-fail-stop area; not pinned down) |
+| check-d3d9-texmem (new) | the laptop has no ASan runtime for its compiler | environment: PASSES without the sanitizer flags |
+check-doc-links now passes. All of these look like tests/fixtures that were not updated with the code (as with batch1-host-test-fixes), not code bugs; none was proven to be a code bug. The batch-1 six named on 19:40 pass now (batch1-host-test-fixes works).
