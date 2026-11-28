@@ -1,0 +1,12 @@
+import sys
+src=open(sys.argv[1]).read()
+for sig in sys.argv[2:]:
+    start=src.index(sig)
+    while src.index(';',start) < src.index('{',start):
+        start=src.index(sig,start+1)
+    b=src.index('{',start); d=0
+    for i in range(b,len(src)):
+        if src[i]=='{': d+=1
+        elif src[i]=='}':
+            d-=1
+            if d==0: print(src[start:i+1]); break

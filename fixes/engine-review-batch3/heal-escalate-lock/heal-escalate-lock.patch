@@ -1,0 +1,89 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:11.183184875 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:46.668377298 +0000
+@@ -6131,30 +6131,55 @@
+      * risk on data-heavy x86 guests). */
+     if (!patched && !getenv("MADEIRA_NO_HEAL_ESCALATE"))
+     {
++        /* ml-erE018: this scan read the mapping table and wrote pool RW memory with no lock, so
++         * ios_jit_reclaim_process or a window purge (both under ios_pool_lock) could tombstone a
++         * slot and free its range in the middle of a copy's scan, and the rewrite then landed in
++         * whatever took that range. Each copy is now scanned under ios_pool_lock, with the slot
++         * read after the lock is taken; the lock is dropped between copies so a pool allocation
++         * waits for one copy's scan at most. The heal thread holds no other lock here, and the
++         * translate/owner helpers below are lock-free. env.MADEIRA_HEAL_ESCALATE_LOCK = 0 scans
++         * without the lock as before (read once). */
++        static int esc_lock = -1;
++        if (esc_lock < 0)
++        {
++            const char *e = getenv( "MADEIRA_HEAL_ESCALATE_LOCK" );
++            esc_lock = !(e && !strcmp( e, "0" ));
++        }
+         for (i = 0; i < ios_jit_mapping_count; i++)
+         {
+             void *range_owner, *range_target;
+-            uintptr_t pool_off = (uintptr_t)ios_jit_mappings[i].jit_base
+-                               - (uintptr_t)ios_jit_rx_base_global;
+-            unsigned char *rw_img = (unsigned char *)ios_jit_rw_base_global + pool_off;
+-            size_t tx_start = ios_jit_mappings[i].text_offset;
+-            size_t tx_end   = tx_start + ios_jit_mappings[i].text_size;
+-            uint64_t *p   = (uint64_t *)rw_img;
+-            uint64_t *end = (uint64_t *)(rw_img + (ios_jit_mappings[i].size & ~(size_t)7));
+-            if (!ios_jit_mappings[i].pe_base || !ios_jit_mappings[i].size) continue;
+-            if (!ios_heal_range_owner( i, (uintptr_t)stale_va, &range_owner )) continue;
++            uintptr_t pool_off;
++            unsigned char *rw_img;
++            size_t tx_start, tx_end;
++            uint64_t *p, *end;
++            if (esc_lock) pthread_mutex_lock( &ios_pool_lock );   /* ml-erE018 */
++            pool_off = (uintptr_t)ios_jit_mappings[i].jit_base - (uintptr_t)ios_jit_rx_base_global;
++            rw_img   = (unsigned char *)ios_jit_rw_base_global + pool_off;
++            tx_start = ios_jit_mappings[i].text_offset;
++            tx_end   = tx_start + ios_jit_mappings[i].text_size;
++            p   = (uint64_t *)rw_img;
++            end = (uint64_t *)(rw_img + (ios_jit_mappings[i].size & ~(size_t)7));
++            if (!ios_jit_mappings[i].pe_base || !ios_jit_mappings[i].size ||
++                !ios_heal_range_owner( i, (uintptr_t)stale_va, &range_owner ))
++            {
++                if (esc_lock) pthread_mutex_unlock( &ios_pool_lock );
++                continue;
++            }
+             range_target = ios_jit_translate_addr_for_owner( (void *)(uintptr_t)stale_va, range_owner );
+-            if (range_target == (void *)(uintptr_t)stale_va) continue;
+-            for (; p < end; p++)
++            if (range_target != (void *)(uintptr_t)stale_va)
+             {
+-                size_t off = (size_t)((unsigned char *)p - rw_img);
+-                if (ios_jit_mappings[i].text_size && off >= tx_start && off < tx_end) continue;
+-                if (*p == stale_va)
++                for (; p < end; p++)
+                 {
+-                    *p = (uint64_t)(uintptr_t)range_target;
+-                    patched++;
++                    size_t off = (size_t)((unsigned char *)p - rw_img);
++                    if (ios_jit_mappings[i].text_size && off >= tx_start && off < tx_end) continue;
++                    if (*p == stale_va)
++                    {
++                        *p = (uint64_t)(uintptr_t)range_target;
++                        patched++;
++                    }
+                 }
+             }
++            if (esc_lock) pthread_mutex_unlock( &ios_pool_lock );
+         }
+         if (patched)
+             fprintf(stderr, "[stale-heal] 0x%llx ESCALATED: rewrote %d data slot(s) outside IATs\n",
+diff -ru a/tests/host/check-stale-heal-owner.py b/tests/host/check-stale-heal-owner.py
+--- a/tests/host/check-stale-heal-owner.py	2026-11-28 19:02:25.177747259 +0000
++++ b/tests/host/check-stale-heal-owner.py	2026-11-28 19:02:25.191940691 +0000
+@@ -51,7 +51,10 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <pthread.h>
+ void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
++/* ml-erE018: the escalation scan takes ios_pool_lock per copy */
++static pthread_mutex_t ios_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+ '''
+ code += between(native, '#define IOS_JIT_MAX_MAPPINGS', '\n};')
+ code += 'static struct ios_jit_mapping ios_jit_mappings[IOS_JIT_MAX_MAPPINGS];\n'

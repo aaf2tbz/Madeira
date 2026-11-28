@@ -1,0 +1,214 @@
+#include "w32stub.h"
+#include "winemetal.h"
+#define MAD_SWZ_IDENTITY (2u | 3u << 8 | 4u << 16 | 5u << 24)
+struct mad_xview { UINT type, lvl0, nlvl, sl0, nsl, pf, swz; obj_handle_t tex; UINT64 id; };
+struct mad_resource { obj_handle_t texture; UINT64 gpu_resource_id; int is_depth; enum WMTPixelFormat tex_pf; UINT tex_mips, tex_layers, tex_depth;
+  enum WMTTextureType tex_type; const char *name; UINT width, height; struct mad_xview *xview; unsigned nxview; };
+struct mad_device { CRITICAL_SECTION view_lock; };
+struct mad_rtvp { UINT16 level : 6, pf : 10; UINT16 slice, layers, plane; };
+struct mad_rtv { struct mad_resource *res; struct mad_rtvp p; };
+static void mad_view_all(struct mad_resource *r, struct mad_rtvp *p, UINT first, UINT count, int is3d);
+static UINT mad_pf_bytes(UINT pf);
+static int mad_map_texture_format(DXGI_FORMAT f, D3D12_RESOURCE_FLAGS flags, enum WMTPixelFormat *out, int *is_depth);
+static int g_views;
+/* stand-in for the real cached-view maker: records the request, one xview per call */
+static UINT64 mad_texture_view_id(struct mad_device *d, struct mad_resource *r, enum WMTTextureType want,
+                                  UINT lvl0, UINT nlvl, UINT sl0, UINT nsl, enum WMTPixelFormat pf, UINT swz) {
+  static struct mad_xview xv[4]; (void)d;
+  printf("  view: type %u levels %u+%u slices %u+%u pf %u swz %08x\n", want, lvl0, nlvl, sl0, nsl, pf, swz);
+  xv[g_views].id = 0x700 + g_views; xv[g_views].tex = 0x900 + g_views; xv[g_views].pf = pf; r->xview = xv; r->nxview = ++g_views; return xv[g_views - 1].id; }
+static int mad_rtvp_eq(const struct mad_rtvp *a, const struct mad_rtvp *b) {
+    return a->level == b->level && a->slice == b->slice && a->layers == b->layers && a->plane == b->plane && a->pf == b->pf;   /* ml-erE062: + pf */
+}
+static void mad_attach_view(struct WMTColorAttachmentInfo *a, const struct mad_resource *r, const struct mad_rtvp *v) {
+    a->level = v->level;
+    if (r->tex_type == WMTTextureType3D) { a->slice = 0; a->depth_plane = v->plane; }
+    else { a->slice = v->slice; a->depth_plane = 0; }
+}
+static obj_handle_t mad_rtv_texture(struct mad_device *d, struct mad_resource *r, const struct mad_rtvp *v) {
+    obj_handle_t tex = r->texture; UINT64 id; unsigned k;
+    if (!v->pf || v->pf == (UINT)r->tex_pf || !d) return tex;
+    id = mad_texture_view_id(d, r, r->tex_type, 0, r->tex_mips, 0, r->tex_layers, (enum WMTPixelFormat)v->pf, MAD_SWZ_IDENTITY);
+    if (!id || id == r->gpu_resource_id) return tex;   /* no view: the texture itself, as before */
+    EnterCriticalSection(&d->view_lock);
+    for (k = 0; k < r->nxview; k++) if (r->xview[k].id == id) { tex = r->xview[k].tex; break; }
+    LeaveCriticalSection(&d->view_lock);
+    return tex;
+}
+static void mad_view_all(struct mad_resource *r, struct mad_rtvp *p, UINT first, UINT count, int is3d) {
+    UINT total = r ? (is3d ? (r->tex_depth >> p->level) : r->tex_layers) : 1;
+    if (!total) total = 1;
+    if (count == (UINT)-1 || first + count > total) count = total > first ? total - first : 1;
+    if (!count) count = 1;
+    if (is3d) p->plane = (UINT16)first; else p->slice = (UINT16)first;
+    p->layers = (UINT16)count;
+}
+static int mad_rtv_format_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RTV_FORMAT", e, sizeof e);   /* 1/unset: an RTV draws in its own format; 0: in the texture's, as before */
+        on = (ne == 1 && e[0] == '0') ? 0 : 1;
+    }
+    return on;
+}
+static void STDMETHODCALLTYPE device_CreateRenderTargetView(ID3D12Device *This,
+        ID3D12Resource *res, const D3D12_RENDER_TARGET_VIEW_DESC *desc,
+        D3D12_CPU_DESCRIPTOR_HANDLE h) {
+    struct mad_rtv *v = (struct mad_rtv *)h.ptr; struct mad_resource *r = (struct mad_resource *)res;
+    static unsigned said;
+    (void)This;
+    if (!v) return;
+    v->res = r; v->p.level = 0; v->p.slice = 0; v->p.plane = 0; v->p.layers = 1; v->p.pf = 0;   /* ml-erE062 */
+    if (!r) return;
+    if (!desc) { mad_view_all(r, &v->p, 0, (UINT)-1, r->tex_type == WMTTextureType3D); }
+    else switch (desc->ViewDimension) {   /* ml925 */
+    case D3D12_RTV_DIMENSION_TEXTURE1D: v->p.level = (UINT16)desc->Texture1D.MipSlice; break;
+    case D3D12_RTV_DIMENSION_TEXTURE2D: v->p.level = (UINT16)desc->Texture2D.MipSlice; break;
+    case D3D12_RTV_DIMENSION_TEXTURE1DARRAY: v->p.level = (UINT16)desc->Texture1DArray.MipSlice; mad_view_all(r, &v->p, desc->Texture1DArray.FirstArraySlice, desc->Texture1DArray.ArraySize, 0); break;
+    case D3D12_RTV_DIMENSION_TEXTURE2DARRAY: v->p.level = (UINT16)desc->Texture2DArray.MipSlice; mad_view_all(r, &v->p, desc->Texture2DArray.FirstArraySlice, desc->Texture2DArray.ArraySize, 0); break;
+    case D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY: mad_view_all(r, &v->p, desc->Texture2DMSArray.FirstArraySlice, desc->Texture2DMSArray.ArraySize, 0); break;
+    case D3D12_RTV_DIMENSION_TEXTURE3D: v->p.level = (UINT16)desc->Texture3D.MipSlice; mad_view_all(r, &v->p, desc->Texture3D.FirstWSlice, desc->Texture3D.WSize, 1); break;
+    default: break;
+    }
+    /* ml-erE062: the view's format. It was never read, so an sRGB RTV of a UNORM or
+     * TYPELESS texture (flip-model back buffers) drew into the texture's own format
+     * under a pipeline built for the sRGB one. Only formats of the same size
+     * (mad_pf_bytes) are viewed; anything else stays as before. */
+    if (desc && desc->Format != DXGI_FORMAT_UNKNOWN && r->texture && !r->is_depth && mad_rtv_format_on()) {
+        enum WMTPixelFormat pf = 0; int vd = 0;
+        if (mad_map_texture_format(desc->Format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &pf, &vd) && !vd && pf != r->tex_pf &&
+            mad_pf_bytes((UINT)pf) && mad_pf_bytes((UINT)pf) == mad_pf_bytes((UINT)r->tex_pf)) {
+            static LONG said_fmt;
+            v->p.pf = (UINT16)pf;
+            if (InterlockedIncrement(&said_fmt) <= 8)
+                d3d12_log("[madeira-d3d12] ml-erE062 RTV of %s %ux%u: format %u, drawn through a pf%u view of the pf%u texture\n",
+                          r->name ? r->name : "?", r->width, r->height, (unsigned)desc->Format, (unsigned)pf, (unsigned)r->tex_pf);
+        }
+    }
+    if (v->p.layers > 1 && said++ < 6)
+        d3d12_log("[madeira-d3d12] layered RTV: %s %ux%u t%u level %u first %u layers %u\n", r->name, r->width, r->height, (unsigned)r->tex_type,
+                  v->p.level, r->tex_type == WMTTextureType3D ? v->p.plane : v->p.slice, v->p.layers);
+}
+static UINT mad_pf_bytes(UINT pf) {
+    switch (pf) {
+    case 10: case 13: return 1;
+    case 25: case 30: return 2;
+    case 53: case 54: case 55: case 65: case 70: case 71: case 80: case 81: case 90: case 92: return 4;
+    case 103: case 105: case 110: case 115: return 8;
+    case 125: return 16;
+    default: return 0;
+    }
+}
+static int mad_map_texture_format(DXGI_FORMAT f, D3D12_RESOURCE_FLAGS flags,
+                                  enum WMTPixelFormat *out, int *is_depth) {
+    int ds = (flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+    *is_depth = 0;
+    switch (f) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS: case DXGI_FORMAT_R8G8B8A8_UNORM: *out = WMTPixelFormatRGBA8Unorm; return 1;
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: *out = WMTPixelFormatRGBA8Unorm_sRGB; return 1;
+    case DXGI_FORMAT_R8G8B8A8_SNORM: *out = WMTPixelFormatRGBA8Snorm; return 1;
+    case DXGI_FORMAT_R8G8B8A8_UINT: *out = WMTPixelFormatRGBA8Uint; return 1;
+    case DXGI_FORMAT_R8G8B8A8_SINT: *out = WMTPixelFormatRGBA8Sint; return 1;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS: case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8X8_TYPELESS: case DXGI_FORMAT_B8G8R8X8_UNORM: *out = WMTPixelFormatBGRA8Unorm; return 1;
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB: *out = WMTPixelFormatBGRA8Unorm_sRGB; return 1;
+    case DXGI_FORMAT_R16G16B16A16_TYPELESS: case DXGI_FORMAT_R16G16B16A16_FLOAT: *out = WMTPixelFormatRGBA16Float; return 1;
+    case DXGI_FORMAT_R16G16B16A16_UNORM: *out = WMTPixelFormatRGBA16Unorm; return 1;
+    case DXGI_FORMAT_R16G16B16A16_SNORM: *out = WMTPixelFormatRGBA16Snorm; return 1;
+    case DXGI_FORMAT_R16G16B16A16_UINT: *out = WMTPixelFormatRGBA16Uint; return 1;
+    case DXGI_FORMAT_R16G16B16A16_SINT: *out = WMTPixelFormatRGBA16Sint; return 1;
+    case DXGI_FORMAT_R32G32B32A32_TYPELESS: case DXGI_FORMAT_R32G32B32A32_FLOAT: *out = WMTPixelFormatRGBA32Float; return 1;
+    case DXGI_FORMAT_R32G32B32A32_UINT: *out = WMTPixelFormatRGBA32Uint; return 1;
+    case DXGI_FORMAT_R32G32B32A32_SINT: *out = WMTPixelFormatRGBA32Sint; return 1;
+    case DXGI_FORMAT_R32G32_TYPELESS: case DXGI_FORMAT_R32G32_FLOAT: *out = WMTPixelFormatRG32Float; return 1;
+    case DXGI_FORMAT_R32G32_UINT: *out = WMTPixelFormatRG32Uint; return 1;
+    case DXGI_FORMAT_R32G32_SINT: *out = WMTPixelFormatRG32Sint; return 1;
+    case DXGI_FORMAT_R16G16_TYPELESS: case DXGI_FORMAT_R16G16_FLOAT: *out = WMTPixelFormatRG16Float; return 1;
+    case DXGI_FORMAT_R16G16_UNORM: *out = WMTPixelFormatRG16Unorm; return 1;
+    case DXGI_FORMAT_R16G16_SNORM: *out = WMTPixelFormatRG16Snorm; return 1;
+    case DXGI_FORMAT_R16G16_UINT: *out = WMTPixelFormatRG16Uint; return 1;
+    case DXGI_FORMAT_R16G16_SINT: *out = WMTPixelFormatRG16Sint; return 1;
+    case DXGI_FORMAT_R32_TYPELESS: if (ds) { *out = WMTPixelFormatDepth32Float; *is_depth = 1; } else *out = WMTPixelFormatR32Float; return 1;
+    case DXGI_FORMAT_D32_FLOAT: *out = WMTPixelFormatDepth32Float; *is_depth = 1; return 1;
+    case DXGI_FORMAT_R32_FLOAT: *out = WMTPixelFormatR32Float; return 1;
+    case DXGI_FORMAT_R32_UINT: *out = WMTPixelFormatR32Uint; return 1;
+    case DXGI_FORMAT_R32_SINT: *out = WMTPixelFormatR32Sint; return 1;
+    case DXGI_FORMAT_R24G8_TYPELESS: case DXGI_FORMAT_D24_UNORM_S8_UINT:
+    case DXGI_FORMAT_R24_UNORM_X8_TYPELESS: case DXGI_FORMAT_X24_TYPELESS_G8_UINT:
+    case DXGI_FORMAT_R32G8X24_TYPELESS: case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+    case DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS: case DXGI_FORMAT_X32_TYPELESS_G8X24_UINT:
+        *out = WMTPixelFormatDepth32Float_Stencil8; *is_depth = 1; return 1;
+    case DXGI_FORMAT_R16_TYPELESS: if (ds) { *out = WMTPixelFormatDepth16Unorm; *is_depth = 1; } else *out = WMTPixelFormatR16Unorm; return 1;
+    case DXGI_FORMAT_D16_UNORM: *out = WMTPixelFormatDepth16Unorm; *is_depth = 1; return 1;
+    case DXGI_FORMAT_R16_FLOAT: *out = WMTPixelFormatR16Float; return 1;
+    case DXGI_FORMAT_R16_UNORM: *out = WMTPixelFormatR16Unorm; return 1;
+    case DXGI_FORMAT_R16_SNORM: *out = WMTPixelFormatR16Snorm; return 1;
+    case DXGI_FORMAT_R16_UINT: *out = WMTPixelFormatR16Uint; return 1;
+    case DXGI_FORMAT_R16_SINT: *out = WMTPixelFormatR16Sint; return 1;
+    case DXGI_FORMAT_R8_TYPELESS: case DXGI_FORMAT_R8_UNORM: *out = WMTPixelFormatR8Unorm; return 1;
+    case DXGI_FORMAT_R8_SNORM: *out = WMTPixelFormatR8Snorm; return 1;
+    case DXGI_FORMAT_R8_UINT: *out = WMTPixelFormatR8Uint; return 1;
+    case DXGI_FORMAT_R8_SINT: *out = WMTPixelFormatR8Sint; return 1;
+    case DXGI_FORMAT_A8_UNORM: *out = WMTPixelFormatA8Unorm; return 1;
+    case DXGI_FORMAT_R8G8_TYPELESS: case DXGI_FORMAT_R8G8_UNORM: *out = WMTPixelFormatRG8Unorm; return 1;
+    case DXGI_FORMAT_R8G8_SNORM: *out = WMTPixelFormatRG8Snorm; return 1;
+    case DXGI_FORMAT_R8G8_UINT: *out = WMTPixelFormatRG8Uint; return 1;
+    case DXGI_FORMAT_R8G8_SINT: *out = WMTPixelFormatRG8Sint; return 1;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS: case DXGI_FORMAT_R10G10B10A2_UNORM: *out = WMTPixelFormatRGB10A2Unorm; return 1;
+    case DXGI_FORMAT_R10G10B10A2_UINT: *out = WMTPixelFormatRGB10A2Uint; return 1;
+    case DXGI_FORMAT_R11G11B10_FLOAT: *out = WMTPixelFormatRG11B10Float; return 1;
+    case DXGI_FORMAT_R9G9B9E5_SHAREDEXP: *out = WMTPixelFormatRGB9E5Float; return 1;
+    case DXGI_FORMAT_B5G6R5_UNORM: *out = WMTPixelFormatB5G6R5Unorm; return 1;
+    case DXGI_FORMAT_B5G5R5A1_UNORM: *out = WMTPixelFormatBGR5A1Unorm; return 1;
+    case DXGI_FORMAT_BC1_TYPELESS: case DXGI_FORMAT_BC1_UNORM: *out = WMTPixelFormatBC1_RGBA; return 1;
+    case DXGI_FORMAT_BC1_UNORM_SRGB: *out = WMTPixelFormatBC1_RGBA_sRGB; return 1;
+    case DXGI_FORMAT_BC2_TYPELESS: case DXGI_FORMAT_BC2_UNORM: *out = WMTPixelFormatBC2_RGBA; return 1;
+    case DXGI_FORMAT_BC2_UNORM_SRGB: *out = WMTPixelFormatBC2_RGBA_sRGB; return 1;
+    case DXGI_FORMAT_BC3_TYPELESS: case DXGI_FORMAT_BC3_UNORM: *out = WMTPixelFormatBC3_RGBA; return 1;
+    case DXGI_FORMAT_BC3_UNORM_SRGB: *out = WMTPixelFormatBC3_RGBA_sRGB; return 1;
+    case DXGI_FORMAT_BC4_TYPELESS: case DXGI_FORMAT_BC4_UNORM: *out = WMTPixelFormatBC4_RUnorm; return 1;
+    case DXGI_FORMAT_BC4_SNORM: *out = WMTPixelFormatBC4_RSnorm; return 1;
+    case DXGI_FORMAT_BC5_TYPELESS: case DXGI_FORMAT_BC5_UNORM: *out = WMTPixelFormatBC5_RGUnorm; return 1;
+    case DXGI_FORMAT_BC5_SNORM: *out = WMTPixelFormatBC5_RGSnorm; return 1;
+    case DXGI_FORMAT_BC6H_TYPELESS: case DXGI_FORMAT_BC6H_UF16: *out = WMTPixelFormatBC6H_RGBUfloat; return 1;
+    case DXGI_FORMAT_BC6H_SF16: *out = WMTPixelFormatBC6H_RGBFloat; return 1;
+    case DXGI_FORMAT_BC7_TYPELESS: case DXGI_FORMAT_BC7_UNORM: *out = WMTPixelFormatBC7_RGBAUnorm; return 1;
+    case DXGI_FORMAT_BC7_UNORM_SRGB: *out = WMTPixelFormatBC7_RGBAUnorm_sRGB; return 1;
+    default: {
+        static DXGI_FORMAT seen[16]; static unsigned n; unsigned i;
+        for (i = 0; i < n; i++) if (seen[i] == f) return 0;
+        if (n < 16) seen[n++] = f;
+        d3d12_log("[madeira-d3d12] texture format %u has no Metal mapping\n", (unsigned)f);
+        return 0;
+    }
+    }
+}
+int main(int argc, char **argv) {
+  struct mad_device d; struct mad_resource r; struct mad_rtv v; D3D12_RENDER_TARGET_VIEW_DESC rd; struct WMTColorAttachmentInfo a;
+  int bad = 0, off = argc > 1; obj_handle_t t;
+  memset(&r, 0, sizeof r); r.texture = 0x100; r.gpu_resource_id = 0x111; r.tex_pf = WMTPixelFormatRGBA8Unorm; r.tex_mips = 1; r.tex_layers = 1;
+  r.tex_type = WMTTextureType2DArray; r.name = "Backbuffer"; r.width = 1920; r.height = 1080;
+  printf("sizeof mad_rtvp %zu, mad_rtv %zu\n", sizeof(struct mad_rtvp), sizeof(struct mad_rtv));
+  bad |= sizeof(struct mad_rtv) != 16;
+  { struct mad_rtvp q; memset(&q, 0, sizeof q); q.level = 14; q.pf = 555; q.slice = 7; bad |= q.level != 14 || q.pf != 555 || q.slice != 7; }
+  memset(&v, 0xab, sizeof v);   /* a reused slot: pf must be reset */
+  memset(&rd, 0, sizeof rd); rd.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  device_CreateRenderTargetView(NULL, (ID3D12Resource *)&r, &rd, (D3D12_CPU_DESCRIPTOR_HANDLE){ (SIZE_T)&v });
+  printf("UNORM RTV of UNORM texture: pf %u\n", v.p.pf); bad |= v.p.pf != 0;
+  t = mad_rtv_texture(&d, &r, &v.p); bad |= t != r.texture || g_views != 0;
+  rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+  device_CreateRenderTargetView(NULL, (ID3D12Resource *)&r, &rd, (D3D12_CPU_DESCRIPTOR_HANDLE){ (SIZE_T)&v });
+  printf("SRGB RTV of UNORM texture: pf %u\n", v.p.pf);
+  t = mad_rtv_texture(&d, &r, &v.p);
+  printf("attachment texture %#llx (texture %#llx), views %d, lock %d\n", (unsigned long long)t, (unsigned long long)r.texture, g_views, g_locked);
+  memset(&a, 0, sizeof a); mad_attach_view(&a, &r, &v.p);
+  if (off) bad |= !(v.p.pf == 0 && t == r.texture && g_views == 0);
+  else bad |= !(v.p.pf == WMTPixelFormatRGBA8Unorm_sRGB && t == 0x900 && g_views == 1 && g_locked == 0 && a.level == 0 && a.slice == 0);
+  { struct mad_rtvp z = { 0, 0, 0, 1, 0 }; bad |= z.layers != 1 || z.slice != 0; bad |= z.pf != 0; if (!off) bad |= mad_rtvp_eq(&z, &v.p); }
+  rd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;   /* other size: not viewed */
+  device_CreateRenderTargetView(NULL, (ID3D12Resource *)&r, &rd, (D3D12_CPU_DESCRIPTOR_HANDLE){ (SIZE_T)&v });
+  printf("RGBA16F RTV of RGBA8 texture: pf %u\n", v.p.pf); bad |= v.p.pf != 0;
+  r.is_depth = 1; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+  device_CreateRenderTargetView(NULL, (ID3D12Resource *)&r, &rd, (D3D12_CPU_DESCRIPTOR_HANDLE){ (SIZE_T)&v }); bad |= v.p.pf != 0;
+  printf(bad ? "FAIL\n" : "ok\n"); return bad;
+}

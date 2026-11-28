@@ -1,0 +1,15 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:11.154128667 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:18.496375624 +0000
+@@ -23004,8 +23004,11 @@
+         total_size -= extra;
+     }
+     if (total_size > wanted_size)
++    {   /* ml-erE028: the munmap was outside the if (missing braces): with nothing to trim
++         * it ran as munmap(ptr + wanted, 0), and total < wanted would have wrapped the size */
+         ios_pool_va_warn( "munmap", (char *)ptr + wanted_size, total_size - wanted_size );
+         munmap( (char *)ptr + wanted_size, total_size - wanted_size );
++    }
+     return ptr;
+ }
+ 

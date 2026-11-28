@@ -1,0 +1,184 @@
+# gen.py <virtual_ios.c> <outdir>: extract the functions the batch-3 patches touch into host test units
+import sys, re, os
+src = open(sys.argv[1]).read(); out = sys.argv[2]
+def func(sig):
+    s = src.index(sig)
+    s = src.rfind('\n', 0, s) + 1
+    e = src.index('\n}', s) + 2
+    return src[s:e] + '\n'
+def lines(a, b):
+    s = src.index(a); e = src.index(b, s) + len(b)
+    return src[s:e]
+def block_from(start, end_marker):
+    s = src.index(start); e = src.index(end_marker, s)
+    return src[s:e]
+pre = '''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <sys/mman.h>
+#include <errno.h>
+typedef uintptr_t ULONG_PTR; typedef uintptr_t UINT_PTR; typedef unsigned short USHORT;
+#define ERR(...) fprintf(stderr, __VA_ARGS__)
+'''
+# --- E028 unmap_extra_space
+u = pre + '''static int n_munmap; static size_t last_len;
+static int fake_munmap(void *p, size_t l){ n_munmap++; last_len = l; (void)p; return l ? 0 : -1; }
+#define munmap fake_munmap
+static int n_warn; static void ios_pool_va_warn(const char *w, void *p, size_t l){ (void)w;(void)p;(void)l; n_warn++; }
+''' + func('static inline void *unmap_extra_space(') + '''
+int main(void){
+  char *p = (char *)0x100000;  /* aligned */
+  n_munmap = 0; unmap_extra_space(p, 0x20000, 0x20000, 0xffff);
+  if (n_munmap) { printf("FAIL E028 equal sizes still munmap'd (len %zu)\\n", last_len); return 1; }
+  n_munmap = 0; unmap_extra_space(p, 0x30000, 0x20000, 0xffff);
+  if (n_munmap != 1 || last_len != 0x10000) { printf("FAIL E028 trim\\n"); return 1; }
+  n_munmap = 0; unmap_extra_space(p + 0x4000, 0x2c000, 0x20000, 0xffff);
+  if (n_munmap != 1) { printf("FAIL E028 front trim, total==wanted after it: %d munmaps\\n", n_munmap); return 1; }
+  printf("OK E028\\n"); return 0; }
+'''
+open(os.path.join(out,'e028.c'),'w').write(u)
+# --- E027 donor give
+d = pre + '''typedef int kern_return_t; typedef uint64_t mach_vm_address_t; typedef int mach_port_t;
+#define KERN_SUCCESS 0
+#define VM_FLAGS_ANYWHERE 1
+#define VM_PROT_READ 1
+#define VM_PROT_WRITE 2
+#define VM_INHERIT_NONE 0
+#define FALSE 0
+#define MADV_ZERO 99
+static int map_ok; static int n_zero;
+static mach_port_t mach_task_self(void){ return 0; }
+static kern_return_t mach_vm_map(mach_port_t t, mach_vm_address_t *a, size_t l, int m, int f, int e, uint64_t o, int c, int p, int mp, int i){
+  (void)t;(void)l;(void)m;(void)f;(void)e;(void)o;(void)c;(void)p;(void)mp;(void)i; if (!map_ok) return 5; *a = 0x1000; return KERN_SUCCESS; }
+static int fake_madvise(void *p, size_t l, int a){ (void)p;(void)l;(void)a; n_zero++; return 0; }
+#define madvise fake_madvise
+static kern_return_t mach_vm_deallocate(mach_port_t t, mach_vm_address_t a, size_t l){ (void)t;(void)a;(void)l; return 0; }
+#define IOS_DONOR_MAX_FREE 4096
+#define IOS_DONOR_MAX_REGIONS 8
+static struct { uint64_t off, len; } ios_donor_free[IOS_DONOR_MAX_FREE];
+static unsigned ios_donor_nfree;
+static unsigned long long ios_donor_bytes, ios_donor_lost, ios_donor_merges;
+static uint64_t ios_donor_region = 1ull << 29;
+static struct { char *window; int entry; } ios_donor_reg[IOS_DONOR_MAX_REGIONS];
+''' + func('static void ios_donor_free_insert(') + func('static void ios_donor_give(') + '''
+int main(int argc, char **argv){
+  int old = argc > 1;  /* run with env MADEIRA_DONOR_UNZEROED_DROP=0 and an arg for the old path */
+  ios_donor_bytes = 3 << 20;
+  map_ok = 1; ios_donor_give(0, 1 << 20);
+  if (ios_donor_nfree != 1 || n_zero != 1) { printf("FAIL E027 zeroed give\\n"); return 1; }
+  map_ok = 0; ios_donor_give(4 << 20, 1 << 20);
+  if (!old && (ios_donor_nfree != 1 || ios_donor_lost != (1 << 20) || ios_donor_bytes != (1 << 20))) { printf("FAIL E027 unzeroed range reused: nfree=%u lost=%llu bytes=%llu\\n", ios_donor_nfree, ios_donor_lost, ios_donor_bytes); return 1; }
+  if (old && (ios_donor_nfree != 2 || ios_donor_lost)) { printf("FAIL E027 off switch\\n"); return 1; }
+  printf("OK E027 (%s)\\n", old ? "switch 0: old reuse" : "default: dropped"); return 0; }
+'''
+open(os.path.join(out,'e027.c'),'w').write(d)
+# --- E021 anon alias add
+st = lines('#define IOS_JIT_MAX_ANON_ALIASES', '\n') if '#define IOS_JIT_MAX_ANON_ALIASES' in src else '#define IOS_JIT_MAX_ANON_ALIASES 4096\n'
+a = pre + st + lines('struct ios_jit_anon_alias {', '};') + '''
+static struct ios_jit_anon_alias ios_jit_anon_aliases[IOS_JIT_MAX_ANON_ALIASES];
+static volatile int ios_jit_anon_alias_count = 0, ios_jit_anon_alias_live = 0, ios_jit_anon_alias_hiwater = 0, ios_jit_anon_alias_tombstones = 0;
+static pthread_mutex_t ios_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+static void ios_mono_alias_retire(uintptr_t v){ (void)v; }
+static void ios_mono_alias_publish(uintptr_t v, uintptr_t r, size_t s){ (void)v;(void)r;(void)s; }
+static int t_dprintf(int fd, const char *f, ...){ (void)fd; (void)f; return 0; }
+#define dprintf t_dprintf
+''' + func('int ios_jit_anon_alias_add(') + '''
+int main(void){
+  ios_jit_anon_alias_add((void*)0x10000, 0x4000, (void*)0xa000);
+  ios_jit_anon_alias_add((void*)0x20000, 0x4000, (void*)0xb000);
+  ios_jit_anon_alias_add((void*)0x10000, 0x8000, (void*)0xc000);   /* ml625 replace of slot 0 */
+  if (ios_jit_anon_alias_live != 2 || ios_jit_anon_alias_tombstones != 0) { printf("FAIL E021 replace counted: live=%d tomb=%d\\n", ios_jit_anon_alias_live, ios_jit_anon_alias_tombstones); return 1; }
+  if (ios_jit_anon_aliases[0].user_va_end != 0x18000 || ios_jit_anon_aliases[0].jit_rw_alias != 0xc000) { printf("FAIL E021 replace fields\\n"); return 1; }
+  ios_jit_anon_aliases[1].user_va_end = 0; ios_jit_anon_aliases[1].user_va = 0; ios_jit_anon_alias_live--;  /* retire as the retire paths do */
+  ios_jit_anon_alias_add((void*)0x40000, 0x4000, (void*)0xd000);   /* reuse retired slot 1 */
+  if (ios_jit_anon_alias_live != 2 || ios_jit_anon_alias_tombstones != 1 || ios_jit_anon_alias_count != 2) { printf("FAIL E021 reuse: live=%d tomb=%d count=%d\\n", ios_jit_anon_alias_live, ios_jit_anon_alias_tombstones, ios_jit_anon_alias_count); return 1; }
+  if (ios_jit_anon_aliases[1].user_va_end != 0x44000) { printf("FAIL E021 end\\n"); return 1; }
+  printf("OK E021\\n"); return 0; }
+'''
+open(os.path.join(out,'e021.c'),'w').write(a)
+# --- E033 reloc loop 2 (per-process copy) and loop 1 (pool copy)
+r = pre + func('static int ios_reloc_bounds_on(') + '#define dprintf(fd, ...) fprintf(stderr, __VA_ARGS__)\n' + func('static void ios_reloc_bounds_log(') + '''
+struct mm { void *pe_base; size_t size; unsigned int reloc_rva, reloc_size; };
+static void loop2(struct mm *m, char *rw_dest, uint64_t pe_image_base, intptr_t child_delta)
+{
+''' + block_from('    if (m->reloc_rva && m->reloc_size', '    /* Pool-pointer sweep') + '''}
+static void ios_jit_set_reloc_info(void *a, uint64_t b, intptr_t c, unsigned d, unsigned e){ (void)a;(void)b;(void)c;(void)d;(void)e; }
+static void sys_icache_invalidate(void *a, size_t b){ (void)a;(void)b; }
+static void loop1(char *jit_rw_base, char *jit_rx_base, size_t offset, unsigned pe_off, void *image_base, size_t image_size)
+{
+''' + block_from('                {\n                    char *rw_image = (char *)jit_rw_base + offset;\n                    uint64_t pe_image_base', '                    /* Debug: show syscall_dispatcher') + '''                }
+}
+#define IMG 0x8000
+static char *mk(void)
+{ /* image of IMG bytes followed by a 0x2000 guard of 0xAA */
+  char *b = calloc(1, IMG + 0x2000); memset(b + IMG, 0xAA, 0x2000);
+  unsigned pe_off = 0x80; *(unsigned *)(b + 0x3c) = pe_off;
+  *(uint64_t *)(b + pe_off + 0x30) = 0x140000000ull;
+  /* reloc dir at 0x7000, one valid block (page 0x1000, one DIR64 at +0x10),
+   * one bad block (page 0x7ff0: +0x8 lands at 0x7ff8, +0xff8 lands past the image),
+   * and a block whose size runs past the directory */
+  unsigned *rd = (unsigned *)(b + 0x7000);
+  rd[0] = 0x1000; rd[1] = 12; ((unsigned short *)(rd + 2))[0] = 0xA010; ((unsigned short *)(rd + 2))[1] = 0;
+  rd[3] = 0x7ff0; rd[4] = 12; ((unsigned short *)(rd + 5))[0] = 0xA008; ((unsigned short *)(rd + 5))[1] = 0xAff8;
+  rd[6] = 0x2000; rd[7] = 0x1000; ((unsigned short *)(rd + 8))[0] = 0xA020;
+  *(unsigned *)(b + pe_off + 0xB0) = 0x7000; *(unsigned *)(b + pe_off + 0xB4) = 36;
+  *(uint64_t *)(b + 0x1010) = 0x140000100ull; *(uint64_t *)(b + 0x7ff8) = 0x140000200ull; *(uint64_t *)(b + 0x2020) = 0x140000300ull;
+  for (int i = 0; i < 0x2000; i += 8) *(uint64_t *)(b + IMG + i) = 0x1400000AAull;  /* in-range values in the guard */
+  return b;
+}
+static int guard_ok(char *b){ for (int i = 0; i < 0x2000; i += 8) if (*(uint64_t *)(b + IMG + i) != 0x1400000AAull) return 0; return 1; }
+int main(void){
+  int old = getenv("MADEIRA_RELOC_BOUNDS") && !strcmp(getenv("MADEIRA_RELOC_BOUNDS"), "0");
+  char *b = mk(); struct mm m = { (void *)0x5000, IMG, 0x7000, 36 };
+  loop2(&m, b, 0x140000000ull, 0x10);
+  int g2 = guard_ok(b), v2 = *(uint64_t *)(b + 0x1010) == 0x140000110ull && *(uint64_t *)(b + 0x7ff8) == 0x140000210ull && *(uint64_t *)(b + 0x2020) == 0x140000310ull;
+  char *c = mk();
+  loop1(c, c - 0x10, 0, 0x80, (void *)0x5000, IMG);  /* rx = rw - 0x10: delta = -0x140000010 - ... */
+  int g1 = guard_ok(c);
+  int64_t d1 = (int64_t)((uintptr_t)(c - 0x10)) - 0x140000000ll;
+  int v1 = *(uint64_t *)(c + 0x1010) == 0x140000100ull + d1 && *(uint64_t *)(c + 0x7ff8) == 0x140000200ull + d1 && *(uint64_t *)(c + 0x2020) == 0x140000300ull + d1;
+  printf("loop2: guard %s, valid fixups %s; loop1: guard %s, valid fixups %s\\n", g2 ? "intact" : "WRITTEN", v2 ? "applied" : "MISSING", g1 ? "intact" : "WRITTEN", v1 ? "applied" : "MISSING");
+  if (old) { printf((!g2 && !g1) ? "OK E033 switch 0: old out-of-image write reproduced\\n" : "FAIL E033 switch 0 did not reproduce\\n"); return (!g2 && !g1) ? 0 : 1; }
+  if (g1 && g2 && v1 && v2) { printf("OK E033\\n"); return 0; }
+  printf("FAIL E033\\n"); return 1; }
+'''
+r = r.replace('__asm__ __volatile__("dsb sy" ::: "memory");', '__sync_synchronize();  /* host: dsb sy */')
+open(os.path.join(out,'e033.c'),'w').write(r)
+# --- E018 stale heal
+mp = lines('#define IOS_JIT_MAX_CODE_RANGES', '\n') + lines('struct ios_jit_mapping {', '};')
+h = pre + mp + '''
+#define NMAP 4
+static struct ios_jit_mapping ios_jit_mappings[NMAP]; static int ios_jit_mapping_count;
+static void *ios_jit_rw_base_global, *ios_jit_rx_base_global;
+static int locks, unlocks, depth, maxdepth;
+static pthread_mutex_t ios_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+static int t_lock(pthread_mutex_t *m){ (void)m; locks++; depth++; if (depth > maxdepth) maxdepth = depth; return 0; }
+static int t_unlock(pthread_mutex_t *m){ (void)m; unlocks++; depth--; return 0; }
+#define pthread_mutex_lock t_lock
+#define pthread_mutex_unlock t_unlock
+''' + lines('struct ios_iat_range {', '};') + '''
+static int ios_collect_iat_ranges(const unsigned char *img, size_t sz, struct ios_iat_range *o, int max){ (void)img;(void)sz;(void)o;(void)max; return 0; }
+static int ios_heal_range_owner(int i, uintptr_t va, void **owner){ (void)i;(void)va; *owner = NULL; return 1; }
+static void *ios_jit_translate_addr_for_owner(void *addr, void *owner){ (void)owner; return (char *)addr + 0x1000000; }
+''' + func('int ios_jit_patch_stale_pointer(') + '''
+int main(void){
+  int old = getenv("MADEIRA_HEAL_ESCALATE_LOCK") && !strcmp(getenv("MADEIRA_HEAL_ESCALATE_LOCK"), "0");
+  static uint64_t pool[0x2000];
+  ios_jit_rw_base_global = pool; ios_jit_rx_base_global = (void *)0x700000000ull;
+  ios_jit_mappings[0].pe_base = (void *)0x180000000ull; ios_jit_mappings[0].jit_base = (void *)0x700000000ull; ios_jit_mappings[0].size = 0x4000;
+  ios_jit_mappings[1].pe_base = NULL; ios_jit_mappings[1].jit_base = (void *)0x700004000ull; ios_jit_mappings[1].size = 0;   /* tombstone */
+  ios_jit_mappings[2].pe_base = (void *)0x190000000ull; ios_jit_mappings[2].jit_base = (void *)0x700008000ull; ios_jit_mappings[2].size = 0x4000;
+  ios_jit_mapping_count = 3;
+  pool[5] = 0x180000040ull; pool[0x1000 + 7] = 0x180000040ull;
+  int n = ios_jit_patch_stale_pointer(0x180000040ull);
+  printf("patched=%d locks=%d unlocks=%d maxdepth=%d\\n", n, locks, unlocks, maxdepth);
+  if (n != 2 || pool[5] != 0x181000040ull || pool[0x1000 + 7] != 0x181000040ull) { printf("FAIL E018 rewrite\\n"); return 1; }
+  if (old ? locks != 0 : (locks != 3 || unlocks != 3 || maxdepth != 1)) { printf("FAIL E018 locking\\n"); return 1; }
+  printf("OK E018 (%s)\\n", old ? "switch 0: unlocked" : "locked per copy"); return 0; }
+'''
+open(os.path.join(out,'e018.c'),'w').write(h)
+# --- E019 / E022 syntax: extract the two statements
+print('generated')

@@ -1,0 +1,57 @@
+diff -ru a/build/ntdll-unix/process_ios.c b/build/ntdll-unix/process_ios.c
+--- a/build/ntdll-unix/process_ios.c	2026-11-28 18:58:52.478844814 +0000
++++ b/build/ntdll-unix/process_ios.c	2026-11-28 18:59:21.716390081 +0000
+@@ -940,6 +940,19 @@
+  * nothing happening; the thread entry below names the stage in one ERR. */
+ _Thread_local const char *ios_child_boot_stage = "not started";
+ 
++/* ml-erE041: env.MADEIRA_CHILD_FAIL_EXIT, read once. "0": a child whose boot fails after it
++ * registered with the server keeps its socket open, as before. Unset or anything else: on. */
++static int ios_child_fail_exit_on( void )
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_CHILD_FAIL_EXIT" );
++        on = !(e && !strcmp( e, "0" ));
++    }
++    return on;
++}
++
+ static void *ios_child_thread_entry( void *arg )
+ {
+     struct ios_child_args *args = arg;
+@@ -994,6 +1007,33 @@
+                 break;
+             }
+         }
++        /* ml-erE041: the list above has only the stages before the server knew the
++         * process. A failure after server_init_process_child (unix_init_startup_info,
++         * init_thread_stack, load_wow64_ntdll, load_apiset, load_child_ec_ntdll) left the
++         * socket open, so the parent's NtCreateUserProcess polled its 50 ms loop forever.
++         * Such a child now ends as an exit does (process_exit_wrapper: socket closed, slot,
++         * pool and window released), which longjmps back to the setjmp above.
++         * virtual_alloc_thread_data is also before the server and is missing from the list:
++         * its socket is closed here. env.MADEIRA_CHILD_FAIL_EXIT = 0: the old behaviour. */
++        if (args->socketfd != -1 && ios_child_fail_exit_on())
++        {
++            extern void ios_unix_fatal_exit( int status, const char *why ) __attribute__((noreturn));
++            const char *stage = ios_child_boot_stage ? ios_child_boot_stage : "?";
++
++            if (!strcmp( stage, "virtual_alloc_thread_data" ))
++            {
++                dprintf(STDERR_FILENO, "[child-boot-fail] ml-erE041 boot failed at '%s' before the server "
++                        "knew the process: closing its server socket so waiters see it exit\n", stage);
++                close( args->socketfd );
++                args->socketfd = -1;
++            }
++            else
++            {
++                dprintf(STDERR_FILENO, "[child-boot-fail] ml-erE041 boot failed at '%s' after the server knew "
++                        "the process: ending it as an exit so its parent's CreateProcess returns\n", stage);
++                ios_unix_fatal_exit( (int)0xC0000142 /* STATUS_DLL_INIT_FAILED */, "child boot failed" );
++            }
++        }
+     } else {
+         dprintf(STDERR_FILENO, "[Wine child thread] child exited with code %d\n", wine_ios_exit_code);
+     }

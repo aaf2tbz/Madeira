@@ -1,0 +1,80 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:58:52.481105545 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 18:59:41.796391275 +0000
+@@ -187,6 +187,7 @@
+     void *peb;      /* NULL = free slot */
+     int fd;         /* this pseudo-process's master socket to wineserver */
+     BOOL exiting;   /* per-process process_exiting flag */
++    LONG nb_threads; /* ml-erE039: this pseudo-process's thread count (thread_ios.c) */
+ } ios_proc_sockets[IOS_MAX_PROC_SOCKETS];
+ static int ios_proc_socket_count = 0;
+ /* madeira-bcd: PEBs of exited child pseudo-processes (ios_peb_is_dead). */
+@@ -232,6 +233,24 @@
+     return (i >= 0) ? &ios_proc_sockets[i].exiting : &ios_initial_process_exiting;
+ }
+ 
++/* ml-erE039: the thread count of the CURRENT thread's pseudo-process, for thread_ios.c.
++ * A registered child: its slot's count. The session (or no TEB/session PEB yet): NULL,
++ * the caller keeps its own static. A thread of a child that already exited (no slot,
++ * not the session): a count that never reaches 0, so it ends only itself. */
++LONG *ios_nb_threads_ptr(void)
++{
++    extern void *ios_session_peb_get( void );
++    static LONG orphan_threads = 0x40000000;
++    int i = ios_proc_socket_index();
++    void *cur, *session;
++
++    if (i >= 0) return &ios_proc_sockets[i].nb_threads;
++    cur = ios_jit_current_peb();
++    session = ios_session_peb_get();
++    if (!cur || !session || cur == session) return NULL;
++    return &orphan_threads;
++}
++
+ /* ─── ml586 fd-ownership trace ────────────────────────────────────────────
+  * Root-cause instrumentation for the 0060-family kills: some pseudo-process
+  * teardown closes wineserver-comm fds it doesn't own (broken runs ml579/580/
+@@ -357,6 +376,7 @@
+     ios_fdt_reg( fd, FDT_MASTER, peb_id );
+     ios_proc_sockets[idx].fd = fd;
+     ios_proc_sockets[idx].exiting = FALSE;
++    ios_proc_sockets[idx].nb_threads = 1;   /* ml-erE039: the boot thread */
+     { int d; for (d = 0; d < IOS_DEAD_PEB_MAX; d++) if (ios_dead_pebs[d] == peb_id) ios_dead_pebs[d] = NULL; }
+     while ((n = ios_proc_socket_count) < idx + 1)
+         if (__sync_bool_compare_and_swap( &ios_proc_socket_count, n, idx + 1 )) break;
+diff -ru a/build/ntdll-unix/thread_ios.c b/build/ntdll-unix/thread_ios.c
+--- a/build/ntdll-unix/thread_ios.c	2026-11-28 18:58:52.480993488 +0000
++++ b/build/ntdll-unix/thread_ios.c	2026-11-28 18:59:29.976390572 +0000
+@@ -87,6 +87,32 @@
+ WINE_DECLARE_DEBUG_CHANNEL(threadname);
+ 
+ static LONG nb_threads = 1;
++#ifdef WINE_IOS
++/* ml-erE039: every pseudo-process lives in this one task, so the static above was
++ * shared: a child's boot thread (pthread_create in process_ios.c, never counted)
++ * still subtracted at its exit, the count drifted down, and once it reached 0 an
++ * ordinary thread exit in any process ended that process. Each registered child
++ * now has its own count (server_ios.c, ios_nb_threads_ptr: 1 for the boot thread
++ * at registration); the session keeps the static. A thread of a child that has
++ * already exited gets a count that never reaches 0. The three uses below
++ * (spawn_thread, abort_thread, exit_thread) read it through this macro.
++ * env.MADEIRA_THREAD_COUNT_PER_PROC = 0: one shared count again (read once). */
++static LONG *ios_nb_threads_cur( void )
++{
++    extern LONG *ios_nb_threads_ptr( void );
++    static int on = -1;
++    LONG *p;
++
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_THREAD_COUNT_PER_PROC" );
++        on = !(e && !strcmp( e, "0" ));
++    }
++    if (!on || !(p = ios_nb_threads_ptr())) return &nb_threads;
++    return p;
++}
++#define nb_threads (*ios_nb_threads_cur())
++#endif
+ 
+ static inline int get_unix_exit_code( NTSTATUS status )
+ {

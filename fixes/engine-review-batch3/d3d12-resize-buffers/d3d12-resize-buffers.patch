@@ -1,0 +1,118 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:51:40.058387471 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:52:28.436774445 +0000
+@@ -21712,6 +21712,7 @@
+     obj_handle_t fx_scaler, fx_out, fx_view[MAD_SWAP_MAX_BUFFERS];
+     UINT fx_w, fx_h;
+     LONG diag_seq;   /* madeira-bcd: [swap-diag] number of the creation / ResizeBuffers being logged, 0 = none */
++    IDXGIOutput *fs_output;   /* ml-erE069: GetFullscreenState's output while in full screen, asked once */
+ };
+ static IDXGISwapChain4Vtbl g_swap_vtbl;
+ /* madeira-bcd: [swap-diag] counters of the swapchain's mode-switch lines (see
+@@ -21909,6 +21910,7 @@
+         if (g_layer_cfg_owner == s) g_layer_cfg_owner = NULL;   /* the next Present re-applies its own layer settings */
+         if (s->view) ReleaseMetalView(s->view);
+         if (s->latency_event) CloseHandle(s->latency_event);
++        if (s->fs_output) IDXGIOutput_Release(s->fs_output);   /* ml-erE069 */
+         if (s->factory) IDXGIFactory1_Release(s->factory);
+         ID3D12CommandQueue_Release((ID3D12CommandQueue *)s->queue);
+         d3d12_log("[madeira-d3d12] swapchain destroyed after %llu presents\n", (unsigned long long)s->presents);
+@@ -22371,11 +22373,36 @@
+                     k ? ", output NULL although fullscreen (Windows returns the output)" : want_output ? ", output NULL" : "",
+                     changed ? " (changed since the call before)" : "", (unsigned long)GetCurrentThreadId());
+ }
++/* ml-erE064 / ml-erE069: a MADEIRA_* switch that is on unless set to exactly
++ * "0" ("1" or unset = on); read once. state: 0 = not read yet, 1 = on, 2 = off. */
++static int mad_swap_env_on(volatile LONG *state, const char *name) {
++    if (!*state) {
++        char v[8];
++        DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
++        InterlockedExchange(state, (n == 1 && v[0] == '0') ? 2 : 1);
++    }
++    return *state == 1;
++}
++static volatile LONG g_er064_client, g_er069_refs, g_er069_out, g_er069_busy_n, g_er064_n;
++static HRESULT STDMETHODCALLTYPE swap_GetContainingOutput(IDXGISwapChain4 *T, IDXGIOutput **out);
+ static HRESULT STDMETHODCALLTYPE swap_GetFullscreenState(IDXGISwapChain4 *T, BOOL *fs, IDXGIOutput **target) {
+     struct mad_swapchain *s = (struct mad_swapchain *)T;
+     if (fs) *fs = !s->fs.Windowed;
+     if (target) *target = NULL;
+-    mad_swd_getfs(s, !s->fs.Windowed, target != NULL);
++    /* ml-erE069: in full screen Windows returns the swapchain's output, and some
++     * games call GetDesc on it. Asked from GetContainingOutput once and kept (as
++     * Wine's dxgi does); a failure still answers NULL with S_OK, as before.
++     * env MADEIRA_D3D12_FS_OUTPUT=0 = always NULL (the old answer). */
++    if (target && !s->fs.Windowed && mad_swap_env_on(&g_er069_out, "MADEIRA_D3D12_FS_OUTPUT")) {
++        if (!s->fs_output) {
++            IDXGIOutput *o = NULL;
++            if (SUCCEEDED(swap_GetContainingOutput(T, &o)) && o &&
++                InterlockedCompareExchangePointer((void **)&s->fs_output, o, NULL) != NULL)
++                IDXGIOutput_Release(o);   /* another thread kept its own first */
++        }
++        if (s->fs_output) { IDXGIOutput_AddRef(s->fs_output); *target = s->fs_output; }
++    }
++    mad_swd_getfs(s, !s->fs.Windowed, target != NULL && *target == NULL);
+     return S_OK;
+ }
+ static HRESULT STDMETHODCALLTYPE swap_GetDesc(IDXGISwapChain4 *T, DXGI_SWAP_CHAIN_DESC *d) {
+@@ -22401,7 +22428,7 @@
+  * the queue drain; the buffers are released and made as before. */
+ static HRESULT mad_swap_resize(struct mad_swapchain *s, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags,
+                                const char *api) {
+-    UINT i;
++    UINT i, busy;
+     UINT64 t0 = mad_tick(), t1;
+     LONG seq;
+     int say = mad_swd_take(&g_swd_rb_n, &seq);
+@@ -22414,9 +22441,48 @@
+                     (unsigned long)GetCurrentThreadId());
+     if (s->queue && s->queue->sub_thread) mad_queue_drain(s->queue);   /* ml1120: no list may still reference the old buffers */
+     t1 = mad_tick();
+-    for (i = 0; i < s->nbuf; i++)
+-        if (s->buffers[i] && s->buffers[i]->refs > 1)
+-            d3d12_log("[madeira-d3d12] ResizeBuffers: back buffer %u still has %ld outside references\n", i, (long)s->buffers[i]->refs - 1);
++    /* ml-erE069: DXGI fails ResizeBuffers with DXGI_ERROR_INVALID_CALL while the
++     * application still holds a back buffer (Wine's dxgi does the same); the old
++     * buffers and size stay. Before, the buffers were dropped anyway and the game
++     * kept rendering into one that was no longer presented.
++     * env MADEIRA_D3D12_RESIZE_REFS_FAIL=0 = the old log-and-continue. */
++    for (i = 0, busy = 0; i < s->nbuf; i++)
++        if (s->buffers[i] && s->buffers[i]->refs > 1) busy++;
++    if (busy) {
++        int refuse = mad_swap_env_on(&g_er069_refs, "MADEIRA_D3D12_RESIZE_REFS_FAIL");
++        LONG k = refuse ? InterlockedIncrement(&g_er069_busy_n) : 0;
++        if (!refuse || k <= 16 || (k % 100) == 0)   /* a game that retries every frame logs every 100th */
++            for (i = 0; i < s->nbuf; i++)
++                if (s->buffers[i] && s->buffers[i]->refs > 1)
++                    d3d12_log("[madeira-d3d12] ResizeBuffers: back buffer %u still has %ld outside references%s\n", i,
++                              (long)s->buffers[i]->refs - 1,
++                              refuse ? " -- refused with DXGI_ERROR_INVALID_CALL, buffers kept (ml-erE069)" : "");
++        if (refuse) {
++            if (say)
++                mad_swd_log("[swap-diag] #%ld %s -> DXGI_ERROR_INVALID_CALL (%u back buffers still referenced): still %ux%u x%u\n",
++                            (long)seq, api, busy, s->desc.Width, s->desc.Height, s->nbuf);
++            return DXGI_ERROR_INVALID_CALL;
++        }
++    }
++    /* ml-erE064: a width or height of 0 means the window's client area (DXGI
++     * docs; Wine's dxgi and DXMT's Vulkan swapchain do the same). user32 is looked
++     * up at the call, as resize-target does. A 0 client size keeps the old size.
++     * env MADEIRA_D3D12_RESIZE_CLIENT=0 = 0 keeps the old size (the old way). */
++    if ((!w || !h) && s->hwnd && mad_swap_env_on(&g_er064_client, "MADEIRA_D3D12_RESIZE_CLIENT")) {
++        typedef BOOL (WINAPI *client_fn)(HWND, RECT *);
++        HMODULE u = GetModuleHandleW(L"user32.dll");
++        client_fn client = u ? (client_fn)(void *)GetProcAddress(u, "GetClientRect") : NULL;
++        RECT rc = {0, 0, 0, 0};
++        UINT ow = w, oh = h;
++        if (client && client(s->hwnd, &rc)) {
++            if (!w && rc.right > rc.left) w = (UINT)(rc.right - rc.left);
++            if (!h && rc.bottom > rc.top) h = (UINT)(rc.bottom - rc.top);
++        }
++        if (InterlockedIncrement(&g_er064_n) <= 16)
++            d3d12_log("[madeira-d3d12] ml-erE064 %s(%ux%u): 0 = the window's client area, hwnd %p client %ldx%ld -> %ux%u\n",
++                      api, ow, oh, (void *)s->hwnd, (long)(rc.right - rc.left), (long)(rc.bottom - rc.top),
++                      w ? w : s->desc.Width, h ? h : s->desc.Height);
++    }
+     mad_swap_release_buffers(s);
+     if (count) s->desc.BufferCount = count;
+     if (w) s->desc.Width = w;

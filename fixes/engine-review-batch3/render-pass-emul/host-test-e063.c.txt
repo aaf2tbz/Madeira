@@ -1,0 +1,155 @@
+#include "w32stub.h"
+/* render-pass types as in Wine's d3d12.idl (the dxmt native header has none) */
+typedef enum { D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_DISCARD, D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE, D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR, D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS } D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE;
+typedef struct { D3D12_CLEAR_VALUE ClearValue; } D3D12_RENDER_PASS_BEGINNING_ACCESS_CLEAR_PARAMETERS;
+typedef struct { D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE Type; union { D3D12_RENDER_PASS_BEGINNING_ACCESS_CLEAR_PARAMETERS Clear; }; } D3D12_RENDER_PASS_BEGINNING_ACCESS;
+typedef enum { D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_DISCARD, D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE, D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE, D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS } D3D12_RENDER_PASS_ENDING_ACCESS_TYPE;
+typedef struct { UINT SrcSubresource, DstSubresource, DstX, DstY; D3D12_RECT SrcRect; } D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS;
+typedef struct { ID3D12Resource *pSrcResource, *pDstResource; UINT SubresourceCount; const D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS *pSubresourceParameters;
+  DXGI_FORMAT Format; D3D12_RESOLVE_MODE ResolveMode; BOOL PreserveResolveSource; } D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS;
+typedef struct { D3D12_RENDER_PASS_ENDING_ACCESS_TYPE Type; union { D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS Resolve; }; } D3D12_RENDER_PASS_ENDING_ACCESS;
+typedef struct { D3D12_CPU_DESCRIPTOR_HANDLE cpuDescriptor; D3D12_RENDER_PASS_BEGINNING_ACCESS BeginningAccess; D3D12_RENDER_PASS_ENDING_ACCESS EndingAccess; } D3D12_RENDER_PASS_RENDER_TARGET_DESC;
+typedef struct { D3D12_CPU_DESCRIPTOR_HANDLE cpuDescriptor; D3D12_RENDER_PASS_BEGINNING_ACCESS DepthBeginningAccess, StencilBeginningAccess; D3D12_RENDER_PASS_ENDING_ACCESS DepthEndingAccess, StencilEndingAccess; } D3D12_RENDER_PASS_DEPTH_STENCIL_DESC;
+typedef enum { D3D12_RENDER_PASS_FLAG_NONE = 0, D3D12_RENDER_PASS_FLAG_ALLOW_UAV_WRITES = 1, D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS = 2, D3D12_RENDER_PASS_FLAG_RESUMING_PASS = 4 } D3D12_RENDER_PASS_FLAGS;
+typedef struct ID3D12GraphicsCommandList7 ID3D12GraphicsCommandList7;
+static int g_stub;
+static void stub_ID3D12GraphicsCommandList7_BeginRenderPass(ID3D12GraphicsCommandList7 *T, UINT n, const D3D12_RENDER_PASS_RENDER_TARGET_DESC *r, const D3D12_RENDER_PASS_DEPTH_STENCIL_DESC *d, D3D12_RENDER_PASS_FLAGS f) { (void)T;(void)n;(void)r;(void)d;(void)f; g_stub++; puts("  stub Begin"); }
+static void stub_ID3D12GraphicsCommandList7_EndRenderPass(ID3D12GraphicsCommandList7 *T) { (void)T; g_stub++; puts("  stub End"); }
+struct mad_list {
+    int closed;
+    /* ml-erE063: the open render pass (BeginRenderPass): its flags and its colour
+     * resolves, copied, done at EndRenderPass */
+    struct { ID3D12Resource *src, *dst; UINT ssub, dsub; DXGI_FORMAT fmt; } rp_res[16];
+    unsigned rp_nres; UINT rp_flags; int rp_open;
+};
+static char g_calls[2048];
+#define REC(...) do { char t_[160]; snprintf(t_, sizeof t_, __VA_ARGS__); strcat(g_calls, t_); } while (0)
+static void STDMETHODCALLTYPE list_OMSetRenderTargets(ID3D12GraphicsCommandList *This, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE *rtvs, BOOL single, const D3D12_CPU_DESCRIPTOR_HANDLE *dsv) {
+  UINT i; (void)This; (void)single; REC("OM(%u:", n); for (i = 0; i < n; i++) REC("%zx,", rtvs[i].ptr); REC(" ds %zx) ", dsv ? dsv->ptr : 0); }
+static void STDMETHODCALLTYPE list_ClearRenderTargetView(ID3D12GraphicsCommandList *This, D3D12_CPU_DESCRIPTOR_HANDLE h, const FLOAT c[4], UINT n, const D3D12_RECT *r) {
+  (void)This;(void)n;(void)r; REC("CRT(%zx %.2f) ", h.ptr, c[0]); }
+static void STDMETHODCALLTYPE list_ClearDepthStencilView(ID3D12GraphicsCommandList *This, D3D12_CPU_DESCRIPTOR_HANDLE h, D3D12_CLEAR_FLAGS f, FLOAT d, UINT8 s, UINT n, const D3D12_RECT *r) {
+  (void)This;(void)n;(void)r; REC("CDS(%zx f%u %.2f s%u) ", h.ptr, (unsigned)f, d, s); }
+static void STDMETHODCALLTYPE list_ResolveSubresource(ID3D12GraphicsCommandList *This, ID3D12Resource *dst, UINT ds, ID3D12Resource *src, UINT ss, DXGI_FORMAT f) {
+  (void)This; REC("RES(%p:%u <- %p:%u f%u) ", (void *)dst, ds, (void *)src, ss, (unsigned)f); }
+static int mad_rp_emul_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RENDER_PASS", e, sizeof e);   /* 1/unset: render passes emulated; 0: the stubs, as before */
+        on = (ne == 1 && e[0] == '0') ? 0 : 1;
+    }
+    return on;
+}
+static int mad_rp_binds(UINT type, UINT flags, UINT ro_flag) {
+    return type <= 2 || type == 4 || (type == 5 && (flags & ro_flag));
+}
+static void mad_rp_note_resolve(struct mad_list *l, const D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS *rp) {
+    static LONG said;
+    UINT k;
+    if (!rp->pSrcResource || !rp->pDstResource || !rp->pSubresourceParameters) return;
+    if (rp->ResolveMode != D3D12_RESOLVE_MODE_AVERAGE) {
+        if (InterlockedIncrement(&said) <= 4)
+            d3d12_log("[madeira-d3d12] ml-erE063 render pass: resolve mode %u is not done (only AVERAGE)\n", (unsigned)rp->ResolveMode);
+        return;
+    }
+    for (k = 0; k < rp->SubresourceCount; k++) {
+        const D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS *sp = &rp->pSubresourceParameters[k];
+        if (sp->DstX || sp->DstY || sp->SrcRect.left || sp->SrcRect.top || l->rp_nres >= 16) {
+            if (InterlockedIncrement(&said) <= 4)
+                d3d12_log("[madeira-d3d12] ml-erE063 render pass: a resolve is not done (%s)\n",
+                          l->rp_nres >= 16 ? "more than 16 in one pass" : "into a part of the destination");
+            continue;
+        }
+        l->rp_res[l->rp_nres].src = rp->pSrcResource; l->rp_res[l->rp_nres].dst = rp->pDstResource;
+        l->rp_res[l->rp_nres].ssub = sp->SrcSubresource; l->rp_res[l->rp_nres].dsub = sp->DstSubresource;
+        l->rp_res[l->rp_nres].fmt = rp->Format;
+        l->rp_nres++;
+    }
+}
+static void STDMETHODCALLTYPE list_BeginRenderPass(ID3D12GraphicsCommandList *This, UINT n,
+        const D3D12_RENDER_PASS_RENDER_TARGET_DESC *rts, const D3D12_RENDER_PASS_DEPTH_STENCIL_DESC *ds, D3D12_RENDER_PASS_FLAGS flags) {
+    struct mad_list *l = (struct mad_list *)This;
+    D3D12_CPU_DESCRIPTOR_HANDLE h[8];
+    UINT i, nb = 0, f = (UINT)flags;
+    int bind_ds = 0;
+    static LONG said, said_ds;
+    if (!mad_rp_emul_on()) {
+        stub_ID3D12GraphicsCommandList7_BeginRenderPass((ID3D12GraphicsCommandList7 *)This, n, rts, ds, flags);
+        return;
+    }
+    if (l->closed) return;
+    l->rp_nres = 0; l->rp_flags = f; l->rp_open = 1;
+    for (i = 0; i < n && rts; i++) {
+        if (mad_rp_binds((UINT)rts[i].BeginningAccess.Type, f, 0) && nb < 8) h[nb++] = rts[i].cpuDescriptor;
+        if (rts[i].EndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE) mad_rp_note_resolve(l, &rts[i].EndingAccess.Resolve);
+    }
+    if (ds && ds->cpuDescriptor.ptr) {
+        bind_ds = mad_rp_binds((UINT)ds->DepthBeginningAccess.Type, f, 0x8) || mad_rp_binds((UINT)ds->StencilBeginningAccess.Type, f, 0x10);
+        if ((ds->DepthEndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE ||
+             ds->StencilEndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE) && InterlockedIncrement(&said_ds) <= 4)
+            d3d12_log("[madeira-d3d12] ml-erE063 render pass: a depth / stencil resolve is not done\n");
+    }
+    list_OMSetRenderTargets(This, nb, nb ? h : NULL, FALSE, bind_ds ? &ds->cpuDescriptor : NULL);
+    if (!(f & D3D12_RENDER_PASS_FLAG_RESUMING_PASS)) {
+        for (i = 0; i < n && rts; i++)
+            if (rts[i].BeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR && rts[i].cpuDescriptor.ptr)
+                list_ClearRenderTargetView(This, rts[i].cpuDescriptor, rts[i].BeginningAccess.Clear.ClearValue.Color, 0, NULL);
+        if (ds && ds->cpuDescriptor.ptr) {
+            UINT cf = 0;
+            if (ds->DepthBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) cf |= D3D12_CLEAR_FLAG_DEPTH;
+            if (ds->StencilBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) cf |= D3D12_CLEAR_FLAG_STENCIL;
+            if (cf)
+                list_ClearDepthStencilView(This, ds->cpuDescriptor, (D3D12_CLEAR_FLAGS)cf,
+                                           (cf & D3D12_CLEAR_FLAG_DEPTH) ? ds->DepthBeginningAccess.Clear.ClearValue.DepthStencil.Depth : 0.0f,
+                                           (cf & D3D12_CLEAR_FLAG_STENCIL) ? ds->StencilBeginningAccess.Clear.ClearValue.DepthStencil.Stencil : 0,
+                                           0, NULL);
+        }
+    }
+    if (InterlockedIncrement(&said) <= 4)
+        d3d12_log("[madeira-d3d12] ml-erE063 BeginRenderPass emulated: %u targets (%u bound), depth %s, flags %#x, %u colour resolves\n",
+                  n, nb, bind_ds ? "bound" : "none", f, l->rp_nres);
+}
+static void STDMETHODCALLTYPE list_EndRenderPass(ID3D12GraphicsCommandList *This) {
+    struct mad_list *l = (struct mad_list *)This;
+    unsigned k;
+    if (!mad_rp_emul_on()) { stub_ID3D12GraphicsCommandList7_EndRenderPass((ID3D12GraphicsCommandList7 *)This); return; }
+    if (!l->rp_open) return;
+    l->rp_open = 0;
+    if (!(l->rp_flags & D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS))   /* a suspended pass resolves where it ends for good */
+        for (k = 0; k < l->rp_nres; k++)
+            list_ResolveSubresource(This, l->rp_res[k].dst, l->rp_res[k].dsub, l->rp_res[k].src, l->rp_res[k].ssub, l->rp_res[k].fmt);
+    l->rp_nres = 0;
+}
+int main(int argc, char **argv) {
+  struct mad_list l; ID3D12GraphicsCommandList *L = (ID3D12GraphicsCommandList *)&l;
+  D3D12_RENDER_PASS_RENDER_TARGET_DESC rt[3]; D3D12_RENDER_PASS_DEPTH_STENCIL_DESC ds;
+  D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS sp = { 0, 0, 0, 0, { 0, 0, 1920, 1080 } };
+  int bad = 0, off = argc > 1;
+  memset(&l, 0, sizeof l); memset(rt, 0, sizeof rt); memset(&ds, 0, sizeof ds);
+  rt[0].cpuDescriptor.ptr = 0xa0; rt[0].BeginningAccess.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR; rt[0].BeginningAccess.Clear.ClearValue.Color[0] = 0.25f;
+  rt[0].EndingAccess.Type = D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE;
+  rt[0].EndingAccess.Resolve.pSrcResource = (ID3D12Resource *)0x51; rt[0].EndingAccess.Resolve.pDstResource = (ID3D12Resource *)0x52;
+  rt[0].EndingAccess.Resolve.SubresourceCount = 1; rt[0].EndingAccess.Resolve.pSubresourceParameters = &sp;
+  rt[0].EndingAccess.Resolve.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rt[0].EndingAccess.Resolve.ResolveMode = D3D12_RESOLVE_MODE_AVERAGE;
+  rt[1].cpuDescriptor.ptr = 0xb0; rt[1].BeginningAccess.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS;
+  rt[2].cpuDescriptor.ptr = 0xc0; rt[2].BeginningAccess.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE;
+  ds.cpuDescriptor.ptr = 0xd0; ds.DepthBeginningAccess.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR; ds.DepthBeginningAccess.Clear.ClearValue.DepthStencil.Depth = 1.0f;
+  ds.StencilBeginningAccess.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS;
+  ((void (STDMETHODCALLTYPE *)(ID3D12GraphicsCommandList *, UINT, const D3D12_RENDER_PASS_RENDER_TARGET_DESC *, const D3D12_RENDER_PASS_DEPTH_STENCIL_DESC *, D3D12_RENDER_PASS_FLAGS))list_BeginRenderPass)(L, 3, rt, &ds, D3D12_RENDER_PASS_FLAG_NONE);
+  sp.DstSubresource = 7;   /* the app's array may change after Begin: the copy must be used */
+  list_EndRenderPass(L);
+  printf("calls: %s\n", g_calls);
+  if (off) bad |= !(g_stub == 2 && !g_calls[0]);
+  else bad |= strcmp(g_calls, "OM(2:a0,c0, ds d0) CRT(a0 0.25) CDS(d0 f1 1.00 s0) RES(0x52:0 <- 0x51:0 f28) ") != 0;
+  g_calls[0] = 0;
+  if (!off) {
+    list_BeginRenderPass(L, 3, rt, &ds, D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS); list_EndRenderPass(L);
+    printf("suspending: %s\n", g_calls); bad |= strstr(g_calls, "RES(") != NULL || strstr(g_calls, "CRT(") == NULL; g_calls[0] = 0;
+    list_BeginRenderPass(L, 3, rt, &ds, D3D12_RENDER_PASS_FLAG_RESUMING_PASS); list_EndRenderPass(L);
+    printf("resuming: %s\n", g_calls); bad |= strstr(g_calls, "RES(") == NULL || strstr(g_calls, "CRT(") != NULL || strstr(g_calls, "CDS(") != NULL; g_calls[0] = 0;
+    list_EndRenderPass(L); bad |= g_calls[0] != 0;   /* End without Begin: nothing */
+    sp.DstX = 4; list_BeginRenderPass(L, 1, rt, NULL, 0); list_EndRenderPass(L);
+    printf("partial: %s\n", g_calls); bad |= strstr(g_calls, "RES(") != NULL || strstr(g_calls, "ds 0)") == NULL;
+  }
+  printf(bad ? "FAIL\n" : "ok\n"); return bad;
+}

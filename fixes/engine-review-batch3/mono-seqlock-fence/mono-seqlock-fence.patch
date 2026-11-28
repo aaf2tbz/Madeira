@@ -1,0 +1,39 @@
+diff -ru a/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp b/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp
+--- a/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp	2026-11-28 18:53:52.592744091 +0000
++++ b/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp	2026-11-28 18:54:03.052814518 +0000
+@@ -239,6 +239,9 @@
+     const uint64_t Base = B->aliases[i].guest_rx;
+     const uint64_t Sz = B->aliases[i].size;
+     const uint64_t RW = B->aliases[i].host_rw;
++    // ml-erE014: an acquire load of G2 does not keep the three loads above before it; without this fence
++    // a record torn by a concurrent update could pass G1 == G2. Seqlock reader fence (Linux smp_rmb).
++    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+     const uint32_t G2 = __atomic_load_n(&B->aliases[i].generation, __ATOMIC_ACQUIRE);
+     if (G1 != G2) {
+       continue;  // changed under us
+diff -ru a/FEX/Source/Windows/WOW64/IosMonoBridge.cpp b/FEX/Source/Windows/WOW64/IosMonoBridge.cpp
+--- a/FEX/Source/Windows/WOW64/IosMonoBridge.cpp	2026-11-28 18:53:52.602308177 +0000
++++ b/FEX/Source/Windows/WOW64/IosMonoBridge.cpp	2026-11-28 18:54:03.052978778 +0000
+@@ -84,6 +84,9 @@
+     const uint64_t Base = B->aliases[i].guest_rx;
+     const uint64_t Sz = B->aliases[i].size;
+     const uint64_t RW = B->aliases[i].host_rw;
++    // ml-erE014: an acquire load of G2 does not keep the three loads above before it; without this fence
++    // a record torn by a concurrent update could pass G1 == G2. Seqlock reader fence (Linux smp_rmb).
++    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+     const uint32_t G2 = __atomic_load_n(&B->aliases[i].generation, __ATOMIC_ACQUIRE);
+     if (G1 != G2) {
+       continue; // changed under us
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:53:52.611197905 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:54:03.063163964 +0000
+@@ -5285,6 +5285,9 @@
+     {
+         if (b->aliases[i].guest_rx != guest_rx) continue;
+         __atomic_add_fetch( &b->aliases[i].generation, 1, __ATOMIC_RELEASE );   /* -> even, readers miss */
++        /* ml-erE014: release orders only what came BEFORE the bump; this fence keeps the two field
++         * stores below from becoming visible before the even generation (Linux smp_wmb). */
++        __atomic_thread_fence( __ATOMIC_RELEASE );
+         b->aliases[i].host_rw = host_rw;
+         b->aliases[i].size    = size;
+         __atomic_add_fetch( &b->aliases[i].generation, 1, __ATOMIC_RELEASE );   /* -> odd, live again */

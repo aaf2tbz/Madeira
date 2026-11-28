@@ -1,0 +1,11 @@
+#!/bin/bash
+# Host harness: the patched functions (extracted from the patched madeira_d3d12.c, embedded in e065.c)
+# compiled against stubs and the DXMT native Windows/D3D12 headers, then run with the switch on and off.
+# Usage: run.sh <Madeira root>
+set -e
+M="${1:?Madeira root}"; H="$(cd "$(dirname "$0")" && pwd)"; T="$(mktemp -d)"
+mkdir -p "$T/inc"; echo '#pragma once' > "$T/inc/initguid.h"
+clang -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -fms-extensions -I"$H" -I"$T/inc" \
+  -I"$M/dxmt/include/native/windows" -I"$M/dxmt/include/native/directx" -I"$M/dxmt/src/winemetal" "$H/e065.c" -o "$T/e065"
+"$T/e065"
+MADEIRA_D3D12_MIP0_VIEW_NULL=0 "$T/e065" off

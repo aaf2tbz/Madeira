@@ -1,0 +1,75 @@
+diff -ru a/FEX/Source/Windows/WOW64/Module.cpp b/FEX/Source/Windows/WOW64/Module.cpp
+--- a/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:53:52.626423013 +0000
++++ b/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:54:14.627819663 +0000
+@@ -571,6 +571,18 @@
+   return On;
+ }
+ 
++// ml-erE012: Dr0-Dr3 are GUEST addresses (the frontend compares them with the guest RIP), but the
++// InvalidationTracker takes HOST addresses and clips to the guest window, so a raw Dr value invalidated
++// nothing and an already compiled block at a new execute breakpoint never raised #DB. Read once per
++// process. MADEIRA_WOW_DR_HOST_ADDR=0 passes the raw value again (old behaviour).
++static bool MadeiraWowDrHostAddr() {
++  static const bool On = [] {
++    const char* E = getenv("MADEIRA_WOW_DR_HOST_ADDR");
++    return !(E && E[0] == '0' && E[1] == '\0');
++  }();
++  return On;
++}
++
+ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread, uint64_t WowTEB, WOW64_CONTEXT* Context) {
+   auto& State = Thread->CurrentFrame->State;
+ 
+@@ -633,42 +645,44 @@
+ 
+   if (Dr0Changed || Dr1Changed || Dr2Changed || Dr3Changed) {
+     std::scoped_lock Lock(ThreadCreationMutex);
++    // ml-erE012: guest -> host for the tracker (see MadeiraWowDrHostAddr).
++    const auto DrAddr = [](uint64_t Guest) { return MadeiraWowDrHostAddr() ? GuestWindow::ToHost(Guest) : Guest; };
+     // Need to clear both context and state addresses if changed.
+     // Only if the BP type was instruction class.
+     if (Dr0Changed) {
+       if (Context->Dr0 && ((Context->Dr7 >> 16) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(Context->Dr0, 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(Context->Dr0), 8, false);
+       }
+ 
+       if (State.Dr[0] && ((State.Dr7 >> 16) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(State.Dr[0], 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(State.Dr[0]), 8, false);
+       }
+     }
+     if (Dr1Changed) {
+       if (Context->Dr1 && ((Context->Dr7 >> 20) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(Context->Dr1, 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(Context->Dr1), 8, false);
+       }
+ 
+       if (State.Dr[1] && ((State.Dr7 >> 20) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(State.Dr[1], 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(State.Dr[1]), 8, false);
+       }
+     }
+     if (Dr2Changed) {
+       if (Context->Dr2 && ((Context->Dr7 >> 24) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(Context->Dr2, 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(Context->Dr2), 8, false);
+       }
+ 
+       if (State.Dr[2] && ((State.Dr7 >> 24) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(State.Dr[2], 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(State.Dr[2]), 8, false);
+       }
+     }
+     if (Dr3Changed) {
+       if (Context->Dr3 && ((Context->Dr7 >> 28) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(Context->Dr3, 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(Context->Dr3), 8, false);
+       }
+ 
+       if (State.Dr[3] && ((State.Dr7 >> 28) & 0b11) == 0) {
+-        InvalidationTracker->InvalidateAlignedInterval(State.Dr[3], 8, false);
++        InvalidationTracker->InvalidateAlignedInterval(DrAddr(State.Dr[3]), 8, false);
+       }
+     }
+   }

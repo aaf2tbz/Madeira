@@ -1,0 +1,65 @@
+# harness run on pristine + batch1 + batch2 + all five batch-3 patches
+OK E028
+[swap] ml2021 donor pool: no window for zeroing 1048576 bytes at pool offset 4194304; ml-erE027 the range is not reused (counted as lost)
+OK E027 (default: dropped)
+[swap] ml2021 donor pool: no window for zeroing 1048576 bytes at pool offset 4194304; the range is reused unzeroed
+OK E027 (switch 0: old reuse)
+OK E021
+[child-ntdll] applied 3 DIR64 fixups (delta=0x10)
+[reloc] ml-erE033 per-process copy: image 0x5000+0x8000 reloc dir 0x7000+0x24: 1 DIR64 fixup(s) outside the image skipped, 1 cut(s) to the directory or image (env.MADEIRA_RELOC_BOUNDS = 0 turns this off)
+iOS JIT:   PE ImageBase=0x140000000, unix_base=0x5000, jit_dest=0x55c891db12a0, delta=0x55c751db12a0
+iOS JIT:   relocations: RVA=0x7000 size=0x24 delta=0x55c751db12a0
+iOS JIT:   applied 3 DIR64 fixups (delta=0x55c751db12a0)
+[reloc] ml-erE033 pool copy: image 0x5000+0x8000 reloc dir 0x7000+0x24: 1 DIR64 fixup(s) outside the image skipped, 1 cut(s) to the directory or image (env.MADEIRA_RELOC_BOUNDS = 0 turns this off)
+loop2: guard intact, valid fixups applied; loop1: guard intact, valid fixups applied
+OK E033
+[child-ntdll] applied 4 DIR64 fixups (delta=0x10)
+iOS JIT:   PE ImageBase=0x140000000, unix_base=0x5000, jit_dest=0x56103b0832a0, delta=0x560efb0832a0
+iOS JIT:   relocations: RVA=0x7000 size=0x24 delta=0x560efb0832a0
+iOS JIT:   applied 4 DIR64 fixups (delta=0x560efb0832a0)
+loop2: guard WRITTEN, valid fixups applied; loop1: guard WRITTEN, valid fixups applied
+OK E033 switch 0: old out-of-image write reproduced
+[stale-heal] 0x180000040 ESCALATED: rewrote 2 data slot(s) outside IATs
+[stale-heal] 0x180000040 -> 0x181000040, rewrote 2 slot(s)
+patched=2 locks=3 unlocks=3 maxdepth=1
+OK E018 (locked per copy)
+[stale-heal] 0x180000040 ESCALATED: rewrote 2 data slot(s) outside IATs
+[stale-heal] 0x180000040 -> 0x181000040, rewrote 2 slot(s)
+patched=2 locks=0 unlocks=0 maxdepth=0
+OK E018 (switch 0: unlocked)
+
+# harness run on pristine + the five patches (no batch 1/2)
+OK E028
+[swap] ml2021 donor pool: no window for zeroing 1048576 bytes at pool offset 4194304; ml-erE027 the range is not reused (counted as lost)
+OK E027 (default: dropped)
+[swap] ml2021 donor pool: no window for zeroing 1048576 bytes at pool offset 4194304; the range is reused unzeroed
+OK E027 (switch 0: old reuse)
+OK E021
+[child-ntdll] applied 3 DIR64 fixups (delta=0x10)
+[reloc] ml-erE033 per-process copy: image 0x5000+0x8000 reloc dir 0x7000+0x24: 1 DIR64 fixup(s) outside the image skipped, 1 cut(s) to the directory or image (env.MADEIRA_RELOC_BOUNDS = 0 turns this off)
+iOS JIT:   PE ImageBase=0x140000000, unix_base=0x5000, jit_dest=0x55f1835c62a0, delta=0x55f0435c62a0
+iOS JIT:   relocations: RVA=0x7000 size=0x24 delta=0x55f0435c62a0
+iOS JIT:   applied 3 DIR64 fixups (delta=0x55f0435c62a0)
+[reloc] ml-erE033 pool copy: image 0x5000+0x8000 reloc dir 0x7000+0x24: 1 DIR64 fixup(s) outside the image skipped, 1 cut(s) to the directory or image (env.MADEIRA_RELOC_BOUNDS = 0 turns this off)
+loop2: guard intact, valid fixups applied; loop1: guard intact, valid fixups applied
+OK E033
+[child-ntdll] applied 4 DIR64 fixups (delta=0x10)
+iOS JIT:   PE ImageBase=0x140000000, unix_base=0x5000, jit_dest=0x55762e6642a0, delta=0x5574ee6642a0
+iOS JIT:   relocations: RVA=0x7000 size=0x24 delta=0x5574ee6642a0
+iOS JIT:   applied 4 DIR64 fixups (delta=0x5574ee6642a0)
+loop2: guard WRITTEN, valid fixups applied; loop1: guard WRITTEN, valid fixups applied
+OK E033 switch 0: old out-of-image write reproduced
+[stale-heal] 0x180000040 ESCALATED: rewrote 2 data slot(s) outside IATs
+[stale-heal] 0x180000040 -> 0x181000040, rewrote 2 slot(s)
+patched=2 locks=3 unlocks=3 maxdepth=1
+OK E018 (locked per copy)
+[stale-heal] 0x180000040 ESCALATED: rewrote 2 data slot(s) outside IATs
+[stale-heal] 0x180000040 -> 0x181000040, rewrote 2 slot(s)
+patched=2 locks=0 unlocks=0 maxdepth=0
+OK E018 (switch 0: unlocked)
+
+# pristine 0.2.180 (the bugs; E033/E018 units cannot be generated: the helper/lock do not exist there)
+FAIL E028 equal sizes still munmap'd (len 0)
+FAIL E027 unzeroed range reused: nfree=2 lost=0 bytes=1048576
+OK E027 (switch 0: old reuse)
+FAIL E021 replace counted: live=3 tomb=1

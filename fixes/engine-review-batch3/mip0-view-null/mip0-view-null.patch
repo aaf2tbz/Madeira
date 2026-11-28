@@ -1,0 +1,34 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:58:37.698886879 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:58:57.960388669 +0000
+@@ -13442,17 +13442,26 @@
+     if (!pf || (r->is_depth && pf != WMTPixelFormatX32_Stencil8)) pf = r->tex_pf;   /* depth textures keep their format: sampled as depth; ml1101: unless a stencil view */
+     if (nlvl == 0 || nlvl == ~0u || lvl0 + nlvl > r->tex_mips) nlvl = r->tex_mips > lvl0 ? r->tex_mips - lvl0 : 1;
+     if (nsl == 0 || nsl == ~0u || sl0 + nsl > r->tex_layers) nsl = r->tex_layers > sl0 ? r->tex_layers - sl0 : 1;
+-    /* mip0-view: a log line on the failure path only, nothing else changes. A view whose first level lies beyond the
++    /* mip0-view: a log line on the failure path (ml-erE065: and no view). A view whose first level lies beyond the
+      * texture's levels is refused by Metal's own validation ("(newLevelRange.location + newLevelRange.length)(2) must be <=
+      * [texture mipmapLevelCount](1)"), which ends the process: e.g. a UAV of level 1 of a texture made with MipLevels 0
+-     * (one level here unless mip0-full = 1). The call below is unchanged; this names the resource before it. */
++     * (one level here unless mip0-full = 1). This names the resource; ml-erE065: and returns no view (see below). */
+     if (mad_view_level_beyond(lvl0, r->tex_mips)) {
+         static LONG said_beyond;
++        /* ml-erE065: such a view is no longer asked of Metal; 0 = no view, the descriptor reads as a null one.
++         * env.MADEIRA_D3D12_MIP0_VIEW_NULL = 0 makes the view anyway, as before. */
++        static int null_on = -1;
++        if (null_on < 0) {
++            char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_MIP0_VIEW_NULL", e, sizeof e);   /* 1/unset: null descriptor; 0: the view is made as before */
++            null_on = (ne == 1 && e[0] == '0') ? 0 : 1;
++        }
+         if (InterlockedIncrement(&said_beyond) <= 8)
+-            d3d12_log("[mip0-view] r#%u %s %ux%u: a view of level %u of a texture with %u level(s) (made with MipLevels %u): Metal refuses it "
+-                      "and ends the game%s\n", r->serial, r->name ? r->name : "?", r->width, r->height, lvl0, r->tex_mips,
++            d3d12_log("[mip0-view] r#%u %s %ux%u: a view of level %u of a texture with %u level(s) (made with MipLevels %u): %s%s\n",
++                      r->serial, r->name ? r->name : "?", r->width, r->height, lvl0, r->tex_mips,
+                       (unsigned)r->desc.MipLevels,
++                      null_on ? "not made, the descriptor is null (ml-erE065)" : "Metal refuses it and ends the game",
+                       r->desc.MipLevels ? "" : "; madeira.cfg mip0-full = 1 gives a MipLevels 0 texture its full chain");
++        if (null_on) return 0;
+     }
+     if (want == r->tex_type && lvl0 == 0 && nlvl == r->tex_mips && sl0 == 0 && nsl == r->tex_layers && pf == r->tex_pf && swz == MAD_SWZ_IDENTITY)
+         return r->gpu_resource_id;

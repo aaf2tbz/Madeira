@@ -1,0 +1,16 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <windows.h>
+#include <d3d12.h>
+static LONG InterlockedIncrement(volatile LONG *p) { return ++*p; }
+static DWORD GetEnvironmentVariableA(const char *n, char *b, DWORD sz) {
+    const char *v = getenv(n); size_t l; if (!v) return 0; l = strlen(v);
+    if (l + 1 > sz) return (DWORD)(l + 1); memcpy(b, v, l + 1); return (DWORD)l; }
+typedef struct { int x; } CRITICAL_SECTION;
+static int g_locked;
+static void EnterCriticalSection(CRITICAL_SECTION *c) { (void)c; g_locked++; }
+static void LeaveCriticalSection(CRITICAL_SECTION *c) { (void)c; g_locked--; }
+static int g_logs;
+static void d3d12_log(const char *f, ...) { va_list a; va_start(a, f); printf("  LOG: "); vprintf(f, a); va_end(a); g_logs++; }

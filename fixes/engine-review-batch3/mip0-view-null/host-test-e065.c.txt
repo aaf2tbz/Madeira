@@ -1,0 +1,109 @@
+#include "w32stub.h"
+#include <stdint.h>
+typedef uint64_t obj_handle_t;
+enum WMTTextureType { WMTTextureType2D = 2, WMTTextureType2DArray = 3, WMTTextureTypeCube = 5, WMTTextureTypeCubeArray = 6 };
+enum WMTPixelFormat { WMTPixelFormatRGBA8Unorm = 70, WMTPixelFormatX32_Stencil8 = 261 };
+enum WMTTextureSwizzle { S0 };
+struct WMTTextureSwizzleChannels { enum WMTTextureSwizzle r, g, b, a; };
+#define MAD_SWZ_IDENTITY (2u | 3u << 8 | 4u << 16 | 5u << 24)
+struct mad_xview { UINT type, lvl0, nlvl, sl0, nsl, pf, swz; obj_handle_t tex; UINT64 id; };
+struct mad_resource { obj_handle_t texture; UINT64 gpu_resource_id; int is_depth; enum WMTPixelFormat tex_pf; UINT tex_mips, tex_layers;
+  enum WMTTextureType tex_type; unsigned serial; const char *name; UINT width, height; D3D12_RESOURCE_DESC desc;
+  struct mad_xview *xview; unsigned nxview, xview_cap; };
+struct mad_device { CRITICAL_SECTION view_lock; };
+static long g_xview_live; static void InterlockedIncrementL(long *p){(*p)++;}
+#define InterlockedIncrement(p) _Generic((p), long *: (InterlockedIncrementL((long*)(p)), 0), default: InterlockedIncrement((volatile LONG *)(p)))
+static int g_newview;
+static obj_handle_t MTLTexture_newTextureView(obj_handle_t t, enum WMTPixelFormat pf, enum WMTTextureType ty, uint16_t l0, uint16_t nl, uint16_t s0, uint16_t ns, struct WMTTextureSwizzleChannels sw, UINT64 *id) {
+  (void)t;(void)pf;(void)ty;(void)l0;(void)nl;(void)s0;(void)ns;(void)sw; g_newview++; *id = 0x5000 + g_newview; return 0x9000 + g_newview; }
+static void NSObject_release(obj_handle_t o){(void)o;}
+static int mad_view_grow(struct mad_resource *r, void **p, unsigned *cap, unsigned need, size_t sz){ (void)r; if (need > *cap) { *p = realloc(*p, need*sz); *cap = need; } return 1; }
+static void mad_resident(struct mad_device *d, obj_handle_t t){(void)d;(void)t;}
+static void mad_vmap_put_locked(struct mad_device *d, UINT64 id, UINT n, int x){(void)d;(void)id;(void)n;(void)x;}
+static void mad_view_census(const char *k, struct mad_resource *r, unsigned n){(void)k;(void)r;(void)n;}
+static int mad_view_level_beyond(UINT lvl0, UINT tex_mips) { return tex_mips && lvl0 >= tex_mips; }
+static UINT64 mad_texture_view_id(struct mad_device *d, struct mad_resource *r, enum WMTTextureType want,
+                                  UINT lvl0, UINT nlvl, UINT sl0, UINT nsl, enum WMTPixelFormat pf, UINT swz) {
+    unsigned k; UINT64 id = 0; obj_handle_t tex;
+    struct WMTTextureSwizzleChannels sw;
+    static unsigned said, said_fail;
+    if (!r->texture) return 0;
+    if (!swz) swz = MAD_SWZ_IDENTITY;
+    if (!pf || (r->is_depth && pf != WMTPixelFormatX32_Stencil8)) pf = r->tex_pf;   /* depth textures keep their format: sampled as depth; ml1101: unless a stencil view */
+    if (nlvl == 0 || nlvl == ~0u || lvl0 + nlvl > r->tex_mips) nlvl = r->tex_mips > lvl0 ? r->tex_mips - lvl0 : 1;
+    if (nsl == 0 || nsl == ~0u || sl0 + nsl > r->tex_layers) nsl = r->tex_layers > sl0 ? r->tex_layers - sl0 : 1;
+    /* mip0-view: a log line on the failure path (ml-erE065: and no view). A view whose first level lies beyond the
+     * texture's levels is refused by Metal's own validation ("(newLevelRange.location + newLevelRange.length)(2) must be <=
+     * [texture mipmapLevelCount](1)"), which ends the process: e.g. a UAV of level 1 of a texture made with MipLevels 0
+     * (one level here unless mip0-full = 1). This names the resource; ml-erE065: and returns no view (see below). */
+    if (mad_view_level_beyond(lvl0, r->tex_mips)) {
+        static LONG said_beyond;
+        /* ml-erE065: such a view is no longer asked of Metal; 0 = no view, the descriptor reads as a null one.
+         * env.MADEIRA_D3D12_MIP0_VIEW_NULL = 0 makes the view anyway, as before. */
+        static int null_on = -1;
+        if (null_on < 0) {
+            char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_MIP0_VIEW_NULL", e, sizeof e);   /* 1/unset: null descriptor; 0: the view is made as before */
+            null_on = (ne == 1 && e[0] == '0') ? 0 : 1;
+        }
+        if (InterlockedIncrement(&said_beyond) <= 8)
+            d3d12_log("[mip0-view] r#%u %s %ux%u: a view of level %u of a texture with %u level(s) (made with MipLevels %u): %s%s\n",
+                      r->serial, r->name ? r->name : "?", r->width, r->height, lvl0, r->tex_mips,
+                      (unsigned)r->desc.MipLevels,
+                      null_on ? "not made, the descriptor is null (ml-erE065)" : "Metal refuses it and ends the game",
+                      r->desc.MipLevels ? "" : "; madeira.cfg mip0-full = 1 gives a MipLevels 0 texture its full chain");
+        if (null_on) return 0;
+    }
+    if (want == r->tex_type && lvl0 == 0 && nlvl == r->tex_mips && sl0 == 0 && nsl == r->tex_layers && pf == r->tex_pf && swz == MAD_SWZ_IDENTITY)
+        return r->gpu_resource_id;
+    if (want == WMTTextureTypeCube) nsl = 6;
+    if (want == WMTTextureTypeCubeArray) nsl = (nsl / 6) * 6 ? (nsl / 6) * 6 : 6;
+    EnterCriticalSection(&d->view_lock);   /* ml1049 */
+    for (k = 0; k < r->nxview; k++)
+        if (r->xview[k].type == (UINT)want && r->xview[k].lvl0 == lvl0 && r->xview[k].nlvl == nlvl && r->xview[k].sl0 == sl0 && r->xview[k].nsl == nsl &&
+            r->xview[k].pf == (UINT)pf && r->xview[k].swz == swz) {
+            UINT64 hit = r->xview[k].id;
+            LeaveCriticalSection(&d->view_lock);
+            return hit;
+        }
+    sw.r = (enum WMTTextureSwizzle)(swz & 0xff); sw.g = (enum WMTTextureSwizzle)((swz >> 8) & 0xff);
+    sw.b = (enum WMTTextureSwizzle)((swz >> 16) & 0xff); sw.a = (enum WMTTextureSwizzle)((swz >> 24) & 0xff);
+    tex = MTLTexture_newTextureView(r->texture, pf, want, (uint16_t)lvl0, (uint16_t)nlvl, (uint16_t)sl0, (uint16_t)nsl, sw, &id);
+    if (!tex || !id) {
+        if (said_fail++ < 12)
+            d3d12_log("[madeira-d3d12] texture view FAILED: type %u -> %u, levels %u+%u, slices %u+%u of %ux%u (%s)\n",
+                      (unsigned)r->tex_type, (unsigned)want, lvl0, nlvl, sl0, nsl, r->width, r->height, r->name);
+        if (tex) NSObject_release(tex);
+        LeaveCriticalSection(&d->view_lock);
+        return r->gpu_resource_id;   /* keep the old behaviour rather than an empty slot */
+    }
+    /* ml1049: was an 8-entry ring that released views descriptors still named. */
+    if (!mad_view_grow(r, (void **)&r->xview, &r->xview_cap, r->nxview + 1, sizeof *r->xview)) {
+        NSObject_release(tex); LeaveCriticalSection(&d->view_lock); return r->gpu_resource_id;
+    }
+    mad_resident(d, tex);
+    InterlockedIncrement(&g_xview_live);   /* ml1126 */
+    k = r->nxview;
+    r->xview[k].type = (UINT)want; r->xview[k].lvl0 = lvl0; r->xview[k].nlvl = nlvl; r->xview[k].sl0 = sl0; r->xview[k].nsl = nsl;
+    r->xview[k].pf = (UINT)pf; r->xview[k].swz = swz;
+    r->xview[k].tex = tex; r->xview[k].id = id;
+    r->nxview = k + 1;
+    mad_vmap_put_locked(d, id, nsl ? nsl : 1, 0);
+    mad_view_census("texture", r, r->nxview);
+    LeaveCriticalSection(&d->view_lock);
+    if (said++ < 24)
+        d3d12_log("[madeira-d3d12] texture view: type %u -> %u, fmt %u -> %u, swz %08x, levels %u+%u, slices %u+%u of %ux%u x%u (%s)\n",
+                  (unsigned)r->tex_type, (unsigned)want, (unsigned)r->tex_pf, (unsigned)pf, swz, lvl0, nlvl, sl0, nsl, r->width, r->height, r->tex_layers, r->name);
+    return id;
+}
+int main(int argc, char **argv) {
+  struct mad_device d; struct mad_resource r; UINT64 id; int bad = 0;
+  memset(&r, 0, sizeof r); r.texture = 0x100; r.gpu_resource_id = 0x111; r.tex_pf = 70; r.tex_mips = 1; r.tex_layers = 1;
+  r.tex_type = WMTTextureType2DArray; r.name = "pyr"; r.width = 176; r.height = 82;
+  id = mad_texture_view_id(&d, &r, WMTTextureType2D, 1, 1, 0, 1, 0, 0);
+  printf("level 1 of a 1-level texture: id %#llx, Metal views made %d\n", (unsigned long long)id, g_newview);
+  if (argc > 1 && !strcmp(argv[1], "off")) bad |= !(id != 0 && g_newview == 1); else bad |= !(id == 0 && g_newview == 0);
+  id = mad_texture_view_id(&d, &r, WMTTextureType2D, 0, 1, 0, 1, 0, 0);
+  printf("level 0: id %#llx, views %d, lock %d\n", (unsigned long long)id, g_newview, g_locked);
+  bad |= !(id != 0 && g_locked == 0);
+  printf(bad ? "FAIL\n" : "ok\n"); return bad;
+}

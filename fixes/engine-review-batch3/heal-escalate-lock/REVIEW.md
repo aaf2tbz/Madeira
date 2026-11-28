@@ -1,0 +1,15 @@
+# heal-escalate-lock review
+
+## Self-review
+- Lock scope: one copy per lock hold. The slot fields are read after the lock is taken. Every continue path unlocks: the harness counts 3 locks and 3 unlocks for 3 slots, one of them a tombstone, max depth 1.
+- Deadlock check: the only caller is the stale-heal thread (signal_arm64_ios.c:781), which holds nothing. The helpers called under the lock (translate, heal_range_owner, has_owned_copy) take no lock. ios_pool_lock never waits for virtual_mutex (pristine 15402).
+- Not covered: ios_jit_add_mapping writes slots without ios_pool_lock (it fills tombstoned slots only). A slot that is live when read stays live while the lock is held, because tombstoning needs ios_pool_lock.
+- Cost: a pool allocation may wait for one copy's scan (up to the size of the largest image copy).
+- Applies cleanly: yes. `patch -p1 --dry-run` from the Madeira root on (a) pristine 0.2.180 and (b) pristine + the 12 batch-1 + 16 batch-2 patches in the documented order (rebuilt in scratchpad/e3/stack, byte-identical to scratchpad/all2's virtual_ios.c). Offsets only, no fuzz, no rejects. All five batch-3 virtual_ios.c folders from this agent (unmap-trim-braces, reloc-bounds, donor-unzeroed-drop, heal-escalate-lock, va-census-fixes) also apply together in either order on both bases, and out3/mono-seqlock-fence's virtual_ios.c hunk still applies on top (different function).
+- Host harness (host-test/gen.py + run.sh, output host-test/RUN.txt): it extracts the patched functions from the real file into small C programs with stubs, built with gcc -Wall -Wextra (no warnings) and clang -fsyntax-only -Wall -Wextra (no warnings). On the stacked file every unit prints OK, including the off-switch runs. On pristine, the E028, E027 and E021 units fail, which reproduces each bug. This is a Linux x86-64 host build of extracted code, not the iOS build. The full virtual_ios.c was not compiled (no iOS SDK here).
+- tests/host: the 89 python scripts that read virtual_ios.c were run with python3 -I (300 s timeout each) in four trees: pristine, pristine + the five, stack (batch 1+2, including batch1-host-test-fixes), stack + the five. Exit codes are identical before and after on both bases. The same 21 scripts fail in all four trees, for reasons unrelated to these patches: `plutil` missing, app sources missing from this copy, assertions/extractions that already fail on pristine. Those results disagree with batch1-host-test-fixes/res-pristine.txt, which reports them as passing, so that file was probably made in a different environment. One script was affected by these patches: check-stale-heal-owner.py, which compiles ios_jit_patch_stale_pointer and failed (`ios_pool_lock` undeclared) until heal-escalate-lock updated its fixture. With that update it exits 0 in all four trees. Results: va-census-fixes/host-test/res-*.txt.
+- Harness E018: two matching words in two live copies are rewritten, and the tombstoned slot is skipped. With MADEIRA_HEAL_ESCALATE_LOCK=0: same rewrites, 0 locks.
+
+Laptop compile: pending
+
+Second review: pending

@@ -1,0 +1,6 @@
+#!/bin/bash
+# run.sh <virtual_ios.c> <dir>
+S=/tmp/claude-0/-home-user/cb1017bb-3f30-5e14-89fa-6dcecb53d5b1/scratchpad
+mkdir -p $2; python3 -I $S/e3/hc/gen.py $1 $2 >/dev/null; cd $2
+for f in e028 e027 e021 e033 e018; do cc -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -o $f $f.c 2>&1 | grep -v '^$' ; done
+./e028; ./e027; MADEIRA_DONOR_UNZEROED_DROP=0 ./e027 old; ./e021; ./e033 2>&1; MADEIRA_RELOC_BOUNDS=0 ./e033 2>&1; ./e018; MADEIRA_HEAL_ESCALATE_LOCK=0 ./e018

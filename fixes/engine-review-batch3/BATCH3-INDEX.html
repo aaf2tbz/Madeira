@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engine fixes batch 3</title>
+<style>:root{--bg:#fff;--fg:#1d1d1f}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1c1c1e;--fg:#f2f2f7}}:root[data-theme="dark"]{--bg:#1c1c1e;--fg:#f2f2f7}body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:760px}code{word-break:break-all}li{margin:.3em 0}</style></head><body>
+<h1>Engine fixes batch 3</h1>
+<p>Twenty-five Madeira 0.2.180 engine-review patches. Each folder holds the patch as <code>&lt;name&gt;/&lt;name&gt;.txt</code> (rename it to <code>.patch</code>, apply with <code>patch -p1</code>), plus a README, a REVIEW and any host-test files. Checksums are in <code>SHA256SUMS.txt</code>. Apply after batch 1 (12) and batch 2 (16). All 53 were applied in sequence on pristine 0.2.180 with no rejects.</p>
+<h2>Apply order</h2>
+<ol>
+<li><b>madeira-d3d12 (rebuild madeira-d3d12):</b> d3d12-no-drawable-log (E067, log only), d3d12-resize-buffers (E064+E069), scissor-mip-clamp (E057), barrier-in-pass-log (E058, log only), arg-ring-grow-check (E060, no switch: only the NULL path changes), drop-log (E061), sampler-cache-grow (E068, part), rtv-format-view (E062), mip0-view-null (E065), rs10-volatile (E066), render-pass-emul (E063)</li>
+<li><b>wineserver:</b> pipe-census-fixes (E049 use-after-free + E047), evt-hist-fastsync (E046)</li>
+<li><b>ntdll-unix:</b> stuck-store-own-loop (E093), child-boot-fail-exit (E041), thread-count-per-process (E039), boot-thread-end (E040), unmap-trim-braces (E028, no switch: removes a size-0 munmap), reloc-bounds (E033), donor-unzeroed-drop (E027), heal-escalate-lock (E018, fixes its test fixture too), va-census-fixes (E019/E021/E022)</li>
+<li><b>FEX:</b> mono-seqlock-fence (E014; also touches virtual_ios.c; fences only, no switch), wow64-dr-host-addr (E012), wow64-jit-inval (E013, default OFF: MADEIRA_WOW_JIT_INVAL = 1 turns it on)</li>
+</ol>
+<h2>Review flags</h2>
+<ul>
+<li>Higher risk, needs device tests: thread-count-per-process and boot-thread-end (process end paths), render-pass-emul, rtv-format-view, d3d12-resize-buffers (ResizeBuffers with live back-buffer refs now returns INVALID_CALL).</li>
+<li>No patch written: E015 and E101 are already queued (l1-null-guard-3 then tf-syscall-l1; fex-wow-rax-zext). We recommend pulling all three into this build, because every 32-bit program is marked large-address-aware.</li>
+<li>Regenerate the ConfigCatalog: about 25 new keys, listed in each README.</li>
+</ul></body></html>
+
+</body></html>

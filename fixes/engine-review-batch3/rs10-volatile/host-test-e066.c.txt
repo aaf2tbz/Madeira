@@ -1,0 +1,168 @@
+#include "w32stub.h"
+#define MAD_ROOT_PARAM_MAX 64
+#define MAD_ROOT_RANGE_SANE 4096
+#ifndef E_NOT_SUFFICIENT_BUFFER
+#define E_NOT_SUFFICIENT_BUFFER ((HRESULT)0x8007007A)
+#endif
+typedef struct ID3D10Blob ID3D10Blob;
+static D3D12_DESCRIPTOR_RANGE_FLAGS g_rf[16]; static D3D12_ROOT_DESCRIPTOR_FLAGS g_pf[16]; static UINT g_np;
+static HRESULT MadeiraD3D12SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC1 *d, void *out, SIZE_T *n) {
+  UINT i, k = 0, j;
+  g_np = d->NumParameters;
+  for (i = 0; i < d->NumParameters; i++) {
+    if (d->pParameters[i].ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+      for (j = 0; j < d->pParameters[i].DescriptorTable.NumDescriptorRanges; j++) g_rf[k++] = d->pParameters[i].DescriptorTable.pDescriptorRanges[j].Flags;
+    else if (d->pParameters[i].ParameterType != D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS) g_pf[i] = d->pParameters[i].Descriptor.Flags;
+  }
+  (void)out; *n = 64; return S_OK; }
+static HRESULT mad_make_blob(const void *b, SIZE_T n, ID3D10Blob **o) { (void)b; (void)n; *o = (ID3D10Blob *)1; return S_OK; }
+static HRESULT mad_serialize_any(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC *v,
+                                 ID3D10Blob **blob, ID3D10Blob **err) {
+    D3D12_ROOT_PARAMETER1 params[MAD_ROOT_PARAM_MAX];
+    /* ml1009: sized to the description. This was a fixed [32] and both bounds
+     * below returned E_NOTIMPL with NO log line at all -- a silent refusal in
+     * a path the application cannot see, which is the worst kind. */
+    D3D12_DESCRIPTOR_RANGE1 *ranges = NULL;
+    D3D12_ROOT_SIGNATURE_DESC1 d1;
+    const D3D12_ROOT_SIGNATURE_DESC1 *use;
+    unsigned char *out = NULL;
+    SIZE_T out_cap = 0;
+    SIZE_T n;
+    HRESULT hr;
+
+    if (err) *err = NULL;
+    if (!v || !blob) return E_INVALIDARG;
+    if (v->Version == D3D_ROOT_SIGNATURE_VERSION_1_1) {
+        use = &v->Desc_1_1;
+    } else if (v->Version == D3D_ROOT_SIGNATURE_VERSION_1_0) {
+        const D3D12_ROOT_SIGNATURE_DESC *d0 = &v->Desc_1_0;
+        UINT nr = 0, i, j, want = 0; int rs10_vol;   /* ml-erE066 */
+        if (d0->NumParameters > MAD_ROOT_PARAM_MAX) {
+            d3d12_log("[madeira-d3d12] D3D12SerializeRootSignature: %u parameters exceeds the %u this build handles\n",
+                      d0->NumParameters, (unsigned)MAD_ROOT_PARAM_MAX);
+            return E_NOTIMPL;
+        }
+        for (i = 0; i < d0->NumParameters; i++)   /* ml1009: count, then allocate */
+            if (d0->pParameters[i].ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+                want += d0->pParameters[i].DescriptorTable.NumDescriptorRanges;
+        if (want > MAD_ROOT_RANGE_SANE) {
+            d3d12_log("[madeira-d3d12] D3D12SerializeRootSignature: implausible descriptor range count %u\n", want);
+            return E_NOTIMPL;
+        }
+        if (want) {
+            ranges = calloc(want, sizeof *ranges);
+            if (!ranges) return E_OUTOFMEMORY;
+        }
+        /* ml-erE066: the lift gives 1.0's flags (descriptors and data volatile), not 1.1's
+         * static NONE. env.MADEIRA_D3D12_RS10_VOLATILE = 0 lifts with NONE, as before. */
+        {
+            static int on = -1;
+            if (on < 0) {
+                char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RS10_VOLATILE", e, sizeof e);   /* 1/unset: 1.0 flags; 0: NONE, as before */
+                on = (ne == 1 && e[0] == '0') ? 0 : 1;
+            }
+            rs10_vol = on;
+        }
+        memset(&d1, 0, sizeof d1);
+        d1.NumParameters = d0->NumParameters;
+        d1.pParameters = params;
+        d1.NumStaticSamplers = d0->NumStaticSamplers;
+        d1.pStaticSamplers = d0->pStaticSamplers;
+        d1.Flags = d0->Flags;
+        for (i = 0; i < d0->NumParameters; i++) {
+            const D3D12_ROOT_PARAMETER *p0 = &d0->pParameters[i];
+            memset(&params[i], 0, sizeof params[i]);
+            params[i].ParameterType = p0->ParameterType;
+            params[i].ShaderVisibility = p0->ShaderVisibility;
+            switch (p0->ParameterType) {
+            case D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS:
+                params[i].Constants = p0->Constants; break;
+            case D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE:
+                if (nr + p0->DescriptorTable.NumDescriptorRanges > want) {   /* ml1009: our bug if it trips */
+                    d3d12_log("[madeira-d3d12] D3D12SerializeRootSignature: range count disagrees with the pre-count "
+                              "(%u + %u > %u)\n", nr, p0->DescriptorTable.NumDescriptorRanges, want);
+                    free(ranges);
+                    return E_NOTIMPL;
+                }
+                params[i].DescriptorTable.NumDescriptorRanges = p0->DescriptorTable.NumDescriptorRanges;
+                params[i].DescriptorTable.pDescriptorRanges = ranges + nr;
+                for (j = 0; j < p0->DescriptorTable.NumDescriptorRanges; j++) {
+                    const D3D12_DESCRIPTOR_RANGE *r0 = &p0->DescriptorTable.pDescriptorRanges[j];
+                    memset(&ranges[nr], 0, sizeof ranges[nr]);
+                    ranges[nr].RangeType = r0->RangeType;
+                    ranges[nr].NumDescriptors = r0->NumDescriptors;
+                    ranges[nr].BaseShaderRegister = r0->BaseShaderRegister;
+                    ranges[nr].RegisterSpace = r0->RegisterSpace;
+                    ranges[nr].OffsetInDescriptorsFromTableStart = r0->OffsetInDescriptorsFromTableStart;
+                    /* ml-erE066: 1.0 means volatile; NONE is 1.1's "static" (as rsd's 1.0 -> 1.1 lift and the RTS0 parser read it) */
+                    ranges[nr].Flags = !rs10_vol ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
+                        : r0->RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER ? D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+                        : (D3D12_DESCRIPTOR_RANGE_FLAGS)(D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE);
+                    nr++;
+                }
+                break;
+            default:
+                params[i].Descriptor.ShaderRegister = p0->Descriptor.ShaderRegister;
+                params[i].Descriptor.RegisterSpace = p0->Descriptor.RegisterSpace;
+                params[i].Descriptor.Flags = rs10_vol ? D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE : D3D12_ROOT_DESCRIPTOR_FLAG_NONE;   /* ml-erE066 */
+                break;
+            }
+        }
+        use = &d1;
+    } else {
+        d3d12_log("[madeira-d3d12] D3D12SerializeVersionedRootSignature: version %u is not supported\n",
+                  (unsigned)v->Version);
+        return E_NOTIMPL;
+    }
+    /* ml1009: ask for the size, then serialize into a buffer that fits, instead
+     * of a fixed 4096 that a large signature silently outgrows. */
+    n = 0;
+    hr = MadeiraD3D12SerializeRootSignature(use, NULL, &n);
+    if (FAILED(hr) && hr != E_NOT_SUFFICIENT_BUFFER) {
+        d3d12_log("[madeira-d3d12] root signature serialization refused while sizing (%#lx)\n", (unsigned long)hr);
+        free(ranges);
+        return hr;
+    }
+    if (!n) n = 4096;
+    out_cap = n;
+    out = malloc(out_cap);
+    if (!out) { free(ranges); return E_OUTOFMEMORY; }
+    n = out_cap;
+    hr = MadeiraD3D12SerializeRootSignature(use, out, &n);
+    if (FAILED(hr)) {
+        d3d12_log("[madeira-d3d12] root signature serialization refused (%#lx, %llu byte buffer)\n",
+                  (unsigned long)hr, (unsigned long long)out_cap);
+        free(out); free(ranges);
+        return hr;
+    }
+    hr = mad_make_blob(out, n, blob);
+    free(out); free(ranges);
+    return hr;
+}
+HRESULT WINAPI D3D12SerializeRootSignature(
+        const D3D12_ROOT_SIGNATURE_DESC *desc, D3D_ROOT_SIGNATURE_VERSION version,
+        ID3D10Blob **blob, ID3D10Blob **err) {
+    D3D12_VERSIONED_ROOT_SIGNATURE_DESC v;
+    (void)version;   /* the description is 1.0-shaped regardless of the requested output version */
+    if (!desc) return E_INVALIDARG;
+    memset(&v, 0, sizeof v);
+    v.Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
+    v.Desc_1_0 = *desc;
+    return mad_serialize_any(&v, blob, err);
+}
+int main(int argc, char **argv) {
+  D3D12_DESCRIPTOR_RANGE r[3]; D3D12_ROOT_PARAMETER p[3]; D3D12_ROOT_SIGNATURE_DESC d; ID3D10Blob *b = NULL; int bad = 0, off = argc > 1;
+  memset(r, 0, sizeof r); memset(p, 0, sizeof p); memset(&d, 0, sizeof d);
+  r[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_CBV; r[0].NumDescriptors = 1;
+  r[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; r[1].NumDescriptors = 4;
+  r[2].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER; r[2].NumDescriptors = 2;
+  p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[0].DescriptorTable.NumDescriptorRanges = 2; p[0].DescriptorTable.pDescriptorRanges = r;
+  p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[1].DescriptorTable.NumDescriptorRanges = 1; p[1].DescriptorTable.pDescriptorRanges = r + 2;
+  p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+  d.NumParameters = 3; d.pParameters = p;
+  if (D3D12SerializeRootSignature(&d, D3D_ROOT_SIGNATURE_VERSION_1, &b, NULL) != S_OK) bad = 1;
+  printf("cbv range %#x, srv range %#x, sampler range %#x, root cbv %#x\n", g_rf[0], g_rf[1], g_rf[2], g_pf[2]);
+  if (off) bad |= !(g_rf[0] == 0 && g_rf[1] == 0 && g_rf[2] == 0 && g_pf[2] == 0);
+  else bad |= !(g_rf[0] == 3 && g_rf[1] == 3 && g_rf[2] == 1 && g_pf[2] == 2);
+  printf(bad ? "FAIL\n" : "ok\n"); return bad;
+}
