@@ -1,0 +1,2 @@
+# CHECK: pp-kk-workaround6
+Playport Mesa patch 0030, unchanged: keeps KK workaround 6 on for vertex and compute shaders on iOS 27 (Cat Mail Co. Demo, Unity URP indirect draws, lost most objects without it). Credit Playport. REVIEW.md says: DROP the patch if our Mesa 26.3.1 has no "Workarounds resolved on macOS 27" block. Check that first and say DROP or KEEP; then apply on the KK stack and review. RESULT.md first line "KEEP" or "DROP", then "Compile:" and "Review:".
