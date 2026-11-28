@@ -1,0 +1,2 @@
+# CHECK: bo3-getctx-dr-log
+Log-only, wine/dlls/ntdll/signal_arm64ec.c (PE ntdll, arm64ec): one added line in the existing capped ml715 getctx log (Dr0-Dr7 values that BO3's debug-register NtGetContextThread calls receive). Off switch env.MADEIRA_GETCTX_DR_LOG = 0. Patch against 0.2.180 (plus a full file; do not overwrite the 0.2.180 file with the full one unless the patch is rejected, because other branches edit the same file: halo-mcc-exit-ring, outputdebugstring-wide-order). Check overlap with those two. RESULT.md "Compile:" and "Review:" PASS or FAIL.

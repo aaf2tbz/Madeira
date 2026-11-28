@@ -1,0 +1,30 @@
+--- signal_arm64ec.c	2026-11-26 17:04:50.000000000 +0000
++++ /mnt/project-files/pending-prs/bo3-getctx-dr-log/signal_arm64ec.c	2026-11-28 17:08:25.877158436 +0000
+@@ -2744,6 +2744,27 @@
+                  status ? -1 : (RtlIsEcCode( native_pc ) ? 1 : 0),
+                  status ? NULL : (void *)ec->Pc, status ? NULL : (void *)ec->Sp,
+                  status ? 0 : (unsigned int)ec->ContextFlags );
++            /* madeira [getctx-dr-log] rev=getctx-dr-log-1, LOG ONLY (env MADEIRA_GETCTX_DR_LOG = 0 turns it off):
++             * what a caller asking for CONTEXT_DEBUG_REGISTERS receives (BO3's threads ask for their own, flags 0010001b). */
++            if (!status && (context->ContextFlags & CONTEXT_AMD64_DEBUG_REGISTERS) == CONTEXT_AMD64_DEBUG_REGISTERS)
++            {
++                static int drl_on = -1;
++                if (drl_on < 0)
++                {
++                    UNICODE_STRING var, value;
++                    WCHAR buffer[2];
++                    RtlInitUnicodeString( &var, L"MADEIRA_GETCTX_DR_LOG" );
++                    value.Buffer = buffer;
++                    value.Length = 0;
++                    value.MaximumLength = sizeof(buffer);
++                    drl_on = !(!RtlQueryEnvironmentVariable_U( NULL, &var, &value ) &&
++                               value.Length == sizeof(WCHAR) && buffer[0] == '0');
++                }
++                if (drl_on)
++                    ERR( "[getctx-dr-log] rev=getctx-dr-log-1 #%d self=%d dr0=%p dr1=%p dr2=%p dr3=%p dr6=%p dr7=%p\n",
++                         (int)n, ios_dr_is_self( handle ), (void *)context->Dr0, (void *)context->Dr1,
++                         (void *)context->Dr2, (void *)context->Dr3, (void *)context->Dr6, (void *)context->Dr7 );
++            }
+         }
+     }
+     ios_cmd_getctx( handle, context, cmd_want, status );   /* madeira [crashmailer-dump] */
