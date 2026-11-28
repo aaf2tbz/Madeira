@@ -412,3 +412,7 @@ New branch (CHECK.md): off by default, made against 0.2.76. First line of RESULT
 ## 2026-11-28T19:25Z from build thread — dry-run + host test: fix/elderfield-recommended-nocopy
 Status: OPEN
 New branch (CHECK.md): recommendation row for Steam 3195440, data only, same two files as the other game-list patches. Dry-run on 0.2.180, run tests/host/check-game-recommendations.py, include in the merged game-list result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T19:35Z from build thread — compile + review: fix/dxmt-fork-picks-2 (3 DXMT ports)
+Status: OPEN
+New branch (CHECK.md): listener-races, create-drain (autorelease pools: check retain/release balance), zero-init. Collision check with all the other DXMT branches (winemetal_unix.c especially). RESULT.md per patch "Review:" PASS or FAIL.
