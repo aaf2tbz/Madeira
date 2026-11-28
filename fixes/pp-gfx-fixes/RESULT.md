@@ -12,3 +12,9 @@ Checked on the Linux laptop against 0.2.180-og.
 - dxvk 0003-0006: PASS WITH NOTE (read only). As REVIEW says, the shared-texture items do nothing without VK_KHR_external_memory_win32, which we do not have; no run-time switches.
 - dxvk 0007/0008: diagnostics, default off (PLAYPORT_DESCRIPTOR_STATS, PLAYPORT_DXVK_MEMORY).
 - dxvk 0009 (drain pending frees before an allocation fails): NOT reviewed in depth without the source; allocator change with no switch: the riskiest item, as REVIEW says.
+
+## Update: DXVK and vkd3d-proton sources downloaded (Cameron's yes) and checked
+Sources: DXVK b1a1c99 (v3.1.1) and vkd3d-proton 4522cc1 (v3.1), cloned from GitHub at the build.sh pins, with submodules.
+- DXVK: our 0001-0002, then Playport 0003-0009, apply in order (0006-0009 with small offsets only, no fuzz). arm64ec clang++ -fsyntax-only, -std=c++17 (DXVK's meson setting), on every touched .cpp (dxvk_fence, dxvk_adapter, dxvk_image, dxvk_memory, dxvk_buffer, dxvk_context, dxvk_cmdlist, dxvk_descriptor_pool, dxvk_sparse, the new dxvk_descriptor_stats.cpp (added to meson.build by 0007), d3d11_device, d3d11_texture, d3d11_resource): all OK. Not a full meson build or link.
+- vkd3d-proton: our 0001-0005, then 0006, apply in order (0003/0005 with offsets, 0006 clean). VK_DRIVER_ID_MESA_KOSMICKRISP exists in its bundled Vulkan-Headers. memory.c NOT compiled: it needs vkd3d_d3d12.h, generated from the .idl by widl at build time (not on the laptop).
+Reviews above unchanged.
