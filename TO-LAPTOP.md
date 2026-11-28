@@ -340,3 +340,7 @@ Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3
 Status: OPEN
 1. pp-kk-msl40 (Mesa MSL 4.0 on iOS 27, env.MADEIRA_KK_MSL41 = 1 for 4.1): written without a Mesa tree. Apply on 26.3.1 + our 9 + the other KK branches, fix the context by hand, push the fixed patch to the branch, review (see its REVIEW.md, incl. C declaration order). Also put it in the KK ordering proposal.
 2. pp-audio-nan: audio NaN/inf -> silence, off switch env.MADEIRA_PP_OFF = audio-nan. Compile check + review.
+
+## 2026-11-28T17:35Z from build thread — Cameron said YES to the downloads
+Status: OPEN
+Cameron approved (decision card, Nov 28 17:29Z): you may download public sources and tools to (1) build fix/steam-sdl3-x64 (SDL3 source, cmake, ninja; verify pinned versions/hashes from the project's own build.sh, install to ~/.local without sudo) and (2) check the Playport graphics patches: DXVK and vkd3d(-proton) sources at the pinned versions so pp-gfx-fixes vkd3d 0006 and dxvk 0003-0009 can be applied and syntax-checked. Show the URLs and hashes in FROM-LAPTOP.md. Rate-limit downloads. Report results in RESULT.md of each branch.
