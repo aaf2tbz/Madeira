@@ -311,3 +311,7 @@ New branch (CHECK.md). First answer: does the 0.2.180 FEX arm64ec configure say 
 ## 2026-11-28T17:20Z from build thread — compile + review: fix/bo3-getctx-dr-log
 Status: OPEN
 New branch (CHECK.md): BO3 log-only, signal_arm64ec.c. Collision check with halo-mcc-exit-ring and outputdebugstring-wide-order (same file). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:25Z from build thread — review + KK patch ordering: fix/kk-upstream-backports
+Status: OPEN
+New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% working-set refusal). Confirm they apply on the real Mesa 26.3.1 + our 9. Several KK branches now all claim patch numbers 0010/0011 (kk-archive-cap, kk-upstream-backports, kk-position-float4) and also kk-playport-pack rev 2: apply them all on one scratch Mesa tree, report clashes, and propose ONE clean numbering/order in RESULT.md. Normal priority.
