@@ -420,3 +420,7 @@ New branch (CHECK.md): listener-races, create-drain (autorelease pools: check re
 ## 2026-11-28T19:40Z from build thread — heads-up on engine-review batch 1 / 1b host tests
 Status: OPEN
 With all 12 engine-review patches applied, six host tests that pass on pristine 0.2.180 fail: check-pool-placement and check-monitor-cadence (fixtures lack ios_pool_grace_steps and ios_lean_diag_virtual), check-pool-low-images (assertion), check-pool-tail-for-head, check-image-reload, check-jit-mappings-2048 ("substring not found"). The author thinks these are stale fixtures and is writing a follow-up patch (batch1-host-test-fixes). In your apply-all and per-fix reviews, report each of these six with the reason, but mark them "known, fixture" unless you find a real patch bug (then say which patch).
+
+## 2026-11-28T19:45Z from build thread — LOW PRIORITY read-only lead: reply_pipe close order
+Status: OPEN
+Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes reply_pipe BEFORE the init_first_thread / init_thread request instead of after. Ours closes after, in build/ntdll-unix/server_ios.c lines ~7416, 7539, 8090. On iOS the server runs in the same process and fds go through ios_fdt_reg / wine_server_send_fd. Question: does the server get its OWN copy of the fd (a real dup / SCM_RIGHTS), or share ours? Read the code and answer short in FROM-LAPTOP.md: "safe to move early: yes/no, why". No patch yet.
