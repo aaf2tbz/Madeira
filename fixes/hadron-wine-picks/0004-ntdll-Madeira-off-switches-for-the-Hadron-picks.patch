@@ -1,0 +1,125 @@
+From 7c044e17f01a33dcea6d5f9617382a05ddf402ac Mon Sep 17 00:00:00 2001
+From: Madeira <madeira@invalid>
+Date: Sat, 28 Nov 2026 18:01:14 +0000
+Subject: [PATCH 4/4] ntdll: Madeira off switches for the Hadron picks
+
+MADEIRA_WINE_SHARED_SECTION_COPY=0, MADEIRA_WINE_FRAME_CHECK=0 and
+MADEIRA_WINE_USR2_RETRY=0 restore the old code.
+---
+ dlls/ntdll/unix/signal_arm64.c | 16 +++++++++++++++-
+ dlls/ntdll/unix/virtual.c      | 23 ++++++++++++++++++++---
+ 2 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+index d4fe2e9..344ff2a 100755
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -30,6 +30,7 @@
+ #include <pthread.h>
+ #include <signal.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <sys/types.h>
+@@ -1503,6 +1504,9 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+  *
+  * Handler for SIGUSR2, used to set a thread context.
+  */
++/* madeira [hadron-wine-picks]: MADEIRA_WINE_USR2_RETRY = 0 restores the single raise(). Read in signal_init_process. */
++static BOOL madeira_usr2_retry = TRUE;
++
+ static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+ {
+     ucontext_t *sigcontext = _sigcontext;
+@@ -1511,7 +1515,7 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
+     DWORD i;
+ 
+     /* only the thread's own syscall_dispatcher_return_slowpath() asks for this, ignore one meant for another thread */
+-    if (!arm64_thread_data( data )->set_context_pending) return;
++    if (madeira_usr2_retry && !arm64_thread_data( data )->set_context_pending) return;
+     if (!is_inside_syscall( data, SP_sig(sigcontext) )) return;
+     if (!frame) return;
+     arm64_thread_data( data )->set_context_pending = FALSE;
+@@ -1585,6 +1589,11 @@ void signal_free_thread( TEB *teb )
+  */
+ void signal_init_process( TEB *teb )
+ {
++    {
++        const char *v = getenv( "MADEIRA_WINE_USR2_RETRY" );
++        madeira_usr2_retry = !(v && !strcmp( v, "0" ));
++    }
++
+     struct sigaction sig_act;
+ 
+     alloc_syscall_frame( sizeof(struct syscall_frame) );
+@@ -1636,6 +1645,11 @@ void syscall_dispatcher_return_slowpath(void)
+      * So enter the kernel again until the handler has run, unblocking SIGUSR2 each time, since
+      * another sigprocmask() can block it again in between; a return to user code doesn't keep it
+      * blocked. pthread_kill(), not raise(): raise() falls back to a signal for the process. */
++    if (!madeira_usr2_retry)
++    {
++        raise( SIGUSR2 );  /* madeira: MADEIRA_WINE_USR2_RETRY = 0, old behaviour */
++        return;
++    }
+     thread_data->set_context_pending = TRUE;
+     sigemptyset( &mask );
+     sigaddset( &mask, SIGUSR2 );
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index eb5e63f..d5464a9 100755
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -92,6 +92,17 @@
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(virtual);
++
++/* madeira [hadron-wine-picks]: off switches for the Hadron ports, read once in virtual_init()
++ * (MADEIRA_WINE_SHARED_SECTION_COPY = 0, MADEIRA_WINE_FRAME_CHECK = 0 restore the old code). */
++static BOOL madeira_shared_section_copy = TRUE;
++static BOOL madeira_frame_check = TRUE;
++
++static BOOL madeira_env_on( const char *name )
++{
++    const char *v = getenv( name );
++    return !(v && !strcmp( v, "0" ));
++}
+ WINE_DECLARE_DEBUG_CHANNEL(module);
+ WINE_DECLARE_DEBUG_CHANNEL(mem_areas);
+ 
+@@ -2910,8 +2921,10 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+             /* A shared mapping needs whole host pages. With host pages larger than the image's
+              * pages, a section sharing its host pages with others can only get a private copy:
+              * correct for one process, but not shared with other instances of the image. */
+-            if (((UINT_PTR)addr & host_page_mask) || (pos & host_page_mask) ||
+-                ((map_size & host_page_mask) && addr + map_size < (char *)view->base + view->size))
++            /* madeira: MADEIRA_WINE_SHARED_SECTION_COPY = 0 turns this off */
++            if (madeira_shared_section_copy &&
++                (((UINT_PTR)addr & host_page_mask) || (pos & host_page_mask) ||
++                 ((map_size & host_page_mask) && addr + map_size < (char *)view->base + view->size)))
+             {
+                 FIXME_(module)( "%s shared section %.8s is not host page aligned, mapping a private copy\n",
+                                 debugstr_us(nt_name), sec[i].Name );
+@@ -3395,6 +3408,8 @@ void virtual_init(void)
+     const struct preload_info **preload_info_ptr = dlsym( RTLD_DEFAULT, "wine_main_preload_info" );
+     const struct preload_info *preload_info = preload_info_ptr ? *preload_info_ptr : NULL;
+     pthread_mutexattr_t attr;
++    madeira_shared_section_copy = madeira_env_on( "MADEIRA_WINE_SHARED_SECTION_COPY" );
++    madeira_frame_check = madeira_env_on( "MADEIRA_WINE_FRAME_CHECK" );
+ 
+     pthread_key_create( &thread_data_key, NULL );
+     pthread_mutexattr_init( &attr );
+@@ -4612,7 +4627,9 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
+               data->teb->Tib.StackLimit, data->teb->Tib.StackBase );
+         stack -= size;
+         mutex_lock( &virtual_mutex );  /* no need for signal masking inside signal handler */
+-        writable = (char *)stack_ptr >= (char *)size && make_exception_frame_writable( stack, size );
++        /* madeira: MADEIRA_WINE_FRAME_CHECK = 0 skips the check (old behaviour) */
++        writable = !madeira_frame_check ||
++                   ((char *)stack_ptr >= (char *)size && make_exception_frame_writable( stack, size ));
+         mutex_unlock( &virtual_mutex );
+         if (!writable)
+         {
+-- 
+2.43.0
+
