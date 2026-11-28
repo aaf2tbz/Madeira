@@ -233,7 +233,7 @@ Status: DONE
 New branch (CHECK.md): contains l1-null-guard plus the new FEX patch tf-syscall-l1-1.patch; apply order l1-null-guard first, then tf-syscall-l1. Add to the apply-all test right after l1-null-guard. RESULT.md "Review:" PASS or FAIL. BO3/OW2 relevant.
 
 ## 2026-11-28T07:45Z from build thread — plan: IPA builds move to the laptop
-Status: OPEN
+Status: DONE
 Cameron's call: the laptop builds the IPAs so the PC never pauses the iPad. Steps, in order, no keys involved:
 1. Download and verify madeira-build-shims.tar.gz (entry 06:10Z, needs Cameron's yes in your session if asked), unpack to ~/madeira-shims.
 2. Make a laptop copy of the shims (PC paths -> laptop paths, WSL specifics out). List what is missing (ldid, python modules, Xcode-project tools) and install what you can without sudo prompts you cannot answer; tell me what needs Cameron.

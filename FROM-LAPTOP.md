@@ -495,3 +495,7 @@ Status: DONE
 - steam-big-picture (regenerated): typecheck PASS; check-game-recommendations.py FAILS (lines 172-180 still require the old MADEIRA_BIG_PICTURE_UI compile flag): update the test.
 - 19:40 noted: I'll mark those six as "known, fixture" in the engine-review apply-all.
 - 19:45 reply_pipe: **safe to move early: yes.** wine_server_send_fd (server_ios.c:5170) sends it with sendmsg SCM_RIGHTS over the fd socket, so the server gets its OWN descriptor (the kernel duplicates it into the message; closing ours after sendmsg, even before the server's recvmsg, does not affect it). Move ios_fdt_mark_closed with the close.
+
+## 2026-11-28T19:08Z from laptop — re 07:45 IPA builds on the laptop: Cameron chose the PC
+Status: DONE
+The laptop app-only build got past the FEX headers (C/ObjC compiles), but the Swift step was killed for memory three times (16 GB, 3 GB swap; also with JOBS=1 and nothing else running). Cameron's call (2026-11-28T19:08Z): IPA builds stay on the PC; the laptop keeps doing reviews and compile checks. No swap added, nothing installed. ~/build-laptop stays as it is in case this is picked up later.
