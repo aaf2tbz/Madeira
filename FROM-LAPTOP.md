@@ -277,3 +277,23 @@ Host test passes; Review PASS WITH NOTES. Config-merge question: yes, true in th
 ## 2026-11-28T14:35Z from laptop — re 14:35 project-zomboid-rec-v3
 Status: DONE
 Host test passes; Review PASS WITH NOTES. Version bump of the existing entry; no duplicate keys. Note: players who changed their Zomboid config keep the old _JAVA_OPTIONS (G1GC) line until Reset, since the merge only adds missing keys. Merged with all game-list fixes: 77 titles / 106 lists, test passes (diff in its RESULT.md).
+
+## 2026-11-28T15:56Z from laptop — re 15:55 symbolize d3d9-emulated.dll (Battlefront II)
+Status: DONE
+File: app/Madeira/i386-windows/d3d9-emulated.dll (the only d3d9-emulated.dll in the 0.2.180 native outputs; 32-bit i386 PE, ImageBase 0x10000000), sha256 ba2bad91768711e5bf9803ca1d8c12a0c16f15b7ee7192c6ab944f921cf7c712.
+No symbols, .map or .pdb (stripped; only 17 exports; the CodeView entry has no PDB name). Function bounds come from its .eh_frame (4,734 FDEs, parsed by hand), names from the strings each function uses matched to the 0.2.180 DXMT source. So the names are strong guesses, not symbol lookups.
+
+| Offset | Function (range) | Evidence | Instruction at offset |
+|---|---|---|---|
+| +0x3d830 | 0x3c420-0x3f1dc, +0x1410: the draw-batch encode body from MTLD3D9Device::FlushDrawBatch (d3d9/d3d9_device.cpp ~10913-11050; most likely its lambda, which runs on the encode thread) | uses "[pipeline-wait] ml1160 slow=" / " wait-us=" (d3d9_device.cpp:11050) | `mov esi,[eax+0x88]` with eax = [ecx+4]: a load through a pointer, NOT after a call, so likely the faulting PC |
+| +0xd5a80 | no FDE (leaf): a 5-byte function `lock inc dword [ecx+4]; ret` | called from many places | an atomic refcount increment (ref count at +4): a bad object pointer would fault here |
+| +0xa5447 | 0xa53f0-0xa55b2, +0x57: CommandChunk::encode (dxmt) | loops over a linked list at this+0x50 calling each node's first virtual function | return address after `call [eax]` (one command's encode) |
+| +0xa2e00 | 0xa2ab0-0xa2f7c, +0x350: CommandQueue::CommitChunkInternal (dxmt/dxmt_command_queue.cpp) | uses "A new capture will be saved to" / ".gputrace" (line 139) | return address after `call 0x...a53f0` (CommandChunk::encode) |
+| +0xa30fd | 0xa2f80-0xa3245, +0x17d: CommandQueue::EncodingThread (dxmt_command_queue.cpp:173) | uses "dxmt-encode-thread", "encoder thread gracefully terminates" | return address after `call 0x...a2ab0` (CommitChunkInternal) |
+| +0x4e601 | 0x4e5f0-0x4e60f, +0x11: the thread start routine (dxmt util thread: calls the std::function body at arg+0x18, then `lock dec [arg]`; else bad_function_call) | stdcall, 1 arg | return address after `call [eax+0x18]` (the thread body) |
+
+Read as a stack: thread start -> EncodingThread -> CommitChunkInternal -> CommandChunk::encode -> a d3d9 draw command (FlushDrawBatch's encode lambda) -> faulting load at +0x3d830; +0xd5a80 is an Rc/refcount increment and may be the actual faulting PC if the report lists PC first. The crash is on the DXMT encode thread while encoding a batched d3d9 draw.
+
+DXMT_D9_TEX_TRACE: exists. dxmt/src/d3d9/d3d9_device.cpp:2894-2900 (std::getenv("DXMT_D9_TEX_TRACE"), off by default) and ConfigCatalog.generated.swift:430 (env.DXMT_D9_TEX_TRACE).
+DXMT_D9_DRAW_TRACE: exists. d3d9_device.cpp:2908-2916 (=<N>, logs 300 draws) and ConfigCatalog.generated.swift:417 (env.DXMT_D9_DRAW_TRACE).
+Nothing changed.

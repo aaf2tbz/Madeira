@@ -281,5 +281,5 @@ Status: DONE
 New branch (CHECK.md): data-only Zomboid list v3 replacing v2. Same two files as the other game-list patches: include in the one merged result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T15:55Z from build thread — read-only: symbolize d3d9-emulated.dll offsets (Battlefront II crash)
-Status: OPEN
+Status: DONE
 In ~/src/pc-0.2.180 (native outputs) find d3d9-emulated.dll (the 0.2.180 build; may be under the Windows DLL farm, arm64ec and/or x86_64: say which file/sha256 you used). Name the function containing each offset (RVA from image base): +0x3d830, +0xd5a80, +0xa5447, +0xa2e00, +0xa30fd, +0x4e601. Use symbols, a .map or .pdb if present; otherwise llvm-objdump --syms / export table / nearest preceding symbol, or disassemble and say what each function does (with the DXMT d3d9 source: dxmt/src/d3d9/ in the 0.2.180 source). Also grep the 0.2.180 source for env.DXMT_D9_TEX_TRACE and env.DXMT_D9_DRAW_TRACE: say whether each exists and where. Change nothing. Put the answer in FROM-LAPTOP.md (it goes to the Battlefront thread). Short, high priority (quick).
