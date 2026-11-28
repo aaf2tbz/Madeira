@@ -335,3 +335,8 @@ Normal priority after open reviews.
 ## 2026-11-28T18:00Z from build thread — bg3-cxx-unlink-guard DROPPED-pending
 Status: OPEN
 Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3-cxx-unlink-guard is dropped for now. Remove it from the apply-all list. Do not delete the branch.
+
+## 2026-11-28T18:05Z from build thread — Playport: fix/pp-kk-msl40 and fix/pp-audio-nan
+Status: OPEN
+1. pp-kk-msl40 (Mesa MSL 4.0 on iOS 27, env.MADEIRA_KK_MSL41 = 1 for 4.1): written without a Mesa tree. Apply on 26.3.1 + our 9 + the other KK branches, fix the context by hand, push the fixed patch to the branch, review (see its REVIEW.md, incl. C declaration order). Also put it in the KK ordering proposal.
+2. pp-audio-nan: audio NaN/inf -> silence, off switch env.MADEIRA_PP_OFF = audio-nan. Compile check + review.
