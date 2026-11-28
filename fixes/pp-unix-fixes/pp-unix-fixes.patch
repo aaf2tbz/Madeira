@@ -143,7 +143,7 @@ index c475956..f77cfd9 100644
                      host_prot = rbi.protection;
  
 diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
-index bdeff36..dd6bf12 100644
+index bdeff36..6bb9e2c 100644
 --- a/build/ntdll-unix/virtual_ios.c
 +++ b/build/ntdll-unix/virtual_ios.c
 @@ -128,6 +128,29 @@ extern kern_return_t vm_protect(mach_port_t target_task, vm_address_t address,
@@ -301,7 +301,21 @@ index bdeff36..dd6bf12 100644
          if (host_base < host_end) unmap_area( host_base, host_end - host_base );
      }
      return status;
-@@ -28708,7 +28821,17 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+@@ -27581,7 +27694,12 @@ static void *get_host_addr_space_limit(void)
+ 
+             dprintf( 2, "[va-limit] ml749 walk=%p kernel_max=%p -> %s\n",
+                      walked, kern, kern > walked ? "USING KERNEL (walk underestimated)" : "keeping walk" );
+-            if (kern > walked && (uintptr_t)kern >= 0x100000000ULL) return kern;
++            /* Playport (ShaoYuYo fork, madeira-unix 0111): the kernel bound is authoritative in
++             * both directions; a walk that overshoots the task's ceiling costs hundreds of thousands
++             * of failed Mach mappings per stack allocation. env.MADEIRA_PP_OFF = va-ceiling keeps the
++             * old raise-only rule. */
++            if (PP_FIX_ON("va-ceiling") ? (uintptr_t)kern >= 0x100000000ULL
++                                        : (kern > walked && (uintptr_t)kern >= 0x100000000ULL)) return kern;
+         }
+         else dprintf( 2, "[va-limit] ml749 walk=%p kernel_max=UNAVAILABLE -> keeping walk\n", walked );
+ 
+@@ -28708,7 +28826,17 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
          if (sec[si].Characteristics & IMAGE_SCN_MEM_WRITE) prot |= PROT_WRITE;
          ERR("iOS: eager JIT-copy section %.8s (addr=%p size=0x%lx)\n",
              sec[si].Name, sec_addr, (unsigned long)sec_size);

@@ -28,3 +28,8 @@
 - NOT checked: compile; whether any fix changes a failing game of ours. Relevant by evidence only to: jit-exhaust (RE Requiem pool wall), queue-mask (hang at quit class), atomic-wnr/jit-alias-release (Mono games: Raft, Rain World, R.E.P.O.).
 - Needs: laptop compile check, second review (Review: line), golden games + one Mono game.
 - Left out on purpose (see catalog): 0091, 0019/0027, 0002, 0036, 0042, 0046, 0159 as hand-port leads.
+
+## Added Nov 28 (fork read): va-ceiling
+| fix | from | what |
+|---|---|---|
+| `va-ceiling` (virtual_ios.c get_host_addr_space_limit) | ShaoYuYo/playport madeira-unix 0111 | Use the kernel task ceiling (vmi.max_address) in both directions instead of only raising the hint-walk answer; the walk can overshoot and then each stack allocation scans an impossible band (786k failed Mach maps). Off: `env.MADEIRA_PP_OFF = va-ceiling`. Strict apply OK on 0.2.180. Not compiled. |
