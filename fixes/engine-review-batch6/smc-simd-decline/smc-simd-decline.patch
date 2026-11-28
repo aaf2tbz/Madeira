@@ -1,0 +1,141 @@
+--- a/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 22:27:07.791413309 +0000
++++ b/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 22:27:47.992699554 +0000
+@@ -630,14 +630,14 @@
+ uint32_t IosSigbusDiag = 1; /* uint32_t, not bool: see IosFfsPeekFixup */
+ static std::atomic<uint32_t> IosSigbusDiagCount[2] {0, 0}; /* [0] = the SIGBUS path, [1] = the SMC path (declines there are routine) */
+ 
+-static void IosLogDeclinedUnaligned(const ARM64_NT_CONTEXT& Context, bool IsJIT, bool FromSmc) {
++static void IosLogDeclinedUnaligned(const ARM64_NT_CONTEXT& Context, bool IsJIT, bool FromSmc, uint64_t FaultAddress) {
+   const uint32_t N = IosSigbusDiagCount[FromSmc ? 1 : 0].fetch_add(1, std::memory_order_relaxed) + 1;
+   if (!(N <= 32 || (N % 1000) == 0)) {
+     return;
+   }
+   const uint64_t Pc = Context.Pc;
+   if (!IsJIT) {
+-    LogMan::Msg::EFmt("[sigbus-diag] rev=sigbus-diag-1 {} #{} declined pc={:X}: not in a code buffer, instruction not read", FromSmc ? "smc" : "sigbus", N, Pc);
++    LogMan::Msg::EFmt("[sigbus-diag] rev=sigbus-diag-1 {} #{} declined pc={:X} fault={:X}: not in a code buffer, instruction not read", FromSmc ? "smc" : "sigbus", N, Pc, FaultAddress);
+     return;
+   }
+   const uint32_t* P = reinterpret_cast<const uint32_t*>(Pc);
+@@ -667,19 +667,25 @@
+   const bool Q1 = NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(Ea), MemoryBasicInformation, &Mbi, sizeof(Mbi), nullptr) == 0;
+   const uint64_t Last = Ea + Span - 1;
+   const bool Second = (Last >> 12) != (Ea >> 12);
++  /* ml-erE389: the fault address itself (ExceptionInformation[1]; the SMC path's FaultAddress), and its page */
++  MEMORY_BASIC_INFORMATION Mbf {};
++  const bool Qf = FaultAddress && NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(FaultAddress), MemoryBasicInformation, &Mbf,
++                                                       sizeof(Mbf), nullptr) == 0;
+   const bool Q2 = Second && NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(Last), MemoryBasicInformation, &Mbi2, sizeof(Mbi2), nullptr) == 0;
+   LogMan::Msg::EFmt("[sigbus-diag] rev=sigbus-diag-1 {} #{} declined pc={:X} insn={:08X} prev={:08X}{} next={:08X}{} kind={} Rn={}{} base={:X} "
+                     "ea={:X}{} size={} align16={} crosses64={} crosses16K={} page1[{}]=state {:X} prot {:X} type {:X} base {:X} "
+-                    "page2[{}]=state {:X} prot {:X} type {:X}",
++                    "page2[{}]=state {:X} prot {:X} type {:X} fault={:X}{} fault-page[{}]=state {:X} prot {:X} type {:X}",
+                     FromSmc ? "smc" : "sigbus", N, Pc, Insn, Prev, HavePrev ? "" : "(n/a)", Next, HaveNext ? "" : "(n/a)", Kind, Rn == 31 ? "sp" : "x", Rn == 31 ? 0u : Rn,
+                     Base, Ea, Pair ? "" : "(=base, not decoded)", Size, Ea & 15, Size && ((Ea & 63) + Size > 64), Size && ((Ea & 0x3fff) + Size > 0x4000),
+                     Q1 ? "ok" : "query failed", Q1 ? Mbi.State : 0, Q1 ? Mbi.Protect : 0, Q1 ? Mbi.Type : 0,
+                     Q1 ? reinterpret_cast<uint64_t>(Mbi.AllocationBase) : 0, Second ? (Q2 ? "ok" : "query failed") : "same page",
+-                    Q2 ? Mbi2.State : 0, Q2 ? Mbi2.Protect : 0, Q2 ? Mbi2.Type : 0);
++                    Q2 ? Mbi2.State : 0, Q2 ? Mbi2.Protect : 0, Q2 ? Mbi2.Type : 0, FaultAddress, FaultAddress ? "" : "(not given)",
++                    Qf ? "ok" : (FaultAddress ? "query failed" : "n/a"), Qf ? Mbf.State : 0, Qf ? Mbf.Protect : 0, Qf ? Mbf.Type : 0);
+ }
+ #endif
+ 
+-static bool HandleUnalignedAccess(const ThreadCPUArea CPUArea, ARM64_NT_CONTEXT& Context, bool IsJIT, bool FromSmc = false) {
++static bool HandleUnalignedAccess(const ThreadCPUArea CPUArea, ARM64_NT_CONTEXT& Context, bool IsJIT, bool FromSmc = false,
++                                  uint64_t FaultAddress = 0) {
+   auto Thread = CPUArea.ThreadState();
+   FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSIGBUSCount, 1);
+   const auto Result =
+@@ -687,7 +693,7 @@
+   Context.Pc += Result.value_or(0);
+ #ifdef FEX_IOS_HOST
+   if (!Result.has_value() && IosSigbusDiag) {
+-    IosLogDeclinedUnaligned(Context, IsJIT, FromSmc);   /* Pc is unchanged when the handler declines */
++    IosLogDeclinedUnaligned(Context, IsJIT, FromSmc, FaultAddress);   /* Pc is unchanged when the handler declines */
+   }
+ #endif
+   return Result.has_value();
+@@ -1620,6 +1626,48 @@
+ #endif
+ 
+ #ifdef FEX_IOS_HOST
++/* madeira [smc-simd-decline] rev=ml-erE389 (env MADEIRA_FEX_SMC_SIMD_DECLINE = 0 turns it off).
++ * On the iOS SMC path (ml657 below) every store that the fast path above does not know goes to FEXCore's
++ * HandleUnalignedAccess. For plain FP/SIMD stores (STR Q/D/S/H/B with an unsigned offset, STUR Q, and the
++ * pre/post-index SIMD forms) no handler family in Arm64.cpp can match: LDSTREGISTER_MASK/STR_INST need bits
++ * 24 = 0 and 11:10 = 10, LDSTUNSCALED_MASK/STUR_INST need 24 = 0, 11:10 = 00 and opc<1> = 0, LDSTP_MASK needs
++ * 29:27 = 101. So it always declines (Pc unchanged) and prints "Unhandled JIT SIGBUS: PC .. Instruction .."
++ * for a write the SMC code has already handled. tModLoader run 5 (Nov 28): 893 such lines on 0x3d800001
++ * (STR Q1,[X0]) and 0x3c9c00c1 (STUR Q1,[X6,#-64]) next to 8,277,000 handled SMC writes, read as bus errors.
++ * Decide these encodings here with the same result (claimed, Pc unchanged) and log them as what they are, with
++ * the fault address and its page state. A STUR B/H/S/D (opc<1> = 0) is left alone: STUR_INST ignores bit 26, so
++ * FEXCore can match it and may return -4 after a DMB. */
++static bool IosSmcSimdDecline = true;
++static std::atomic<uint64_t> IosSmcSimdDeclineCount {0};
++
++static bool IosSmcSimdStoreDecline(const ARM64_NT_CONTEXT& Context, uint64_t FaultAddress) {
++  if (!IosSmcSimdDecline) {
++    return false;
++  }
++  const auto* Pc = reinterpret_cast<const uint32_t*>(Context.Pc);
++  const uint32_t Instr = __atomic_load_n(&Pc[0], __ATOMIC_ACQUIRE);
++  const bool StrUimm = (Instr & 0x3F40'0000) == 0x3D00'0000;    // STR (SIMD&FP, unsigned offset), any width
++  const bool SturQ = (Instr & 0x3FE0'0C00) == 0x3C80'0000;      // STUR Qt, [Xn, #imm9]
++  const bool PrePost = (Instr & 0x3F60'0400) == 0x3C00'0400;    // STR (SIMD&FP, pre/post-index), any width
++  if (!StrUimm && !SturQ && !PrePost) {
++    return false;
++  }
++  const uint64_t N = IosSmcSimdDeclineCount.fetch_add(1, std::memory_order_relaxed) + 1;
++  if (N <= 16 || (N % 100000) == 0) {
++    MEMORY_BASIC_INFORMATION Mbi {};
++    const bool Q = NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(FaultAddress), MemoryBasicInformation, &Mbi,
++                                        sizeof(Mbi), nullptr) == 0;
++    LogMan::Msg::EFmt("[smc-simd] rev=ml-erE389 #{} SIMD store to a code-tracked page, SMC handled, retried as before "
++                      "(not a bus error) pc={:X} insn={:08X} form={} fault={:X} page[{}] state {:X} prot {:X} type {:X} base {:X}",
++                      N, Context.Pc, Instr, StrUimm ? "str-uimm" : SturQ ? "stur-q" : "pre/post", FaultAddress,
++                      Q ? "ok" : "query failed", Q ? Mbi.State : 0, Q ? Mbi.Protect : 0, Q ? Mbi.Type : 0,
++                      Q ? reinterpret_cast<uint64_t>(Mbi.AllocationBase) : 0);
++  }
++  return true;
++}
++#endif
++
++#ifdef FEX_IOS_HOST
+ /* madeira-bcd: smc-store-fastpath v1. On the iOS SMC path (ml657 below) a
+  * plain store, or one FEX already backpatched to DMB + STR, used to enter
+  * HandleUnalignedAccess, which takes the backpatch lock in the code buffer
+@@ -2066,6 +2114,10 @@
+     const char* SmcFastOpt = getenv("MADEIRA_FEX_SMC_FASTPATH");
+     IosSmcFastPath = !(SmcFastOpt && strcmp(SmcFastOpt, "0") == 0);
+     LogMan::Msg::IFmt("FEX: smc-store-fastpath-v1 madeira-bcd enabled={}", IosSmcFastPath);
++    /* madeira [smc-simd-decline] ml-erE389: MADEIRA_FEX_SMC_SIMD_DECLINE=0 sends SIMD stores to HandleUnalignedAccess again. */
++    const char* SmcSimdOpt = getenv("MADEIRA_FEX_SMC_SIMD_DECLINE");
++    IosSmcSimdDecline = !(SmcSimdOpt && strcmp(SmcSimdOpt, "0") == 0);
++    LogMan::Msg::IFmt("FEX: smc-simd-decline rev=ml-erE389 enabled={}", IosSmcSimdDecline);
+     /* madeira [sigbus-diag] rev=sigbus-diag-1: MADEIRA_SIGBUS_DIAG=0 turns the declined-SIGBUS log off. */
+     const char* SigbusDiagOpt = getenv("MADEIRA_SIGBUS_DIAG");
+     Exception::IosSigbusDiag = !(SigbusDiagOpt && strcmp(SigbusDiagOpt, "0") == 0);
+@@ -2366,9 +2418,11 @@
+                               "store (fault {:X}); preserved PC[-1]={:08X} PC[+1]={:08X}; retrying at the same pc",
+                               ++Ml1018Count, Ml1018Insn, SmcPc, FaultAddress, Ml1018Pc[-1], Ml1018Pc[1]);
+           }
++        } else if (IosSmcSimdStoreDecline(*NativeContext, FaultAddress)) {
++          /* madeira [smc-simd-decline] ml-erE389: FEXCore would decline it; claimed with Pc unchanged, as before */
+         } else if (IosSmcStoreFastPath(Thread, *NativeContext)) {
+           /* madeira-bcd: smc-store-fastpath v1: decided without the backpatch lock */
+-        } else if (Exception::HandleUnalignedAccess(CPUArea, *NativeContext, CTX->IsAddressInCodeBuffer(Thread, SmcPc), true)) {
++        } else if (Exception::HandleUnalignedAccess(CPUArea, *NativeContext, CTX->IsAddressInCodeBuffer(Thread, SmcPc), true, FaultAddress)) {
+           static unsigned SmcAtomicCount;
+           if (SmcAtomicCount < 16) {
+             LogMan::Msg::EFmt("[smc-atomic] ml657 #{} handled pc {:X} -> {:X} fault {:X}", ++SmcAtomicCount, SmcPc,
+@@ -2420,7 +2474,9 @@
+ #endif
+ 
+   bool IsJIT = CTX->IsAddressInCodeBuffer(Thread, NativeContext->Pc);
+-  if (Exception->ExceptionCode == EXCEPTION_DATATYPE_MISALIGNMENT && Exception::HandleUnalignedAccess(CPUArea, *NativeContext, IsJIT)) {
++  if (Exception->ExceptionCode == EXCEPTION_DATATYPE_MISALIGNMENT &&
++      Exception::HandleUnalignedAccess(CPUArea, *NativeContext, IsJIT, false,
++                                       Exception->NumberParameters >= 2 ? static_cast<uint64_t>(Exception->ExceptionInformation[1]) : 0)) {
+     LogMan::Msg::DFmt("Handled unaligned atomic: new pc: {:X}", NativeContext->Pc);
+     return true;
+   }
