@@ -16,3 +16,8 @@ Applies with `patch -p1` at the root. Overlap: applies after bo3-stp-sd-emul, ov
 - queue-mask: PASS. iOS only (#ifdef WINE_IOS), poll_events 0 so the masks are stored; the non-iOS line is unchanged.
 - fd-flags: PASS. Keeps existing status flags (O_APPEND) when adding O_NONBLOCK; falls back to the old call if F_GETFL fails.
 - All default ON.
+
+## Re-check 2026-11-28T17:30Z: 9th fix va-ceiling (c71ef95)
+- Applies (git apply --check on 0.2.180-og), and in order after bo3-stp-sd-emul, msvcr-mixed-builtin, pool-reserve etc. in the all-fixes test (offsets only).
+- va-ceiling: PASS WITH NOTE. With the fix ON (default), get_host_addr_space_limit returns the kernel's max_address whenever it is >= 4 GB, also when it is BELOW the walk (before: only when above). The small-map-end probe above it still returns first when it applies. Note: the [va-limit] ml749 log line was not changed, so when kernel < walk it still prints "keeping walk" while the kernel value is used: misleading in logs.
+- Off: MADEIRA_PP_OFF = va-ceiling (or all). Not compiled.
