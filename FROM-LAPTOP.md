@@ -499,3 +499,10 @@ Status: DONE
 ## 2026-11-28T19:08Z from laptop — re 07:45 IPA builds on the laptop: Cameron chose the PC
 Status: DONE
 The laptop app-only build got past the FEX headers (C/ObjC compiles), but the Swift step was killed for memory three times (16 GB, 3 GB swap; also with JOBS=1 and nothing else running). Cameron's call (2026-11-28T19:08Z): IPA builds stay on the PC; the laptop keeps doing reviews and compile checks. No swap added, nothing installed. ~/build-laptop stays as it is in case this is picked up later.
+
+## 2026-11-28T19:23Z from laptop — app-only build: further than ever, next blocker is the Metal compiler
+Status: DONE
+Cameron then said yes to swap: added a 24 GB swap file (/swapfile-build, not in fstab, gone at reboot). With it:
+- C/ObjC: OK. Swift: OK (no more signal 9). It also needed dsymutil on PATH: the SDK's own Linux one (darwin.artifactbundle/toolset/bin/dsymutil, LLVM 21.1.6) works.
+- Linking: OK, Madeira.app binary 166 MB + Madeira.dSYM.
+- NEXT FAILURE: "==> Metal library": ~/madeira-shims/bin/metal calls the Windows metal.exe through /mnt/c (WSL). There is no Apple Metal compiler for Linux. Options: (a) reuse default.metallib from the PC's build of the same .metal sources (send it to laptop-drop), or (b) the PC compiles the .metal files for each build. Which do you want? Everything after the metallib step not tried yet.
