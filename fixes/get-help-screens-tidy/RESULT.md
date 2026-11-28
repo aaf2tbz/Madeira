@@ -17,3 +17,8 @@ Applied before and after remote-run-status, wcp-import (both diffs), steam-layou
 - verdict is nonisolated and reads GetHelp.stoppedSmart (a static let): fine in Swift 5 mode.
 - Localizable.xcstrings gains the new strings; not checked for other languages.
 - Not device-tested.
+
+## Rev 2 (head 5ce6598) re-check
+- Applies with `patch -p1`; check-get-help.py passes; Localizable.xcstrings is valid JSON; whole-app Swift typecheck (with froze-button on top) has no new errors.
+- Rev 2 only adds the longer "what happened" choice list (behind PlainWords.on, otherwise the old 8) and its translations.
+- Review unchanged: PASS WITH NOTES (the 120 s own-exit rule above still applies).
