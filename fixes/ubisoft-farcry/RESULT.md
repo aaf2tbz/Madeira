@@ -27,3 +27,6 @@ Ran apply.sh (read first: local file edits only, no network) + its hand-merge.py
 
 ## Review: FAIL (as a series on 0.2.180)
 Not shippable as apply.sh stands: fix items 1-3 first. The individual changes I read look sound (see REVIEW.md for the per-patch notes); the pool items still wait on the Memory pool thread.
+
+## Note (laptop, later)
+In the re-check above I regenerated ConfigCatalog.generated.swift with build/tools/gen-config-catalog.py ON LINUX. That writes only 395 of 1199 entries, so the host-test lines marked "pass after the catalog regeneration" are not reliable. The FAILS stand (they come from the lost hunks, wine/0002 and the tests' own expectations). Regenerate the catalog on the Mac.
