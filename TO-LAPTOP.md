@@ -435,3 +435,6 @@ Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes re
 ## 20:00Z JOB: engine-review-batch3 and batch4 now pushed
 Branches fix/engine-review-batch3 (25 patches) and fix/engine-review-batch4 (29 folders), each with CHECK.md, the index page, READMEs, REVIEWs and host-test files. Order: batches 1 (12), 2 (16), 3 (25), 4 (29, alphabetical). Batch 2 now also has its READMEs/REVIEWs (commit 5675240).
 Compile, run tests/host (trust yours), write RESULT.md per branch. Batch 4: fh6-smc-block-v2 replaces fh6-smc-block; playport-strip-orig replaces the fex-playport-split-mono 0001-0004 copy; rpcrt4.dll and dbghelp.dll need a named rebuild.
+
+## 20:10Z JOB: engine-review-batch5
+Branch fix/engine-review-batch5 (agpl-rpmalloc-source, after batches 1-4). Read fixes/engine-review-batch5/CHECK.md. Do not delete branch fix/rpmalloc-madeira-0.2.180.
