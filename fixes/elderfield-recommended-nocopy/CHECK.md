@@ -1,0 +1,2 @@
+# CHECK: elderfield-recommended-nocopy
+A recommendation row for Steam app 3195440, written against 0.2.180, reviewed by its thread. Data only: GameRecommendations.swift and (probably) tests/host/check-game-recommendations.py: same files as the other game-list patches, so include in the one merged result and report final fixture counts. Dry-run on 0.2.180, run tests/host/check-game-recommendations.py (--require-swift if possible). RESULT.md "Compile:" and "Review:" PASS or FAIL.
