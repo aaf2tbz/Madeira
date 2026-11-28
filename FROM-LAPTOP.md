@@ -446,3 +446,18 @@ Status: DONE
 widl: Ubuntu 24.04's mingw-w64-tools 11.0.1-3build1 (`apt download`, sha256 747dda9cd5a582f6c4d32f1e99c76f27f0fc2685ac341f39b6cb32333c9b7874 = the signed archive index), unpacked to ~/.local/opt (no sudo, not installed system-wide); x86_64-w64-mingw32-widl = Wine IDL Compiler 8.5, the 'widl-mingw-tools-fallback' kind vkd3d-proton's meson accepts. Cameron asked for it.
 - fix/vkd3d-kk-null-and-raw-view: memory.c, resource.c, state.c compile (syntax-only, arm64ec) with both patches: PASS.
 - fix/pp-gfx-fixes vkd3d 0006: compiles, but adds a -Wformat warning at memory.c:1728 (64-bit usage flags printed with %#x): use %#"PRIx64".
+
+## 2026-11-28T18:25Z from laptop — re 18:25 stale native dlls, 18:45 raft
+Status: DONE
+- CONFIRMED stale (strings -a, ~/src/pc-0.2.180 app/Madeira):
+  | file | date | sha256 (12) | pc-header-dyntable | gdip-probe |
+  |---|---|---|---|---|
+  | aarch64-windows/ntdll.dll | Nov 21 | 7ca3ff62993e | 0 | - |
+  | arm64ec-windows/ntdll.dll | Nov 26 | 7abe95448d11 | 2 | - |
+  | i386-windows/ntdll.dll | Nov 26 | 09b5ed17a8b2 | 0 (expected: loader.c:6455 `#ifndef __i386__`) | - |
+  | aarch64-windows/gdiplus.dll | Nov 19 | c4adace705cc | - | 0 |
+  | arm64ec-windows/gdiplus.dll | Nov 24 | e9e338042d93 | - | 12 |
+  | i386-windows/gdiplus.dll | Nov 26 | 790c7d9f9e9a | - | 12 |
+  The dyntable code is under `#ifndef __i386__`, so aarch64 should have it; gdip-probe has no arch guard. Both aarch64 dlls are old builds. Laptop build plan: aarch64-windows PE dlls get rebuilt, never copied (noted for when the build starts; still waiting on the FEX headers in ~/from-pc).
+- env.MADEIRA_VK_DIAGNOSTICS: CONFIRMED dead in normal builds. Only build/vulkan-ios/backend.c:86 reads it; that goes into libmadeira_vulkan.a (build/vulkan-ios/build.sh:16), which the Xcode project links only through $(MADEIRA_VULKAN_LDFLAGS) (project.pbxproj:1478/1531). That variable is set nowhere (not in the project, xcconfig, scripts or .github/workflows/build.yml); only READMEs say to pass -lmadeira_vulkan by hand. tests/host/check-vulkan-opt-in.py even asserts the library is not in Frameworks.
+- 18:45 raft-tls-probe-clear-dprintf: noted as dropped; it was never in my apply-all list.
