@@ -48,7 +48,7 @@ diff --git a/app/Madeira/FluxLook.swift b/app/Madeira/FluxLook.swift
      }
 diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
 --- a/app/Madeira/GetHelpView.swift	2026-11-28 16:02:34.889995670 +0000
-+++ b/app/Madeira/GetHelpView.swift	2026-11-28 16:08:49.919620253 +0000
++++ b/app/Madeira/GetHelpView.swift	2026-11-28 16:24:07.379650297 +0000
 @@ -44,6 +44,10 @@
      /// The "<game> Stopped. Get Help?" offer in the library after a game stopped by itself or Madeira
      /// closed while it ran. 0 hides only the offer.
@@ -259,7 +259,22 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
                  .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
                  .padding(.horizontal, 10).padding(.vertical, 6)
                  .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-@@ -1532,13 +1660,24 @@
+@@ -1458,7 +1586,13 @@
+     /// (works-now) "Not what you saw?": what the player picked (sent in English), and the report before it.
+     @State private var saw: String?
+     @State private var firstReport: String?
+-    static let sawChoices = ["It froze", "It crashed", "Black screen", "Stuck loading", "Graphics look wrong", "Low FPS", "Controls don't work", "No sound"]
++    /// (get-help-tidy) The choices a player can tap; sent to the server in English as "What the player saw: <choice>".
++    static var sawChoices: [String] {
++        PlainWords.on
++            ? ["It froze", "Stuck loading", "Black screen", "It crashed", "Controls don't work", "No sound or bad sound",
++               "Very slow or choppy", "Graphics look wrong", "Won't download or install", "Steam or sign-in problem"]
++            : ["It froze", "It crashed", "Black screen", "Stuck loading", "Graphics look wrong", "Low FPS", "Controls don't work", "No sound"]
++    }
+ 
+     /// Sends the report again with one line on top saying what the player saw; the server reads it first.
+     private func lookAgain(_ choice: String) {
+@@ -1532,13 +1666,24 @@
                  .frame(maxWidth: .infinity)
              }
          } bottom: {
@@ -285,7 +300,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
          var out = (answer.steps ?? []).prefix(3).map { Page.step($0) }
          let lines = answer.config?.lines ?? []
          let program = steamStarts(answer)
-@@ -1562,7 +1701,8 @@
+@@ -1562,7 +1707,8 @@
              if index == 0 {
                  VStack(alignment: .leading, spacing: 6) {
                      Text("What happened").font(.subheadline.weight(.semibold))
@@ -295,7 +310,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
                      if answer.confidence == "low" {
                          Text("This is our best guess.").font(.footnote).foregroundStyle(.secondary)
                      }
-@@ -1583,6 +1723,15 @@
+@@ -1583,6 +1729,15 @@
                      VStack(alignment: .leading, spacing: 8) {
                          Text("Not what you saw?").font(.subheadline.weight(.semibold))
                          Text("Tap what happened and Get Help looks again.").font(.footnote).foregroundStyle(.secondary)
@@ -311,7 +326,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
                          ScrollView(.horizontal, showsIndicators: false) {
                              HStack(spacing: 8) {
                                  ForEach(Self.sawChoices, id: \.self) { choice in
-@@ -1591,14 +1740,21 @@
+@@ -1591,14 +1746,21 @@
                                  }
                              }
                          }
@@ -336,7 +351,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
          } bottom: {
              pageButtons(all[index], answer: answer, last: index == all.count - 1)
              if index > 0 { greyButton(L("Back")) { page = index - 1 } }
-@@ -1632,10 +1788,21 @@
+@@ -1632,10 +1794,21 @@
                  .font(.subheadline).foregroundStyle(.secondary)
              appliedLine
          case .last:
@@ -359,7 +374,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
          }
      }
  
-@@ -1705,11 +1872,14 @@
+@@ -1705,11 +1878,14 @@
              } else {
                  bigButton(L("Next")) { next() }
              }
@@ -377,7 +392,7 @@ diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
          }
      }
  
-@@ -1874,7 +2044,7 @@
+@@ -1874,7 +2050,7 @@
              case .step: next()
              case .apply(let lines, let program):
                  if windowsPath.isEmpty || (applied != nil && applied != .failed) || apply(lines, program) != .failed { next() }
@@ -441,8 +456,8 @@ diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
                  // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.
 diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
 --- a/app/Madeira/Localizable.xcstrings	2026-11-28 16:06:12.950003469 +0000
-+++ b/app/Madeira/Localizable.xcstrings	2026-11-28 16:06:12.934003468 +0000
-@@ -44080,6 +44080,486 @@
++++ b/app/Madeira/Localizable.xcstrings	2026-11-28 16:24:17.426232184 +0000
+@@ -44080,6 +44080,766 @@
            }
          }
        }
@@ -923,6 +938,286 @@ diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrin
 +          "stringUnit": {
 +            "state": "translated",
 +            "value": "你仍然可以尝试"
++          }
++        }
++      }
++    },
++    "Stuck loading": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Hängt beim Laden"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Se queda cargando"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "로딩에서 멈춤"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Travado carregando"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Зависла загрузка"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "卡在加载"
++          }
++        }
++      }
++    },
++    "Controls don't work": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steuerung funktioniert nicht"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Los controles no funcionan"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "조작이 안 됨"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Os controles não funcionam"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Управление не работает"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "操控无效"
++          }
++        }
++      }
++    },
++    "No sound or bad sound": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Kein oder schlechter Ton"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sin sonido o sonido malo"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "소리가 없거나 이상함"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sem som ou som ruim"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Нет звука или плохой звук"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "没有声音或声音异常"
++          }
++        }
++      }
++    },
++    "Very slow or choppy": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sehr langsam oder ruckelig"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Muy lento o entrecortado"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "매우 느리거나 끊김"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Muito lento ou travando"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Очень медленно или рывками"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "非常慢或卡顿"
++          }
++        }
++      }
++    },
++    "Graphics look wrong": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Grafik sieht falsch aus"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Los gráficos se ven mal"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "그래픽이 이상함"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Os gráficos estão errados"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Графика выглядит неправильно"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "画面显示异常"
++          }
++        }
++      }
++    },
++    "Won't download or install": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Download oder Installation klappt nicht"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "No se descarga o instala"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "다운로드·설치가 안 됨"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Não baixa ou não instala"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Не скачивается или не устанавливается"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "无法下载或安装"
++          }
++        }
++      }
++    },
++    "Steam or sign-in problem": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problem mit Steam oder Anmeldung"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problema con Steam o el inicio de sesión"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steam 또는 로그인 문제"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problema com a Steam ou o login"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Проблема со Steam или входом"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steam 或登录问题"
 +          }
 +        }
 +      }

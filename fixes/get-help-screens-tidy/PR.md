@@ -28,3 +28,7 @@ Catalog: both keys were added by hand to ConfigCatalog.generated.swift; run buil
 
 Online: this is app wording/UI only (no game, engine or Wine behaviour), so there is no upstream project to compare; nothing found to check.
 Fix marker: src:app/Madeira/GetHelpView.swift | static func verdict(reason: String?, code: String, why: String, windowShown: Bool
+
+## Added Nov 28 (Cameron: "Yeah, let's do that"): more "Not what you saw?" choices
+Before: It froze, It crashed, Black screen, Stuck loading, Graphics look wrong, Low FPS, Controls don't work, No sound (8). With get-help-tidy on (`sawChoices` in GetHelpView.swift): It froze, Stuck loading, Black screen, It crashed, Controls don't work, No sound or bad sound, Very slow or choppy (was Low FPS), Graphics look wrong, **Won't download or install** (new), **Steam or sign-in problem** (new). Off = the old 8. They wrap. The server gets "What the player saw: <choice>" as free text, so no server category change is needed, but the Get Help server thread should know the two new phrases. 7 new six-language texts.
+"Froze" live log: NOT done. Get Help is opened from the library or game page, and the app cannot show it over a frozen game; the log it reads is the game's last run. Capturing while still stuck would need a trigger inside the game session (separate change; say if wanted).
