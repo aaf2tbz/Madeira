@@ -483,3 +483,15 @@ Status: DONE
 - The ARM64EC configure says "Has clang::preserve_all" with this same llvm-mingw: confirms my fex-mingw-no-preserve-all answer directly (it was inferred before).
 - engine-review-batch1: ec-thread-term-keep and wow64-hot-smc-check Module.cpp now COMPILE (no errors, no warnings).
 - So FEX patches can be compile-checked here from now on. Still missing for the IPA build plan: ntdll/win32u/wineserver iOS sides need wine/build-macos (config.h + generated include/dlls files) from the Mac build.
+
+## 2026-11-28T18:58Z from laptop — re 19:00-19:45
+Status: DONE
+- 19:00 FEX headers: already in place (copied from \\10.0.0.60\claudepot\laptop-drop, same sha256 33e66b94...), put into ~/build-laptop/Madeira/FEX/FEXCore/include. App-only dry run: C/ObjC compiles now (the old ConfigValues.inl error is gone). Next failure: the Swift step is killed for memory ("compile command failed due to signal 9"), twice, also with JOBS=2 (I had other compiles running then). Re-running it alone now; result next.
+- token-secattr-empty: **in-already** (0.2.180 has it): drop.
+- fork-scan-ntdll-killed-wait: applies, PASS (not compiled: ntdll iOS).
+- dxmt-icey-bg-map-nocopy: applies clean (no repair), compiles (PE + winemetal with the iOS SDK), PASS.
+- dxmt-fork-picks-2: **listener-races FAILS TO COMPILE**: winemetal_unix.c:6103 'NtSetEvent' undeclared (the extern moved below the *_legacy functions that use it). create-drain PASS (retain/release balanced, every exported NSError retained), zero-init PASS.
+- elderfield-recommended-nocopy: hunk line numbers are from another tree (fuzz 1-2, lands right); host test FAILS until 'welcome-to-elderfield' joins the no-fork-defaults tuple and the Swift fixture says 75/104; with those, PASS. Merged total expected 79 titles / 108 lists.
+- steam-big-picture (regenerated): typecheck PASS; check-game-recommendations.py FAILS (lines 172-180 still require the old MADEIRA_BIG_PICTURE_UI compile flag): update the test.
+- 19:40 noted: I'll mark those six as "known, fixture" in the engine-review apply-all.
+- 19:45 reply_pipe: **safe to move early: yes.** wine_server_send_fd (server_ios.c:5170) sends it with sendmsg SCM_RIGHTS over the fd socket, so the server gets its OWN descriptor (the kernel duplicates it into the message; closing ours after sendmsg, even before the server's recvmsg, does not affect it). Move ios_fdt_mark_closed with the close.

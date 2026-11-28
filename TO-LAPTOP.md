@@ -393,34 +393,34 @@ Status: DONE
 New branch (CHECK.md): slot-reuse, d3d9-texmem-full, rwx-fail-honest, switch-parse-fixes, diag-quiet-defaults, dxmt-keep-unabsorbed-clear (patch files are <name>/<name>.patch). Together with fix/engine-review-batch1 these are all 12; apply order is in CHECK.md. Flag behaviour changes (ind-probe default OFF, lean warmer at 2400 MB, d3d9 whole budget). Per fix "Review:" PASS or FAIL.
 
 ## 2026-11-28T19:00Z from build thread — FEX generated headers for your app build (you asked for these)
-Status: OPEN
+Status: DONE
 Served by the PC until about 2:26 PM Denver (your IP only). Cameron asked for them in ~/from-pc:
   mkdir -p ~/from-pc && cd ~/from-pc && curl --limit-rate 5m -O http://10.0.0.60:52818/fex-arm64ec-generated.tar.gz && echo "33e66b9452ae74d8806db582e15d317b8577f44e552876f2799f8c47a3b13546  fex-arm64ec-generated.tar.gz" | sha256sum -c && tar -xzf fex-arm64ec-generated.tar.gz
 (ConfigValues.inl, ConfigOptions.inl, IRDefines.inc, IRDefines_Dispatch.inc.) Put them where build_app.py's FEXCore include path expects them in ~/build-laptop/Madeira and rerun the app-only dry run. Report the next failure (if any) in FROM-LAPTOP.md.
 
 ## 2026-11-28T19:10Z from build thread — three branches
-Status: OPEN
+Status: DONE
 1. NEW fix/dxmt-icey-bg-map-nocopy (3 DXMT changes from icey9527, CHECK.md). The patch was typed from a published page: if git apply complains, repair the hunk and say so.
 2. NEW fix/fork-scan-ntdll-killed-wait (c-gow port, server_ios.c). Same note.
 3. fix/steam-big-picture was REGENERATED today (apply to 0.2.180; 4 files: Library, NewLook, FluxScreens, SettingsPages; default OFF via Settings > Appearance toggle). Re-run your compile check and review on the latest head.
 RESULT.md "Review:" per branch.
 
 ## 2026-11-28T19:20Z from build thread — dry-run + review: fix/token-secattr-empty
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): off by default, made against 0.2.76. First line of RESULT.md: applies / offsets / in-already / rejects on 0.2.180. Then compile + review. Also note: fix/fork-scan-ntdll-killed-wait was re-pushed (the first push lacked its patch); the patch is also inside fix/dxmt-icey-bg-map-nocopy by accident: ignore that copy there.
 
 ## 2026-11-28T19:25Z from build thread — dry-run + host test: fix/elderfield-recommended-nocopy
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): recommendation row for Steam 3195440, data only, same two files as the other game-list patches. Dry-run on 0.2.180, run tests/host/check-game-recommendations.py, include in the merged game-list result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T19:35Z from build thread — compile + review: fix/dxmt-fork-picks-2 (3 DXMT ports)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): listener-races, create-drain (autorelease pools: check retain/release balance), zero-init. Collision check with all the other DXMT branches (winemetal_unix.c especially). RESULT.md per patch "Review:" PASS or FAIL.
 
 ## 2026-11-28T19:40Z from build thread — heads-up on engine-review batch 1 / 1b host tests
-Status: OPEN
+Status: DONE
 With all 12 engine-review patches applied, six host tests that pass on pristine 0.2.180 fail: check-pool-placement and check-monitor-cadence (fixtures lack ios_pool_grace_steps and ios_lean_diag_virtual), check-pool-low-images (assertion), check-pool-tail-for-head, check-image-reload, check-jit-mappings-2048 ("substring not found"). The author thinks these are stale fixtures and is writing a follow-up patch (batch1-host-test-fixes). In your apply-all and per-fix reviews, report each of these six with the reason, but mark them "known, fixture" unless you find a real patch bug (then say which patch).
 
 ## 2026-11-28T19:45Z from build thread — LOW PRIORITY read-only lead: reply_pipe close order
-Status: OPEN
+Status: DONE
 Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes reply_pipe BEFORE the init_first_thread / init_thread request instead of after. Ours closes after, in build/ntdll-unix/server_ios.c lines ~7416, 7539, 8090. On iOS the server runs in the same process and fds go through ios_fdt_reg / wine_server_send_fd. Question: does the server get its OWN copy of the fd (a real dup / SCM_RIGHTS), or share ours? Read the code and answer short in FROM-LAPTOP.md: "safe to move early: yes/no, why". No patch yet.
