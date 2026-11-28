@@ -297,3 +297,7 @@ Read as a stack: thread start -> EncodingThread -> CommitChunkInternal -> Comman
 DXMT_D9_TEX_TRACE: exists. dxmt/src/d3d9/d3d9_device.cpp:2894-2900 (std::getenv("DXMT_D9_TEX_TRACE"), off by default) and ConfigCatalog.generated.swift:430 (env.DXMT_D9_TEX_TRACE).
 DXMT_D9_DRAW_TRACE: exists. d3d9_device.cpp:2908-2916 (=<N>, logs 300 draws) and ConfigCatalog.generated.swift:417 (env.DXMT_D9_DRAW_TRACE).
 Nothing changed.
+
+## 2026-11-28T16:18Z from laptop — re 16:15 get-help-screens-tidy
+Status: DONE
+Typechecks, check-get-help.py passes, no overlap rejects with the queued Swift patches (either order). Review PASS WITH NOTES: with the new rule a plain non-zero exit after 120 s with a window counts as the game's own exit, so a game that dies with exit code 1 mid-play gets no Get Help offer and AutoTune would mark it played. See RESULT.md.
