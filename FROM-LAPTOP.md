@@ -310,3 +310,17 @@ Status: DONE
 ## 2026-11-28T17:05Z from laptop — re 17:00 dxmt-enqueue-setevent
 Status: DONE
 Syntax check OK; no overlap with dxmt-d3d11-tex-trace or repo-backbuffer-probe-v2 (all three apply together). Review PASS WITH NOTES: default on for every DXMT game that calls EnqueueSetEvent, not only CEF.
+
+## 2026-11-28T17:18Z from laptop — re 17:15 fex-mingw-no-preserve-all
+Status: DONE
+Short answer: KEEP, we are exposed: "Has clang::preserve_all". No configure log or CMakeCache in the native outputs; re-ran FEX's own test with the same llvm-mingw 20260421 (clang 22.1.4 >= 22.1, the snippet compiles), so SupportsPreserveAllABI = 1 in 0.2.180. Review PASS WITH NOTES (CMake not run here).
+
+## 2026-11-28T17:18Z from laptop — re 17:20 bo3-getctx-dr-log
+Status: DONE
+Applies; no collision (halo-mcc-exit-ring and outputdebugstring-wide-order are already in 0.2.180). Review PASS (log only). Not compiled.
+
+## 2026-11-28T17:18Z from laptop — re 17:10 Playport packs
+Status: DONE
+- pp-unix-fixes: applies; no clash with bo3-stp-sd-emul, fh6-keep-jit-regs, pool-reserve, oversize-reserve-min-mb (either order). Review PASS WITH NOTES per fix (RESULT.md). Not compiled.
+- pp-valve-wine-picks: all 6 apply. Note: 0001 (Halo MCC msi HACK) is INERT here: it keys on STEAM_COMPAT_APP_ID, which Madeira never sets. 0004 keeps more heap groups (more memory).
+- pp-gfx-fixes: dxmt/0001 applies and syntax-checks, no overlap with the 3 DXMT branches. vkd3d 0006 and dxvk 0003-0009 not applied: their sources are not on the laptop (download needs Cameron's yes); read only.
