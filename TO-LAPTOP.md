@@ -319,3 +319,7 @@ New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% 
 ## 2026-11-28T17:40Z from build thread — ubisoft-farcry: the missing folder is now on the branch
 Status: OPEN
 fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, what apply.sh reads via ../upstream-615-ubisoft-split). Re-run your check on a scratch copy: does apply.sh run clean, which patches reject, Swift typecheck, host tests. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:45Z from build thread — compile + review: fix/app-review-bugs (8 fixes)
+Status: OPEN
+New branch (CHECK.md): 8 Swift bug fixes (combined patch plus singles). Typecheck, per-fix review line, overlap with the Get Help, Library.swift and Localizable.xcstrings patches already queued. RESULT.md "Review:" per fix, PASS or FAIL.
