@@ -438,3 +438,7 @@ Compile, run tests/host (trust yours), write RESULT.md per branch. Batch 4: fh6-
 
 ## 20:10Z JOB: engine-review-batch5
 Branch fix/engine-review-batch5 (agpl-rpmalloc-source, after batches 1-4). Read fixes/engine-review-batch5/CHECK.md. Do not delete branch fix/rpmalloc-madeira-0.2.180.
+
+## 20:30Z JOB: API second review follow-ups
+(1) Confirm by reverse-apply on pristine 0.2.180 that these are already in: d3d12-root-params-64, d3d12-swap-factory, d3d12-resize-target, ipad-test-hooks, fo4-alias-table-1024, pc-header-dyntable, pad-active-sync, pad-claim-recheck, section-views, ow2-shared-section. Say IN or NOT IN each.
+(2) The API review (no compiler) found: kk-upstream-backports 0011 unsigned underflow disables the 95% guard; dock-install-dir-wait out-of-bounds %s read; pool-reserve 1440 MB array linked even when off and 0x113000000+0x5A000000 above the lowest stack 0x16af64000; guest-fault-data no switch plus virtual_mutex trylock. Check each against the real code and say real or false alarm.
