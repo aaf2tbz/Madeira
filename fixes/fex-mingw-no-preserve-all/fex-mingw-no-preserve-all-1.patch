@@ -1,0 +1,19 @@
+--- a/CMakeLists.txt	2026-11-28 16:59:50.891180581 +0000
++++ b/CMakeLists.txt	2026-11-28 16:59:50.906068271 +0000
+@@ -275,8 +275,14 @@
+ if (HAS_CLANG_PRESERVE_ALL)
+   message(STATUS "Clang version ${CMAKE_CXX_COMPILER_VERSION}")
+   set(CLANG_MINIMUM_VERSION 22.1)
+-  if (MINGW AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS ${CLANG_MINIMUM_VERSION})
+-    message(STATUS "Ignoring broken clang::preserve_all support")
++  # Madeira: ported from hitori-chan/proton-ge-custom 592688a72782 (patches/fex-m3/0005):
++  # clang (23.1 included) sizes a Windows AArch64 preserve_all frame without the 8-byte pad
++  # an odd number of GPR saves leaves before the 16-byte Q saves, so x87 handlers that call
++  # normal-ABI code (FYL2X, F2XM1, FSIN, FATAN...) can return with x19 or x27 clobbered.
++  # Off switch: -DMADEIRA_FEX_MINGW_PRESERVE_ALL=ON restores the old version check.
++  option(MADEIRA_FEX_MINGW_PRESERVE_ALL "Allow clang::preserve_all on MinGW (old behaviour)" OFF)
++  if (MINGW AND (NOT MADEIRA_FEX_MINGW_PRESERVE_ALL OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS ${CLANG_MINIMUM_VERSION}))
++    message(STATUS "Ignoring broken clang::preserve_all support on MinGW")
+     set(HAS_CLANG_PRESERVE_ALL FALSE)
+   else()
+     message(STATUS "Has clang::preserve_all")
