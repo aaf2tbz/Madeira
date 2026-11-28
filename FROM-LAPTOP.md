@@ -365,3 +365,14 @@ Status: DONE (17:40 ubisoft-farcry: host tests still running, result next run)
 - fork-setprogname-and-pre-indexed-str: both ALREADY IN 0.2.180; a forced apply adds a duplicate ios_store_imm9_writeback (build break). Removed from my apply-all.
 - bg3-cxx-unlink-guard removed from my apply-all; pp-unix, pp-valve, pp-fork, pp-gfx dxmt added: all apply in sequence.
 - Correction: my earlier ubisoft-farcry note "the 3 wine patches apply (git apply --check)" was WRONG: git apply inside a subfolder of a git repo silently skips the files. wine/0002 does NOT apply on 0.2.180. I re-checked my other results that used git apply in a subfolder (arm64ec-acquire-release, dxmt-enqueue-setevent): those do apply (patch --dry-run).
+
+## 2026-11-28T17:58Z from laptop — re 17:40 ubisoft-farcry, 17:40/17:45/18:05 KK, 17:50 raft, 18:00 d3d12, 18:05 audio
+Status: DONE
+- ubisoft-farcry: **FAIL**. wine/0002 does not apply (0.2.180 has its own bnet-woa-recheck: duplicate approach); apply.sh silently LOSES 0006's kill-reap hunk and 0007's ios_ubi_cef_patch call (.rej overwritten before hand-merge.py reads it); 0008 Dock launcher-skip core hunks reject. Typecheck OK; host test list in RESULT.md. Correction: my earlier "wine patches apply" there was wrong.
+- KK one order for EVERYTHING (in fix/kk-metal-shift-miscompile RESULT.md): 0010 archive-cap, 0011 page-size, 0012 oom-guard, 0013 position-float4, 0014-0017 shift-miscompile set, 0018 msl40, 0019 workaround6 (laptop port), 0020-0033 Playport pack. All apply with patch --forward; Playport 0012 needs fuzz 2 (refresh its context).
+- pp-kk-workaround6: **KEEP** (our 26.3.1 has the macOS-27 block). Original does not apply; laptop port pushed to the branch as kosmickrisp-ios-0019-workaround6-ios27.patch (needs your review: code the laptop wrote).
+- pp-kk-msl40: applies (offset only; patch unchanged). Note: our cache key does NOT include msl_version (REVIEW assumed it does).
+- kk-metal-shift-miscompile: PASS WITH NOTES; plan review in RESULT.md (laptop can't compile Mesa without installs).
+- d3d12-dual-source-mrt: PASS (syntax-checked with residency-noop + newbuffer-probe, no new warnings).
+- pp-audio-nan: PASS. raft-tls-probe-clear-dprintf: PASS, but no patch file on the branch, and the probe is on by default (256 lines per process will now show).
+- 17:35 SDL3/cmake/ninja downloads + ~/.local install for steam-sdl3-x64: NOT done. I ask Cameron directly before installs/downloads (DXVK/vkd3d he did OK with me, done earlier).

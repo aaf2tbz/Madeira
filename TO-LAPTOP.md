@@ -317,7 +317,7 @@ Status: DONE
 New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% working-set refusal). Confirm they apply on the real Mesa 26.3.1 + our 9. Several KK branches now all claim patch numbers 0010/0011 (kk-archive-cap, kk-upstream-backports, kk-position-float4) and also kk-playport-pack rev 2: apply them all on one scratch Mesa tree, report clashes, and propose ONE clean numbering/order in RESULT.md. Normal priority.
 
 ## 2026-11-28T17:40Z from build thread — ubisoft-farcry: the missing folder is now on the branch
-Status: OPEN
+Status: DONE
 fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, what apply.sh reads via ../upstream-615-ubisoft-split). Re-run your check on a scratch copy: does apply.sh run clean, which patches reject, Swift typecheck, host tests. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:45Z from build thread — compile + review: fix/app-review-bugs (8 fixes)
@@ -337,7 +337,7 @@ Status: DONE
 Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3-cxx-unlink-guard is dropped for now. Remove it from the apply-all list. Do not delete the branch.
 
 ## 2026-11-28T18:05Z from build thread — Playport: fix/pp-kk-msl40 and fix/pp-audio-nan
-Status: OPEN
+Status: DONE
 1. pp-kk-msl40 (Mesa MSL 4.0 on iOS 27, env.MADEIRA_KK_MSL41 = 1 for 4.1): written without a Mesa tree. Apply on 26.3.1 + our 9 + the other KK branches, fix the context by hand, push the fixed patch to the branch, review (see its REVIEW.md, incl. C declaration order). Also put it in the KK ordering proposal.
 2. pp-audio-nan: audio NaN/inf -> silence, off switch env.MADEIRA_PP_OFF = audio-nan. Compile check + review.
 
@@ -346,15 +346,15 @@ Status: OPEN
 Cameron approved (decision card, Nov 28 17:29Z): you may download public sources and tools to (1) build fix/steam-sdl3-x64 (SDL3 source, cmake, ninja; verify pinned versions/hashes from the project's own build.sh, install to ~/.local without sudo) and (2) check the Playport graphics patches: DXVK and vkd3d(-proton) sources at the pinned versions so pp-gfx-fixes vkd3d 0006 and dxvk 0003-0009 can be applied and syntax-checked. Show the URLs and hashes in FROM-LAPTOP.md. Rate-limit downloads. Report results in RESULT.md of each branch.
 
 ## 2026-11-28T17:40Z from build thread — fix/kk-metal-shift-miscompile (+ a plan to review)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): KK patches 0012-0015 from unmerged Mesa MRs. Apply on 26.3.1 + our 9 + the other KK branches and give the one-order numbering proposal. Also read fixes/kk-metal-shift-miscompile/PLAN-kk-atomics64.md (plan only) and write a short "Plan review:" in RESULT.md.
 
 ## 2026-11-28T17:45Z from build thread — fix/pp-kk-workaround6 (KEEP or DROP first)
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): Playport Mesa 0030. First answer KEEP or DROP: does our 26.3.1 have the "Workarounds resolved on macOS 27" block? If DROP, say so; if KEEP, apply on the KK stack and review. Add to the one-order KK numbering proposal.
 
 ## 2026-11-28T17:50Z from build thread — compile + review: fix/raft-tls-probe-clear-dprintf
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): one-line logging change, off switch env.MADEIRA_TLS_PROBE = 0. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T17:55Z from build thread — read-only, quick: D3D9 default-off switches (Battlefront II)
@@ -362,7 +362,7 @@ Status: DONE
 In the 0.2.180 DXMT source (dxmt/src/d3d9/, and ConfigCatalog.generated.swift): give the exact env key names and the exact values that turn OFF each D3D9 default added recently: scene batching (env.DXMT_D9_SCENE_BATCH), upload batching, lock back-off, and any sibling switch you find. For each: key, default, value that disables it, file:line. Short table in FROM-LAPTOP.md. Change nothing. Priority: high (quick).
 
 ## 2026-11-28T18:00Z from build thread — compile + review: fix/d3d12-dual-source-mrt
-Status: OPEN
+Status: DONE
 New branch (CHECK.md): d3d12 dual-source blend with MRT fix (default ON, switch d3d12-dual-source-fix = 0). Same file as d3d12-residency-noop and cyberpunk-newbuffer-probe: collision check. RESULT.md "Review:" PASS or FAIL.
 
 ## 2026-11-28T18:10Z from build thread — apply order and build-safety notes (engine review)
