@@ -1,0 +1,53 @@
+diff -ru a/build/ntdll-unix/process_ios.c b/build/ntdll-unix/process_ios.c
+--- a/build/ntdll-unix/process_ios.c	2026-11-28 18:28:08.244031035 +0000
++++ b/build/ntdll-unix/process_ios.c	2026-11-28 18:28:25.911731212 +0000
+@@ -763,6 +763,7 @@
+  *    of itself with --type= in one session, bnettest16 log 41384ecd);
+  *  - its image is not under C:\windows\ (cmd.exe, start.exe, conhost.exe and the other
+  *    system programs Wine and launchers start again and again);
++ *  - its file name does not start with "busybox" (ml-erE037: a busybox shell script);
+  *  - at least IOS_RESPAWN_FAST copies of that image already ENDED inside the last
+  *    IOS_RESPAWN_WINDOW seconds, each after living less than IOS_RESPAWN_SHORT seconds
+  *    (the ended ring, ios_child_slot_note_exit). Long-lived helpers never count.
+@@ -815,6 +816,33 @@
+     }
+ }
+ 
++/* ml-erE037: a busybox multi-call program (busybox64.exe, busybox.exe ...). busybox-w32 cannot fork, so a shell
++ * script it runs starts every command as a new short-lived copy of the same exe; tModLoader's start script
++ * (LaunchUtils\busybox64.exe) looked exactly like a crash loop and was stopped ("tModLoader kept restarting
++ * itself (busybox64.exe)"). env.MADEIRA_RESPAWN_BUSYBOX = 0: such copies count again (old behaviour). */
++static int ios_respawn_is_busybox( const char *p )
++{
++    static int skip = -1;
++    static const char want[] = "busybox";
++    const char *base = p, *e;
++    unsigned k;
++
++    if (skip < 0)
++    {
++        e = getenv( "MADEIRA_RESPAWN_BUSYBOX" );
++        skip = (e && e[0] == '0' && !e[1]) ? 0 : 1;
++    }
++    if (!skip) return 0;
++    for (; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
++    for (k = 0; k < sizeof(want) - 1; k++)
++    {
++        char c = base[k];
++        if (c >= 'A' && c <= 'Z') c += 32;
++        if (c != want[k]) return 0;
++    }
++    return 1;
++}
++
+ static int ios_respawn_has_type_arg( const UNICODE_STRING *cmdline )
+ {
+     static const char want[] = "--type=";
+@@ -843,6 +871,7 @@
+     ios_child_path_text( own, &self->ImagePathName );
+     if (!ios_respawn_same_path( path, own )) return 0;
+     if (ios_respawn_is_system( path )) return 0;
++    if (ios_respawn_is_busybox( path )) return 0;   /* ml-erE037 */
+     if (ios_respawn_has_type_arg( cmdline )) return 0;
+     now = ios_child_now();
+     pthread_mutex_lock( &ios_child_lock );

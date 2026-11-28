@@ -1,0 +1,49 @@
+diff -ru a/.github/workflows/build.yml b/.github/workflows/build.yml
+--- a/.github/workflows/build.yml	2026-11-28 18:27:38.563853415 +0000
++++ b/.github/workflows/build.yml	2026-11-28 18:29:18.065850822 +0000
+@@ -138,7 +138,7 @@
+       - id: sdk
+         run: bash tools/build/ci-input-key.sh
+       - id: key
+-        run: echo "key=fex-ios-$(git rev-parse HEAD:FEX)-${{ hashFiles('tools/build/build-fex-ios.sh', 'build/fex-ios/build.sh') }}" >> "$GITHUB_OUTPUT"
++        run: echo "key=fex-ios-$(git rev-parse HEAD:FEX)-${{ hashFiles('tools/build/build-fex-ios.sh', 'build/fex-ios/build.sh', 'build/fex-patches/**') }}" >> "$GITHUB_OUTPUT"
+       - id: cache
+         uses: actions/cache@v4
+         with:
+diff -ru a/build/fex-ios/build.sh b/build/fex-ios/build.sh
+--- a/build/fex-ios/build.sh	2026-11-28 18:27:38.545169481 +0000
++++ b/build/fex-ios/build.sh	2026-11-28 18:29:09.094266560 +0000
+@@ -5,6 +5,8 @@
+ set -eu
+ R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ B="$R/FEX/build-ios"
++# Madeira's own FEX changes (build/fex-patches/README.md), as fex-arm64ec and fex-wow64 do (ml-erE282).
++bash "$R/build/fex-patches/apply.sh"
+ cmake -S "$R/FEX" -B "$B" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_ARCHITECTURES=arm64 \
+     -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 -DCMAKE_BUILD_TYPE=Release \
+     -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON -DCMAKE_DISABLE_FIND_PACKAGE_range-v3=ON \
+diff -ru a/tests/host/check-ci-component-keys.py b/tests/host/check-ci-component-keys.py
+--- a/tests/host/check-ci-component-keys.py	2026-11-28 18:27:38.573149401 +0000
++++ b/tests/host/check-ci-component-keys.py	2026-11-28 18:29:09.095585941 +0000
+@@ -54,6 +54,7 @@
+     'cargo-config': ('.cargo/config.toml', {'rppairing', 'ipa'}),
+     'rust-toolchain': ('rust-toolchain.toml', {'rppairing', 'ipa'}),
+     'fex-inner-recipe': ('build/fex-ios/build.sh', {'fex', 'ipa'}),
++    'fex-patches': ('build/fex-patches/0001-windows-ios-smc-traps-per-16k-host-page.patch', {'fex', 'ipa'}),
+     'docs': ('BUILDING.md', {'ipa'}),
+     'workflow': ('.github/workflows/build.yml', {'ipa'}),
+ }
+diff -ru a/tools/build/build-fex-ios.sh b/tools/build/build-fex-ios.sh
+--- a/tools/build/build-fex-ios.sh	2026-11-28 18:27:38.554578504 +0000
++++ b/tools/build/build-fex-ios.sh	2026-11-28 18:29:09.094837681 +0000
+@@ -25,6 +25,10 @@
+   fi
+ fi
+ 
++# Madeira's own FEX changes (build/fex-patches/README.md), as build/fex-arm64ec/build.sh does: a
++# fresh FEX checkout (CI) has none of them (ml-erE282).
++bash "$ROOT/build/fex-patches/apply.sh"
++
+ # Options mirror build/fex-ios/build.sh. Do not define FEX_IOS_HOST here: in
+ # this FEX fork it selects the code for FEX running as a Windows PE under Wine
+ # on iOS (xtajit.dll, xtajit64.dll), which calls Win32 APIs and symbols that

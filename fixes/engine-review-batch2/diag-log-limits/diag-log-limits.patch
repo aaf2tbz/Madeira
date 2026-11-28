@@ -1,0 +1,96 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:30:02.860471350 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 18:30:46.736915172 +0000
+@@ -35,6 +35,8 @@
+ #include <mach/mach_vm.h>
+ #include <stdarg.h>
+ #include <stdio.h>
++#include <stdlib.h>  /* ml-erE008: getenv in wine_log_write */
++#include <string.h>  /* ml-erE008: strcmp, memcpy */
+ #include <sys/time.h>
+ #include <time.h>
+ /* From signal_arm64_ios.c — written by __wine_syscall_dispatcher at entry */
+@@ -63,14 +65,27 @@
+     va_list args;
+     va_start(args, fmt);
+     char buf[1024];
+-    vsnprintf(buf, sizeof(buf), fmt, args);
++    const char *msg = buf;
++    /* ml-erE008: a line passed as "%s" (the samplers build [thread-sample] up to 2200 bytes with the bnet-wowstack
++     * candidates at the END, [xp-api] up to 3000, [wprof] up to 1600) is written whole, not cut at 1023 bytes; no
++     * copy, so no bigger stack buffer. Any other line that does not fit ends in "...(cut)".
++     * env.MADEIRA_LOG_LONG_LINES = 0: every line cut silently at 1023 bytes, as before. Read once. */
++    static int long_lines = -1;
++    if (long_lines < 0) { const char *e = getenv("MADEIRA_LOG_LONG_LINES"); long_lines = !(e && !strcmp(e, "0")); }
++    if (long_lines && fmt[0] == '%' && fmt[1] == 's' && !fmt[2])
++    {
++        msg = va_arg(args, const char *);
++        if (!msg) msg = "(null)";
++    }
++    else if (vsnprintf(buf, sizeof(buf), fmt, args) >= (int)sizeof(buf) && long_lines)
++        memcpy(buf + sizeof(buf) - sizeof("...(cut)"), "...(cut)", sizeof("...(cut)"));
+     va_end(args);
+     /* Direct stderr (which is dup2'd to log file) instead of os_log to avoid
+      * potential ObjC dispatch from inside FEX/x18-zero contexts. */
+-    dprintf(STDERR_FILENO, "%s\n", buf);
++    dprintf(STDERR_FILENO, "%s\n", msg);
+     /* Forward to UI log callback */
+     extern void wine_ui_log(const char *message);
+-    wine_ui_log(buf);
++    wine_ui_log(msg);
+     /* Also write to file if set */
+     pthread_mutex_lock(&g_wine_log_mutex);
+     if (g_wine_log_file) {
+@@ -79,7 +94,7 @@
+         struct tm tm;
+         localtime_r(&tv.tv_sec, &tm);
+         fprintf(g_wine_log_file, "[%02d:%02d:%02d.%03d] %s\n",
+-                tm.tm_hour, tm.tm_min, tm.tm_sec, (int)(tv.tv_usec/1000), buf);
++                tm.tm_hour, tm.tm_min, tm.tm_sec, (int)(tv.tv_usec/1000), msg);
+         fflush(g_wine_log_file);
+     }
+     pthread_mutex_unlock(&g_wine_log_mutex);
+diff -ru a/build/wineserver/queue_ios.c b/build/wineserver/queue_ios.c
+--- a/build/wineserver/queue_ios.c	2026-11-28 18:30:02.868285530 +0000
++++ b/build/wineserver/queue_ios.c	2026-11-28 18:32:02.371197998 +0000
+@@ -4339,7 +4339,9 @@
+ struct ios_qdump_ctx
+ {
+     int            count;
+-    struct thread *threads[64];
++    int            cap;      /* ml-erE148: 512, or 64 with env.MADEIRA_SRV_QUEUES_ALL = 0 (as before) */
++    int            missed;   /* ml-erE148: threads past the cap, named in the header line */
++    struct thread *threads[512];
+ };
+ 
+ static int ios_qdump_collect( struct process *process, void *arg )
+@@ -4347,7 +4349,8 @@
+     struct ios_qdump_ctx *ctx = arg;
+     struct thread *thread;
+     LIST_FOR_EACH_ENTRY( thread, &process->thread_list, struct thread, proc_entry )
+-        if (ctx->count < 64) ctx->threads[ctx->count++] = thread;
++        if (ctx->count < ctx->cap) ctx->threads[ctx->count++] = thread;
++        else ctx->missed++;
+     return 0;
+ }
+ 
+@@ -4364,9 +4367,18 @@
+ {
+     struct ios_qdump_ctx ctx = { 0 };
+     int i;
++    /* ml-erE148: Battle.net/Agent and OW2 run 100+ threads; the 64 cap could leave the stuck one out of the
++     * dump (OW2 0.2.91 log: "---- 64 threads ----"). Read once. */
++    static int all = -1;
++    if (all < 0) { const char *e = getenv( "MADEIRA_SRV_QUEUES_ALL" ); all = !(e && e[0] == '0' && !e[1]);  /* "0" only */ }
++    ctx.cap = all ? (int)ARRAY_SIZE( ctx.threads ) : 64;
+ 
+     enum_processes( ios_qdump_collect, &ctx );
+-    fprintf( stderr, "[srv-queues] ---- %d threads ----\n", ctx.count );
++    if (ctx.missed && all)   /* "0": the header as before */
++        fprintf( stderr, "[srv-queues] ---- %d threads (ml-erE148: %d more not shown, cap %d) ----\n",
++                 ctx.count, ctx.missed, ctx.cap );
++    else
++        fprintf( stderr, "[srv-queues] ---- %d threads ----\n", ctx.count );
+     for (i = 0; i < ctx.count; i++)
+     {
+         struct thread *t = ctx.threads[i];

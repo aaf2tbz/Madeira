@@ -1,0 +1,64 @@
+diff -ru a/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp b/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp
+--- a/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp	2026-11-28 18:27:38.582651450 +0000
++++ b/FEX/Source/Windows/ARM64EC/IosJitAlias.cpp	2026-11-28 18:30:03.708916861 +0000
+@@ -262,6 +262,11 @@
+   ios_fex_mono_report_armed(Base, End);
+ }
+ 
++/* ml-erE011: 1 = ios_fex_mono_take_pending reads the TEB from the TSD slot; 0 = the old
++ * NtCurrentTeb() (x18) read. Set from env.MADEIRA_EC_MONO_TEB_TSD in Module.cpp ProcessInit. */
++volatile int IosMonoTebTsd = 1;  // C linkage (this extern "C" block): Module.cpp sets it
++extern uint32_t IosTebTsdOffset; // defined in FEXCore Arm64Emitter.cpp
++
+ /* Take this context's pending event, if any. One-shot: the slot moves to state 2
+  * and never fires again for this process, so a mis-detection cannot loop.
+  *
+@@ -272,7 +277,21 @@
+   if (!B) {
+     return 0;
+   }
+-  const uint64_t Context = reinterpret_cast<uint64_t>(NtCurrentTeb()->ProcessEnvironmentBlock);
++  /* ml-erE011: the TEB from the TSD slot (TPIDRRO_EL0 + IosTebTsdOffset, as IosMainImageBase below
++   * and Module.cpp IOSLoadTEB do), not NtCurrentTeb(): that reads x18, which iOS clobbers, and this
++   * runs from CompileBlock (WOW64/IosMonoBridge.cpp made the same change). An empty slot falls back
++   * to NtCurrentTeb(), as IOSLoadTEB does. */
++  const _TEB* Teb = nullptr;
++  if (IosMonoTebTsd && IosTebTsdOffset) {
++    uintptr_t Tpidrro;
++    __asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(Tpidrro));
++    Tpidrro &= ~uintptr_t(7);
++    Teb = *reinterpret_cast<const _TEB* const*>(Tpidrro + IosTebTsdOffset);
++  }
++  if (!Teb) {
++    Teb = NtCurrentTeb();
++  }
++  const uint64_t Context = reinterpret_cast<uint64_t>(Teb->ProcessEnvironmentBlock);
+   if (!Context) {
+     return 0;
+   }
+diff -ru a/FEX/Source/Windows/ARM64EC/Module.cpp b/FEX/Source/Windows/ARM64EC/Module.cpp
+--- a/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 18:27:38.592159199 +0000
++++ b/FEX/Source/Windows/ARM64EC/Module.cpp	2026-11-28 18:29:46.957560141 +0000
+@@ -126,6 +126,7 @@
+  * as IosFfsBypassEnable above. */
+ extern "C" volatile int IosEcPoolFastOut;
+ extern "C" volatile int IosAliasCap;  // fo4-alias-table-1024
++extern "C" volatile int IosMonoTebTsd; // ml-erE011, IosJitAlias.cpp
+ 
+ /* Raw TSD byte offset (from TPIDRRO_EL0 & ~7) of the slot holding the TEB.
+  * Discovered and published by wine's ntdll-unix; imported in ProcessInit.
+@@ -1878,6 +1879,14 @@
+       IosX87Ctx = 0;
+     }
+     LogMan::Msg::EFmt("[x87-ctx] rev=x87-ctx-1 {}", IosX87Ctx ? "on" : "off (MADEIRA_EC_X87_CTX=0)");
++    /* ml-erE011: Mono bridge TEB read. "0" = old x18 read, "1" or unset = TSD slot. */
++    const char* MonoTeb = getenv("MADEIRA_EC_MONO_TEB_TSD");
++    if (MonoTeb && strcmp(MonoTeb, "0") == 0) {
++      IosMonoTebTsd = 0;
++    } else if (MonoTeb && strcmp(MonoTeb, "1") == 0) {
++      IosMonoTebTsd = 1;
++    }
++    LogMan::Msg::EFmt("[mono-teb] ml-erE011 xtajit64 {}", IosMonoTebTsd ? "tsd" : "x18 (MADEIRA_EC_MONO_TEB_TSD=0)");
+     LogMan::Msg::EFmt("[build-id] Module.S iOS paths present (stamp {}) -- alias xlate and sweep "
+                       "gate are compiled in; ExitToX64 FFS bypass {}; EC in-pool fast-out {}",
+                       IosEcAsmIosBuilt, IosFfsBypassEnable ? "ENABLED" : "disabled by MADEIRA_EC_FFS_BYPASS=0",

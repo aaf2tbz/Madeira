@@ -1,0 +1,49 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:31:10.024866932 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:34:44.762579716 +0000
+@@ -12067,6 +12067,19 @@
+     return hr;
+ }
+ static ULONG STDMETHODCALLTYPE device_AddRef(ID3D12Device *This) { return mad_addref((struct mad_obj *)This); }
++/* ml-erE343: a worker that did not stop within its 10 s wait still reads the
++ * device (its locks, gpu_event, the job ring). Freeing it then turned a GPU hang
++ * at teardown into a crash in the worker. On a timeout the device is left
++ * allocated (leaked) and the log says so. env.MADEIRA_D3D12_DEV_LEAK_ON_HANG = 0
++ * frees it anyway, as before. */
++static int mad_dev_leak_on_hang(void) {
++    static int v = -1;
++    if (v < 0) {
++        char e[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_DEV_LEAK_ON_HANG", e, sizeof e);   /* 1/unset: keep (leak) a device whose worker did not stop; 0: free it anyway, as before */
++        v = (n == 1 && e[0] == '0') ? 0 : 1;
++    }
++    return v;
++}
+ static ULONG STDMETHODCALLTYPE device_Release(ID3D12Device *This) {
+     struct mad_device *d = (struct mad_device *)This;
+     LONG n = InterlockedDecrement(&d->refs);
+@@ -12077,14 +12090,23 @@
+         if (d->fence_thread) {
+             InterlockedExchange(&d->fence_quit, 1);
+             SetEvent(d->fence_wake);
+-            WaitForSingleObject(d->fence_thread, 10000);
++            if (WaitForSingleObject(d->fence_thread, 10000) != WAIT_OBJECT_0 && mad_dev_leak_on_hang()) {   /* ml-erE343 */
++                d3d12_log("[madeira-d3d12] ml-erE343 %s: fence worker still running after 10 s (%u job(s) queued, GPU at %llu, committed %lld); "
++                          "the device is kept, not freed\n", d->name, (unsigned)d->nfence_jobs,
++                          (unsigned long long)mad_gpu_completed(d), (long long)d->gpu_serial_committed);
++                return 0;
++            }
+             CloseHandle(d->fence_thread); CloseHandle(d->fence_wake);
+             d->fence_thread = NULL;
+         }
+         if (d->retire_thread) {   /* fence-early: after the fence worker, which feeds it; it drains the ring first */
+             InterlockedExchange(&d->retire_quit, 1);
+             SetEvent(d->retire_wake);
+-            WaitForSingleObject(d->retire_thread, 10000);
++            if (WaitForSingleObject(d->retire_thread, 10000) != WAIT_OBJECT_0 && mad_dev_leak_on_hang()) {   /* ml-erE343 */
++                d3d12_log("[madeira-d3d12] ml-erE343 %s: retire worker still running after 10 s (%u command buffer(s) queued); "
++                          "the device is kept, not freed\n", d->name, (unsigned)d->nretire);
++                return 0;
++            }
+             CloseHandle(d->retire_thread); CloseHandle(d->retire_wake);
+             d->retire_thread = NULL;
+         }

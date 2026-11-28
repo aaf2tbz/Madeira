@@ -1,0 +1,158 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:30:49.537964732 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:31:09.155417830 +0000
+@@ -581,7 +581,27 @@
+  * freed-but-unreused range stays valid during the grace window. */
+ static pthread_mutex_t ios_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+-#define IOS_POOL_LEDGER_MAX 1024
++/* ml-erE020: the ledger and the freelist held 1024 entries each, and a full
++ * table loses pool space for the rest of the session (a range never entered in
++ * the ledger is never reclaimed; a freed range that finds no freelist slot is
++ * never handed out again). The GTA V Epic 0.2.101 log reached 704 freelist
++ * ranges after 36 reclaims, and StarCraft via Battle.net peaked near 700 live
++ * images. Both tables now have 4096 slots. env MADEIRA_POOL_FULL_KEEP=0 keeps
++ * the old cap of 1024 (read once). ios_pool_full_lost counts the bytes the
++ * FULL paths still lose, for the FULL log lines. */
++#define IOS_POOL_TABLE_SLOTS 4096
++static int ios_pool_table_cap( void )
++{
++    static int cap;
++    if (!cap)
++    {
++        const char *e = getenv( "MADEIRA_POOL_FULL_KEEP" );
++        cap = (e && !strcmp( e, "0" )) ? 1024 : IOS_POOL_TABLE_SLOTS;
++    }
++    return cap;
++}
++static size_t ios_pool_full_lost;   /* ml-erE020: bytes lost to a full ledger or freelist */
++#define IOS_POOL_LEDGER_MAX ios_pool_table_cap()
+ struct ios_pool_alloc
+ {
+     size_t off;         /* pool offset */
+@@ -589,10 +609,10 @@
+     void  *peb;         /* allocating pseudo-process; NULL = session/unknown */
+     uint64_t tag;       /* madeira-pool-same-image: image layout fingerprint, 0 = none */
+ };
+-static struct ios_pool_alloc ios_pool_ledger[IOS_POOL_LEDGER_MAX];
++static struct ios_pool_alloc ios_pool_ledger[IOS_POOL_TABLE_SLOTS];
+ static int ios_pool_ledger_count;
+ 
+-#define IOS_POOL_FREE_MAX 1024  /* madeira-pool-same-image: whole poisoned ranges are kept */
++#define IOS_POOL_FREE_MAX ios_pool_table_cap()  /* madeira-pool-same-image: whole poisoned ranges are kept; ml-erE020: 4096 */
+ #define IOS_POOL_REUSE_GRACE_SEC 3
+ /* Darwin madvise: MADV_FREE marks pages volatile; MADV_FREE_REUSE is the
+  * documented cancel. Guard for older SDK headers. */
+@@ -607,7 +627,7 @@
+     int    advised;   /* physical pages returned via MADV_FREE (post-grace) */
+     uint64_t tag;     /* madeira-pool-same-image: layout of the image that held it, 0 = none */
+ };
+-static struct ios_pool_free ios_pool_freelist[IOS_POOL_FREE_MAX];
++static struct ios_pool_free ios_pool_freelist[IOS_POOL_TABLE_SLOTS];
+ static int ios_pool_free_count;
+ 
+ /* ml224: describe a faulting address against the JIT-pool ledger.
+@@ -3303,6 +3323,16 @@
+                     ios_pool_free_count++;
+                     kept += r_size[r];
+                 }
++                if (r < nr)   /* ml-erE020: freelist full, the remaining runs were dropped silently */
++                {
++                    size_t dropped = 0;
++                    int d;
++                    for (d = r; d < nr; d++) dropped += r_size[d];
++                    ios_pool_full_lost += dropped;
++                    dprintf(2, "[jit-pool] freelist FULL — %d executable run(s) 0x%lx bytes of off=0x%lx dropped "
++                            "(0x%lx lost this session)\n", nr - r, (unsigned long)dropped,
++                            (unsigned long)bad.off, (unsigned long)ios_pool_full_lost);
++                }
+                 dprintf(2, "[jit-pool] POISONED range off=0x%lx size=0x%lx cur=0x%x max=0x%x — %s"
+                         " (0x%lx in %d executable runs kept on the freelist)\n",
+                         (unsigned long)bad.off, (unsigned long)bad.size, cur, mx,
+@@ -3397,7 +3427,14 @@
+                 for (k = 0; k < np; k++)
+                 {
+                     below += psz[k];
+-                    if (ios_pool_free_count >= IOS_POOL_FREE_MAX) continue;
++                    if (ios_pool_free_count >= IOS_POOL_FREE_MAX)
++                    {
++                        ios_pool_full_lost += psz[k];   /* ml-erE020: was dropped silently */
++                        dprintf(2, "[jit-pool] freelist FULL — split-pool piece off=0x%lx size=0x%lx dropped "
++                                "(0x%lx lost this session)\n", (unsigned long)poff[k], (unsigned long)psz[k],
++                                (unsigned long)ios_pool_full_lost);
++                        continue;
++                    }
+                     ios_pool_freelist[ios_pool_free_count].off = poff[k];
+                     ios_pool_freelist[ios_pool_free_count].size = psz[k];
+                     ios_pool_freelist[ios_pool_free_count].freed_at = 0;
+@@ -3480,8 +3517,13 @@
+             ios_pool_ledger[ios_pool_ledger_count].tag  = tag;  /* madeira-pool-same-image */
+             ios_pool_ledger_count++;
+         }
+-        else dprintf(2, "[jit-pool] ledger FULL — range off=0x%lx will never be reclaimed\n",
+-                     (unsigned long)off);
++        else
++        {
++            ios_pool_full_lost += alloc_size;   /* ml-erE020 */
++            dprintf(2, "[jit-pool] ledger FULL (%d) — range off=0x%lx size=0x%lx will never be reclaimed "
++                    "(0x%lx lost this session)\n", IOS_POOL_LEDGER_MAX, (unsigned long)off,
++                    (unsigned long)alloc_size, (unsigned long)ios_pool_full_lost);
++        }
+     }
+ 
+     pthread_mutex_unlock( &ios_pool_lock );
+@@ -14321,7 +14363,7 @@
+          * purged here: laggard exit threads may still run this range during
+          * the grace window. */
+         {
+-            size_t r_off[16], r_size[16];
++            size_t r_off[16], r_size[16], put_bytes = 0;   /* ml-erE020: bytes actually put */
+             int r, nr = 1, put = 0;
+ 
+             r_off[0] = off;
+@@ -14332,10 +14374,20 @@
+             for (r = 0; r < nr; r++)
+                 if (ios_pool_free_put( ios_pool_freelist, &ios_pool_free_count, IOS_POOL_FREE_MAX,
+                                        r_off[r], r_size[r], time( NULL ), ios_pool_range_clean ))
++                {
+                     put = 1;
+-                else dprintf(2, "[jit-pool] freelist FULL — leaking range off=0x%lx size=0x%lx\n",
+-                             (unsigned long)r_off[r], (unsigned long)r_size[r]);
+-            if (put) { total += size; ranges++; }
++                    put_bytes += r_size[r];
++                }
++                else
++                {
++                    ios_pool_full_lost += r_size[r];   /* ml-erE020 */
++                    dprintf(2, "[jit-pool] freelist FULL (%d) — leaking range off=0x%lx size=0x%lx "
++                            "(0x%lx lost this session)\n", IOS_POOL_FREE_MAX, (unsigned long)r_off[r],
++                            (unsigned long)r_size[r], (unsigned long)ios_pool_full_lost);
++                }
++            /* ml-erE020: count what went on the list, not the whole range (the
++             * RECLAIM line over-reported when runs were dropped) */
++            if (put) { total += put_bytes; ranges++; }
+         }
+ 
+         /* Remove ledger entry (swap-with-last). */
+diff -ru a/tests/host/check-pool-low-images.py b/tests/host/check-pool-low-images.py
+--- a/tests/host/check-pool-low-images.py	2026-11-28 18:31:38.701862338 +0000
++++ b/tests/host/check-pool-low-images.py	2026-11-28 18:31:38.705831172 +0000
+@@ -74,6 +74,7 @@
+ struct ios_pool_alloc { size_t off, size; void *peb; uint64_t tag; };
+ static struct ios_pool_free ios_pool_freelist[IOS_POOL_FREE_MAX];
+ static struct ios_pool_alloc ios_pool_ledger[IOS_POOL_LEDGER_MAX];
++static size_t ios_pool_full_lost;   /* ml-erE020 */
+ static int ios_pool_free_count, ios_pool_ledger_count, ios_pool_last_alloc_reused;
+ static __thread int ios_pool_last_same_image;
+ static size_t jit_pool_offset, ios_jit_hole_off_eff, ios_jit_hole_end_eff;
+diff -ru a/tests/host/check-pool-placement.py b/tests/host/check-pool-placement.py
+--- a/tests/host/check-pool-placement.py	2026-11-28 18:31:38.691610115 +0000
++++ b/tests/host/check-pool-placement.py	2026-11-28 18:31:38.700029033 +0000
+@@ -71,6 +71,7 @@
+ struct ios_pool_alloc { size_t off, size; void *peb; uint64_t tag; };
+ static struct ios_pool_free ios_pool_freelist[IOS_POOL_FREE_MAX];
+ static struct ios_pool_alloc ios_pool_ledger[IOS_POOL_LEDGER_MAX];
++static size_t ios_pool_full_lost;   /* ml-erE020 */
+ static int ios_pool_free_count, ios_pool_ledger_count, ios_pool_last_alloc_reused;
+ static __thread int ios_pool_last_same_image;
+ static size_t jit_pool_offset, ios_jit_hole_off_eff, ios_jit_hole_end_eff;

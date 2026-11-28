@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engine fixes batch 2</title>
+<style>:root{--bg:#fff;--fg:#1d1d1f}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1c1c1e;--fg:#f2f2f7}}:root[data-theme="dark"]{--bg:#1c1c1e;--fg:#f2f2f7}body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:16px;max-width:760px}a{color:inherit}code{word-break:break-all}li{margin:.3em 0}</style></head><body>
+<h1>Engine fixes batch 2</h1>
+<p>Sixteen Madeira 0.2.180 engine-review patches for the build thread. Each folder holds the patch as <code>&lt;name&gt;/&lt;name&gt;.txt</code> (rename it to <code>.patch</code> and apply with <code>patch -p1</code> from the Madeira root), plus <code>README.md.txt</code>, <code>REVIEW.md.txt</code> and any host-test files. Checksums are in <code>SHA256SUMS.txt</code>.</p>
+<p><b>Apply order</b>, after the 12 batch 1 patches. All 28 were checked together on pristine 0.2.180 with no rejects:</p>
+<ol>
+<li>batch1-host-test-fixes: test fixtures only. It repairs the 6 host tests batch 1 broke; afterwards all 393 scripts exit 0.</li>
+<li>fex-ios-apply (E282): the iOS FEXCore build now runs apply.sh, and the CI cache key hashes fex-patches.</li>
+<li>respawn-busybox (E037): busybox children no longer trip the respawn guard (tModLoader).</li>
+<li>segv-loop-addr (E035)</li>
+<li>pool-full-keep (E020)</li>
+<li>iat-sync-snapshot (E034)</li>
+<li>diag-log-limits (E008, E148)</li>
+<li>xprobe-pe-block-checked (E007): rebuild ntdll-unix and DXMT together.</li>
+<li>vdcfg-path-default (E115): changes the default for every game. Needs a golden-games pass.</li>
+<li>mono-teb-tsd (E011)</li>
+<li>d3d9-cube-volume-last-row (E054)</li>
+<li>dxmt-present-pso-check (E052)</li>
+<li>lazy-fail-log (E133)</li>
+<li>rs-heap-flags (E056): rebuild both the PE and unix sides.</li>
+<li>dev-worker-leak (E343)</li>
+<li>child-devref (E342): applies only after dev-worker-leak.</li>
+</ol>
+<p>No patch was written for E045 (outdated), E003 (not an emulator gap; lead sent to the Zomboid thread) or E017 (moot with one session per run).</p>
+<p>New keys, all with "0" restoring the old behaviour: MADEIRA_RESPAWN_BUSYBOX, SEGV_LOOP_ADDR, POOL_FULL_KEEP, IAT_SYNC_SLOT_CHECK, LOG_LONG_LINES, SRV_QUEUES_ALL, XP_PE_SAFE, EC_MONO_TEB_TSD, D9_SUBRECT_LAST_ROW, DXMT_PRESENT_PSO_CHECK, D3D12_LAZY_FAIL_LOG, D3D12_RS_HEAP_FLAGS, D3D12_DEV_LEAK_ON_HANG, D3D12_CHILD_DEVREF. VDCFG_PATH changes its default to 1. Regenerate the ConfigCatalog.</p>
+</body></html>
+
+</body></html>

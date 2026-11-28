@@ -1,0 +1,107 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:34:57.136930812 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 18:35:06.631183707 +0000
+@@ -406,6 +406,7 @@
+ struct ios_storm_end { void *peb; int status; };
+ static struct ios_storm_end ios_storm_end_args[8];   /* no malloc on the Mach exception thread; a few at a time at most */
+ static unsigned ios_storm_end_next;
++static void ios_xp_pe_forget( void *peb );   /* ml-erE007, below */
+ 
+ static void *ios_storm_end_thread( void *arg )
+ {
+@@ -439,6 +440,7 @@
+     }
+     wine_log_write( "[redeliv] ending only the Windows process %s (peb=%p, master socket %d): the app and the other processes keep running "
+                     "rev=storm-end", name, a.peb, fd );
++    ios_xp_pe_forget( a.peb );   /* ml-erE007 */
+     ios_fdt_note_close( fd, "exit-master-storm", a.peb );
+     close( fd );
+     ios_child_slot_exited( a.peb );
+@@ -2025,6 +2027,45 @@
+ static struct { uint64_t tid; uint32_t wtid; char role[6]; } ios_xp_roles[32];
+ static volatile int ios_xp_nroles;
+ static pthread_mutex_t ios_xp_role_lock = PTHREAD_MUTEX_INITIALIZER;
++/* ml-erE007: the block is a static inside madeira_d3d12.dll of ONE pseudo-process.
++ * Remember which (its PEB), copy it with the checked ios_ts_read instead of
++ * memcpy, and forget it (and the role table, which only madeira-d3d12 fills)
++ * when that process exits, so a stale pointer is neither read nor written nor
++ * keeps DXMT's cap pacing off (ios_fps_cap_dxmt_pace). MADEIRA_XP_PE_SAFE, read
++ * once: "1" or unset = this; "0" = the old plain memcpy and no forgetting. */
++static volatile uint64_t ios_xp_pe_owner;
++static int ios_xp_pe_safe( void )
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_XP_PE_SAFE" );
++        if (e && !strcmp( e, "0" )) on = 0;
++        else if (e && !strcmp( e, "1" )) on = 1;
++        else on = 1;   /* default: new behaviour */
++    }
++    return on;
++}
++/* MadeiraCtl op 5 (winemetal_unix.c), on the publishing process's own thread */
++void ios_xp_pe_publish( uint64_t ptr, uint64_t len )
++{
++    ios_xp_pe_block = 0;
++    ios_xp_pe_len = len;
++    ios_xp_pe_owner = (uint64_t)(uintptr_t)ios_jit_current_peb();
++    ios_xp_pe_block = ptr;
++}
++/* process exit (process_exit_wrapper, storm-end): drop the block if this PEB published it */
++static void ios_xp_pe_forget( void *peb )
++{
++    uint64_t b = ios_xp_pe_block;
++    if (!peb || !ios_xp_pe_safe() || ios_xp_pe_owner != (uint64_t)(uintptr_t)peb) return;
++    ios_xp_pe_owner = 0;
++    if (b) __sync_bool_compare_and_swap( &ios_xp_pe_block, b, 0 );
++    pthread_mutex_lock( &ios_xp_role_lock );
++    ios_xp_nroles = 0;
++    pthread_mutex_unlock( &ios_xp_role_lock );
++    wine_log_write( "[xp] ml-erE007 counter block 0x%llx of peb %p dropped: its process ended", (unsigned long long)b, peb );
++}
+ void ios_xp_set_role( int role, uint64_t wtid )
+ {
+     uint64_t tid = 0; int i, n;
+@@ -3541,7 +3582,17 @@
+         /* process counters + PE counters */
+         memset( &ru, 0, sizeof(ru) );
+         ru_rc = proc_pid_rusage( getpid(), 6, &ru );
+-        if (ios_xp_pe_block && ios_xp_pe_len >= sizeof(pe)) { memcpy( &pe, (void *)(uintptr_t)ios_xp_pe_block, sizeof(pe) ); }
++        if (ios_xp_pe_block && ios_xp_pe_len >= sizeof(pe))
++        {
++            uint64_t b = ios_xp_pe_block;
++            if (!ios_xp_pe_safe()) memcpy( &pe, (void *)(uintptr_t)b, sizeof(pe) );
++            else if (!ios_ts_read( b, &pe, sizeof(pe) ))
++            {   /* ml-erE007: not readable any more: drop it, so nothing below reads or writes through it */
++                memset( &pe, 0, sizeof(pe) );
++                if (__sync_bool_compare_and_swap( &ios_xp_pe_block, b, 0 ))
++                    wine_log_write( "[xp] ml-erE007 counter block 0x%llx unreadable: dropped", (unsigned long long)b );
++            }
++        }
+         else memset( &pe, 0, sizeof(pe) );
+         if (!ru_rc && have_ru)
+         {
+@@ -6444,6 +6495,7 @@
+         void *dead_peb = ios_proc_sockets[i].peb;
+         wine_log_write("[Wine ntdll/server] process_exit_wrapper(%d): closing child fd_socket=%d",
+                        status, ios_proc_sockets[i].fd);
++        ios_xp_pe_forget( dead_peb );   /* ml-erE007 */
+         /* ml987: hand back the fixed-base main image BEFORE the socket closes.
+          * NtUnmapViewOfSection needs a live server connection, and this is the
+          * last moment we have one while still on the owning process's thread. */
+diff -ru a/dxmt/src/winemetal/unix/winemetal_unix.c b/dxmt/src/winemetal/unix/winemetal_unix.c
+--- a/dxmt/src/winemetal/unix/winemetal_unix.c	2026-11-28 18:34:57.146207189 +0000
++++ b/dxmt/src/winemetal/unix/winemetal_unix.c	2026-11-28 18:34:57.202525901 +0000
+@@ -8347,8 +8347,9 @@
+     break;
+   }
+   case 5: {   /* ml1128: the PE counter block the probe samples */
+-    extern volatile uint64_t ios_xp_pe_block, ios_xp_pe_len;
+-    ios_xp_pe_len = a->len; ios_xp_pe_block = a->ptr;
++    /* ml-erE007: ntdll records the publishing process with the block, so its exit can drop it */
++    extern void ios_xp_pe_publish(uint64_t ptr, uint64_t len);
++    ios_xp_pe_publish(a->ptr, a->len);
+     a->ret = 1;
+     break;
+   }
