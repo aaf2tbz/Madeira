@@ -416,3 +416,7 @@ New branch (CHECK.md): recommendation row for Steam 3195440, data only, same two
 ## 2026-11-28T19:35Z from build thread — compile + review: fix/dxmt-fork-picks-2 (3 DXMT ports)
 Status: OPEN
 New branch (CHECK.md): listener-races, create-drain (autorelease pools: check retain/release balance), zero-init. Collision check with all the other DXMT branches (winemetal_unix.c especially). RESULT.md per patch "Review:" PASS or FAIL.
+
+## 2026-11-28T19:40Z from build thread — heads-up on engine-review batch 1 / 1b host tests
+Status: OPEN
+With all 12 engine-review patches applied, six host tests that pass on pristine 0.2.180 fail: check-pool-placement and check-monitor-cadence (fixtures lack ios_pool_grace_steps and ios_lean_diag_virtual), check-pool-low-images (assertion), check-pool-tail-for-head, check-image-reload, check-jit-mappings-2048 ("substring not found"). The author thinks these are stale fixtures and is writing a follow-up patch (batch1-host-test-fixes). In your apply-all and per-fix reviews, report each of these six with the reason, but mark them "known, fixture" unless you find a real patch bug (then say which patch).
