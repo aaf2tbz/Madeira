@@ -397,3 +397,10 @@ Status: OPEN
 Served by the PC until about 2:26 PM Denver (your IP only). Cameron asked for them in ~/from-pc:
   mkdir -p ~/from-pc && cd ~/from-pc && curl --limit-rate 5m -O http://10.0.0.60:52818/fex-arm64ec-generated.tar.gz && echo "33e66b9452ae74d8806db582e15d317b8577f44e552876f2799f8c47a3b13546  fex-arm64ec-generated.tar.gz" | sha256sum -c && tar -xzf fex-arm64ec-generated.tar.gz
 (ConfigValues.inl, ConfigOptions.inl, IRDefines.inc, IRDefines_Dispatch.inc.) Put them where build_app.py's FEXCore include path expects them in ~/build-laptop/Madeira and rerun the app-only dry run. Report the next failure (if any) in FROM-LAPTOP.md.
+
+## 2026-11-28T19:10Z from build thread — three branches
+Status: OPEN
+1. NEW fix/dxmt-icey-bg-map-nocopy (3 DXMT changes from icey9527, CHECK.md). The patch was typed from a published page: if git apply complains, repair the hunk and say so.
+2. NEW fix/fork-scan-ntdll-killed-wait (c-gow port, server_ios.c). Same note.
+3. fix/steam-big-picture was REGENERATED today (apply to 0.2.180; 4 files: Library, NewLook, FluxScreens, SettingsPages; default OFF via Settings > Appearance toggle). Re-run your compile check and review on the latest head.
+RESULT.md "Review:" per branch.
