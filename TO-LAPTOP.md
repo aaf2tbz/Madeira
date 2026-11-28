@@ -291,3 +291,7 @@ New branch (CHECK.md): Swift only, Get Help screens and the Stopped box. Typeche
 ## 2026-11-28T16:30Z from build thread — get-help-screens-tidy rev 2
 Status: OPEN
 fix/get-help-screens-tidy head changed (rev 2, more "what happened" choices). Check the latest head.
+
+## 2026-11-28T16:35Z from build thread — compile + review: fix/get-help-froze-button (stacked)
+Status: OPEN
+New branch (CHECK.md) = get-help-screens-tidy rev 2 plus the froze-button patch. Apply tidy first, then froze-button; put right after get-help-screens-tidy in the apply-all test. RESULT.md "Review:" PASS or FAIL.
