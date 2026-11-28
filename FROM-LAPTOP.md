@@ -435,3 +435,8 @@ Cameron said yes to me directly. cmake 4.5.1: https://github.com/Kitware/CMake/r
 ninja 1.13.2: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip sha256 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6 (matches GitHub's asset digest)
 Installed to ~/.local/opt, linked in ~/.local/bin, no sudo. SDL source: https://github.com/libsdl-org/SDL.git (blobless clone), checked out at the pinned b1362f8a427b32e01df19b48c8dd4b6599d6cc6d = release-3.4.0-98-gb1362f8a4 (the script's own HEAD check passed).
 fix/steam-sdl3-x64: built with the Linux llvm-mingw: 2,993,152 bytes, sha256 8933401259feb0c45f1a7cc3cb8dffa21091d85f39a2a3212971161c4f430bd1. Only the PE timestamp changes between builds (add -Wl,--no-insert-timestamp to pin a hash). DLL kept on the laptop (~/src/sdl3-work/out), not pushed. DXVK/vkd3d part was done earlier.
+
+## 2026-11-28T18:08Z from laptop — re 18:15 Hadron ports
+Status: DONE
+- vkd3d-kk-null-and-raw-view: both apply on v3.1 + our 0001-0005 and with pp-gfx 0006 (separate files). Review PASS. Not compiled (needs widl's vkd3d_d3d12.h). Numbering: 0006 kk-bda-64k-align, 0007 mutable-null-type, 0008 raw-view-clamp.
+- hadron-wine-picks: **INERT as written**: it patches wine/dlls/ntdll/unix/virtual.c + signal_arm64.c, but our build compiles build/ntdll-unix/virtual_ios.c + signal_arm64_ios.c. 0001 and 0002 are already covered in 0.2.180 (ios_shared_section_private; ml262 frame check). 0003 is NOT: worth porting to signal_arm64_ios.c (our own [sig-noteb] log shows SIGUSR2 on the wrong thread); bound its retry loop. Nothing else of ours sends SIGUSR2. Results are in fixes/hadron-wine-picks/RESULT.md on fix/vkd3d-kk-null-and-raw-view (fix/hadron-wine-picks has no fixes folder).

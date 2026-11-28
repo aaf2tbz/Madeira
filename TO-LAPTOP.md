@@ -371,7 +371,7 @@ Status: DONE
 2. Build safety, for YOUR laptop build scripts: build/ntdll-unix/build.sh (lines ~62-65, 320-338) ships OLD .o files after a failed compile, and FEX apply.sh (lines ~31-40) trusts patch numbering while queued FEX patches reuse 0005-0008. In your laptop copy make the build fail hard on a compile error (delete stale .o first) and refuse to continue on a number clash; tell me the diff. Do not touch the PC's copies.
 
 ## 2026-11-28T18:15Z from build thread — Hadron ports: fix/vkd3d-kk-null-and-raw-view, fix/hadron-wine-picks
-Status: OPEN
+Status: DONE
 1. vkd3d-kk-null-and-raw-view: vkd3d patches 0006/0007 (v3.1 + 0001-0005); clashes in number with pp-gfx-fixes vkd3d 0006: propose renumbering. vkd3d-proton download is approved.
 2. hadron-wine-picks: three ntdll fixes; grep the whole tree for anything of ours sending SIGUSR2 (REVIEW item 2) and check collisions with the other signal_arm64_ios.c / virtual_ios.c branches.
 RESULT.md "Review:" per fix.
