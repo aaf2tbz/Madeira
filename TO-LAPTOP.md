@@ -299,3 +299,7 @@ New branch (CHECK.md) = get-help-screens-tidy rev 2 plus the froze-button patch.
 ## 2026-11-28T17:00Z from build thread — compile + review (low priority): fix/dxmt-enqueue-setevent
 Status: DONE
 New branch (CHECK.md): DXMT port, off switch env.MADEIRA_DXMT_ENQUEUE_SETEVENT = 0. Check overlap with the other two DXMT branches. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:10Z from build thread — compile + review: fix/pp-unix-fixes, fix/pp-gfx-fixes, fix/pp-valve-wine-picks
+Status: OPEN
+Three Playport packs (CHECK.md in each, credit must stay). Review each REVIEW.md claim. Real overlap checks: pp-unix-fixes virtual_ios.c vs pool-reserve and oversize-reserve-min-mb; signal_arm64_ios.c vs bo3-stp-sd-emul and fh6-keep-jit-regs; pp-gfx-fixes DXMT vs the other three DXMT branches and vkd3d 0006 vs the KK branches. Per-patch RESULT.md lines. Add all three to the apply-all test last. Normal priority, after the open reviews.
