@@ -35,3 +35,5 @@ A clear the next pass can't absorb now becomes its own encoder instead of being 
 
 ## Collisions
 Applied after all of them in my apply-all test is the next step; within these 12 none collide, and in virtual_ios.c / madeira_d3d12.c they sit away from pool-reserve, oversize-reserve-min-mb, pp-unix-fixes, d3d12-residency-noop, cyberpunk-newbuffer-probe and d3d12-dual-source-mrt hunks (checked by line ranges only).
+
+## Checked: the d3d9 code reads MADEIRA_D9_TEXMEM_FULL (=0 is the off switch); BATCH-README's MADEIRA_D9_TEXMEM_HALF is only out of date.
