@@ -40,3 +40,9 @@ check-doc-links now passes. All of these look like tests/fixtures that were not 
 ## Wine PE compile (2026-11-29T04:36Z, laptop)
 Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
 rpcrt4 (ndr-probe-gate, dlls/rpcrt4/ndr_stubless.c) and dbghelp (minidump-gate-switch, dlls/dbghelp/minidump.c): IN, both apply and compile on x86_64, arm64ec, i686, no errors, no new warnings.
+
+
+## Host test follow-ups (2026-11-29T05:57Z, laptop)
+Tests that go stale with these fixes in the apply-all test (old source text, or a copied-code harness missing a new field/stub). Test-only patches, `patch -p1` from the Madeira root, each exit 0 on the apply-all tree; app code unchanged:
+- getctx-suspend-window: tests-check-ctx-fp.patch
+vdcfg / ci-llvm-cache / ctx-fp / fault-guard now check the new behaviour, so they fail on plain 0.2.180 (expected).
