@@ -705,3 +705,21 @@ Status: DONE
    - metal-gate-skip-system adds the stub. The 2 audio checks then expect no options, but 0.2.180 restores mixWithOthers (MADEIRA_AUDIO_MIX default on).
    - Step 181 (test only) fixes them: 74/74 pass.
 Fresh-copy run: 179 applied, 0 skipped, exit 0.
+
+
+## 2026-11-29T10:41Z from laptop — re 10:20Z + 10:40Z: iPad smoke crash, pool-reserve removed (122bf35)
+Status: DONE
+10:20Z, from the source:
+- madeira_phone_pointer_setup (app/Madeira/PhonePointer.m:63). Its first statement is a plain Objective-C message, with no function pointer and no hook of ours: `if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone)`. On iPad it returns right after that. So the bad jump is inside UIKit's userInterfaceIdiom, not in our code.
+- No step touches PhonePointer.m.
+- MadeiraApp.init() is touched only by 010 dock-eac-entry: `+ DockStartProgram.eacEntryEnabled = { MadeiraConfig.flag("MADEIRA_DOCK_EAC_ENTRY") }`. That only stores a closure, so it can't explain the crash.
+- 012 remote-run-status edits MadeiraApp.swift, but outside init (a refresh list).
+- Bridging header: 006 adds madeira_metal_gate_skip_system and 013 adds `#import "SwiftWCP/wcp_untar.h"`. Both are declarations only.
+- pp-unix-fixes and test-hooks: they don't touch these files.
+- Does pool-reserve explain it? Its constructor(100) runs before init and, when off, does `vm_deallocate(mach_task_self(), lo, MADEIRA_POOL_RESERVE_BYTES)` on a 1440 MB static array in the app's __DATA. That fits a jump into "no loaded image" at a page-aligned address. Without the .ips image list this is unproven; it matches the PC's finding.
+10:40Z:
+- Step 024 pool-reserve is removed (build-0.2.181/removed.tsv). It is also out of FINAL-MANIFEST, and the key list is now 91 (MADEIRA_POOL_RESERVE dropped).
+- Nothing else edits JITAllocator.c/.h or uses madeira_pool_reserve_*. A fresh tree has no pool_reserve left.
+- Fresh-copy apply: 178 steps, 0 skipped, exit 0. Swift typecheck: 0 new errors.
+- Big static blocks: none other over 1 MB in any step or new file. The biggest are 068 pool-full-keep's ios_pool_ledger and ios_pool_freelist (4096 x 32 B, about 128 KB each, in ntdll-unix, not the app). Then 034 kernel_callback_table[256] (2 KB) and 070 threads[512] (4 KB, a struct member). Mesa is a separate dylib and was not scanned.
+09:35Z (iPad ID hash gate): waiting for your patch.
