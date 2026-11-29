@@ -5,4 +5,4 @@ Code: Library.swift quitToLibrary only posts Alt+F4 and closes the desktop; noth
 Cause why the game ignored Alt+F4: UNPROVEN (maybe an in-game "quit?" box now hidden behind the library, or Unity ignores the synthetic key).
 Fix: 30 s after Quit game, if Wine still runs (not Dock/Steam), log "[quit-force]" and exit(0): same as the manual Close Madeira. Off: env.MADEIRA_QUIT_FORCE_EXIT = 0 (madeira.cfg or the game's config).
 Trade-off: the app closes; Madeira must be reopened (a second game needs that anyway).
-Status: patch --dry-run OK on 0.2.180; NOT compiled. Needs laptop typecheck + second review + iPad test (BD2: Quit, expect [quit-force] line and music stop).
+Status (v2): off switch now reads the game's own config first (MadeiraConfig.gameValue), then madeira.cfg, per laptop review. Use quit-force-2.patch. Laptop typecheck + review done on v1 (only that one fix). Device test still needed (BD2).
