@@ -1,6 +1,6 @@
-# Laptop status, 2026-11-29T09:46Z (UTC)
+# Laptop status, 2026-11-29T10:35Z (UTC)
 
-Now: Idle. 08:15Z job done (fix/build-0.2.181 0feef8b).
+Now: 10:20Z/10:40Z: iPad crash analysis + remove pool-reserve
 
 Finished since last update:
 - 0
@@ -9,19 +9,19 @@ Finished since last update:
 - 1
 - 5
 - Z
-- :
 -  
+- d
 
-Left in the queue (47):
-- P
-- C
-- :
--  
-- p
-- u
-- l
-- l
--  
+Left in the queue (49):
+- 1
 - 0
+- :
+- 2
+- 0
+- Z
+-  
+- r
+- e
+- p
 
 Blocker: 
