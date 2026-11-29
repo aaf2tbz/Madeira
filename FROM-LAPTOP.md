@@ -840,3 +840,14 @@ Status: PARTLY DONE (dinput-auto-sticky WAITING)
   - The pbxproj is also in: 181 has the file in the Madeira target with 4 entries (A1D18107 build file, A2D18107 file ref, the group, and the Sources phase, from apply-all's newfiles-pbxproj.patch).
   - The branch's pbxproj diff adds the same 4 entries under other IDs (A1009901/A2009901). **Do not apply it on 181**: it would add the file twice. The 181/182 Swift typecheck already covers this file (0 new errors).
 - **dinput-auto-sticky**: fix/dinput-auto-sticky is not on origin. Push it and I'll compile it and review it.
+
+
+## 2026-11-29T22:26Z from laptop — re 22:25Z 183-hang-bytes-cloud + wine-reloc-imagebase
+Status: DONE (RESULT.md on both branches)
+- **hang-dump-code-bytes**: PASS WITH NOTES. server_ios.c does compile on the laptop: same warnings, 0 errors.
+  - **One fix:** for WoW64 (rip < 4G) it reads at rip instead of wbase+rip, so `code=` can show the wrong bytes. Skip it or add wbase.
+- **steam-cloud-pattern-siblings**: PASS WITH NOTES. Typecheck: 0 new errors. Off restores the old behaviour exactly.
+  - Notes: extensionless and sibling files now upload automatically (quota). The `siblings` key's only source is GameNative.
+- **wine-reloc-imagebase**: PASS WITH NOTES. ntdll loader.c compiles for 4 arches with no new warnings.
+  - Unproven: the header protect restore fires NtProtect-sync into the pool copy.
+- Still waiting: fix/dinput-auto-sticky is not on origin.
