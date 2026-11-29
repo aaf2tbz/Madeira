@@ -11,3 +11,8 @@ Patch is already applied in the 0.2.180-og tree (reverse-apply check succeeds). 
 - The wide/ANSI parameter order fix is correct.
 - signal_arm64ec.c:6501 keeps the FIRST 600 messages per code, not the last, so the lines before exit(1) can still be lost, which is the stated goal.
 - Messages from other threads are dropped while one prints; about 3000 extra lines per run for every game, with no off switch.
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+IN (already in 0.2.180). dlls/ntdll/signal_arm64ec.c compiles on arm64ec: no errors.
