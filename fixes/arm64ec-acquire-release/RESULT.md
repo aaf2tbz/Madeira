@@ -15,3 +15,8 @@ The Wine tree itself was not built.
 - The C_ASSERT size check of the x86 branch is gone for ARM64EC (the generic branch never had it): fine.
 - No run-time off switch (header macros): reverting is the off switch, as README says. The whole Wine ARM64EC side must be rebuilt for it to take effect.
 - That any game is helped is unproven.
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+IN: applies to include/winnt.h. Checked the effect: on arm64ec the plain-load x86 macros are now skipped and __atomic acquire/release is used (right for ARM memory order). Compiled ntdll signal_arm64ec.c, loader.c, sync.c, heap.c and kernelbase/sync.c on arm64ec and x86_64: no errors, no new warnings. Note: a header change, so every arm64ec PE dll must be rebuilt for it to take effect everywhere.
