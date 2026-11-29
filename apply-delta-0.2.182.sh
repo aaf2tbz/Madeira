@@ -30,8 +30,8 @@ while IFS=$'\t' read -r n file fix off; do
   off_=$(grep -oE 'offset -?[0-9]+' <<<"$out" | sort -u | tr '\n' ' ' || true)
   say "ok $n $fix ${off_:+($off_)}  [off: $off]"
 done < "$B/steps.tsv"
-# wine-linux ships tools/obelisk/*.sh; patch does not always keep the executable bit.
-chmod +x "$ROOT"/tools/obelisk/*.sh 2>/dev/null || true
+
+
 # Version 0.2.182 / build 182 (so KravaSigner sees a new build). Every target's setting, whatever it was.
 pbx="$ROOT/app/Madeira.xcodeproj/project.pbxproj"
 sed -i.bak -E 's/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = 0.2.182;/; s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = 182;/' "$pbx" && rm -f "$pbx.bak"
