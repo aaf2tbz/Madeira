@@ -22,3 +22,14 @@ Checked on the Linux laptop against 0.2.180-og.
 - shared-setup-show-all: PASS. Shows launch arguments (with a trust warning), settings and switches; the config goes through a plain-key filter (I checked every ConfigCatalog key and the recommended lists: all pass it, none would be dropped); dropped lines are logged.
 - onboarding-translate: PASS. L() on the helper strings; "Pair on this %@" needs that key in xcstrings (it is in the patch).
 - ConfigCatalog entries for the 8 flags are still missing (as CHECK says).
+
+
+## app-review-bugs-all-2 (2026-11-29T06:04Z, laptop rebase)
+REPLACES app-review-bugs-all.patch. Base: 0.2.180 + get-help-screens-tidy + get-help-froze-button (apply those two first; `patch -p1` from the Madeira root). Applies clean there.
+What changed against rev 1: only the stopped-offer-checks part, which collided with the Get Help pair:
+- noWindow is added at the end of GetHelpTarget; the offer passes cause: (stopped-smart) and noWindow:.
+- The alert text: stopped-smart's own cause sentence first, else "It stopped before its window opened..." when no window showed, else the old text.
+- gameStarting() and its LogTrail call are DROPPED: the Get Help pair's sessionStarted() already drops a leftover offer when the next game starts (this was the "stopped-box duplicate" in the earlier review).
+- offerChecks / isInstaller (the installer skip) kept as in rev 1.
+Checks: whole-app typecheck clean (Squeeze baseline only); check-get-help exit 0.
+Test follow-ups (test-only): tests-check-game-setup-share.patch (the harness compiles GameSetupShare.swift alone: a MadeiraConfig.flag stand-in for shared-setup-show-all), tests-check-run-status.patch (VoiceOver label now "Stopped last time. Why this rating" after a stop, badge-after-stop). Both exit 0. check-translations fails on plain 0.2.180 as well (not from this fix).
