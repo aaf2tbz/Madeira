@@ -27,3 +27,7 @@ Real overlaps (same file): kk_bo.c (oom-guard + Playport 0013: different hunks, 
 
 ## Laptop fix (2026-11-29T05:44Z): kosmickrisp-ios-0011-oom-kernel-panic-guard-2.patch
 REPLACES 0011 (same patch, one line): `if (used >= limit || size_B > limit - used)`. With uint64, once used passed 95% the old `limit - used` wrapped to a huge value and the guard let every allocation through. Applies on Mesa 26.3.1 + build/mesa-ios/patches + 0010 (offset 33). Compile: pending the laptop's iOS Mesa build.
+
+
+## Compile (2026-11-29T05:47Z, laptop): PASS
+The laptop now builds KosmicKrisp for iOS (build/mesa-ios/build-kosmickrisp.sh, Mesa 26.3.1 + build/mesa-ios/patches; host tools on LLVM 18; iOS side clang 21 + xtool ld64.lld through an xcrun stand-in). With 0010 + 0011 rev 2 applied on top: libvulkan_kosmickrisp.dylib builds and links, no errors, no warnings in kk_bo.c / kk_device_memory.c. Not device-tested.
