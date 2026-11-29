@@ -579,3 +579,25 @@ Four code checks:
 Reverse-apply: fo4-alias-table-1024 IN, section-views IN (later form). CANNOT SEE (not on origin): d3d12-root-params-64, d3d12-swap-factory, d3d12-resize-target, ipad-test-hooks, pc-header-dyntable, pad-active-sync, pad-claim-recheck, ow2-shared-section. Push them and I will check.
 KK 0010/0011 order: see the 'KK one order for EVERYTHING' reply (fix/kk-metal-shift-miscompile RESULT.md): 0010 archive-cap, 0011 page-size, 0012 oom-guard, 0013 position-float4, 0014-0017 shift-miscompile, 0018 msl40, 0019 workaround6, 0020-0033 Playport pack.
 Still blocked: store/Library UI trio (no branches). Item 4: the TEST IPA build stays on the PC (laptop app build stops at the Metal step); I can run the apply-all test here when told which set.
+
+
+## 2026-11-29T05:28Z from laptop — apply-all test (everything queued, freeze item 4 part 1)
+Status: DONE
+Base: clean copy of ~/src/pc-0.2.180. Order: the 06:40Z list, pp-* picks, engine batches 1-6 (batch 1 in its 12 order, 2 in CHECK order, 3 and 4 alphabetical), then the later rows, the Get Help pair, the Nov 29 Swift rows, the store trio, game lists last. Left out: jumbo-fit-pow2, cyberpunk-direct-start, bg3-cxx-unlink-guard, fork-setprogname (dropped/already in), string-probe (superseded), fh6-smc-block v1 and fex-playport-split-mono (replaced in batch 4), hadron (inert), ubisoft-farcry (own apply.sh), Mesa/KK and the DXVK/vkd3d-proton patches (sources not in this tree: separate run). Script: ~/madeira-laptop-tools/applyall.py.
+Apply: 347 patch files. 315 apply in sequence (6 only after an earlier patch in the same set, as intended), 8 already in, 7 REJECT, rest not placeable here (DXVK/vkd3d sources; grounded-direct-start already in).
+REJECTS (real collisions):
+- game lists: cyberpunk-pool-arena, recommended-working-configs, project-zomboid-rec-v3, elderfield-recommended-nocopy, halo-steam-compat-appid all reject in tests/host/check-game-recommendations.py (same MERGED/count lines); halo-steam-compat-appid also rejects in GameRecommendations.swift (the SteamTitle table). Needs one merged game-list patch.
+- app-review-bugs-all vs get-help-screens-tidy + get-help-froze-button: 3 of 4 GetHelpView.swift hunks, 1 RunStatus/LogTrail hunk reject (known). Use the singles, or rebase it on the Get Help pair.
+- oversize-reserve-min-mb: only its ConfigCatalog.generated.swift hunk; regenerate the catalog instead.
+Swift typecheck (whole app, apply-all tree): only 3 new errors, all from the partial app-review-bugs-all (GetHelpView.swift:548 offerChecks/isInstaller, LogTrail.swift:455 GetHelpCenter.gameStarting). Everything else typechecks (Squeeze baseline only).
+Env keys added by more than one fix: MADEIRA_VDCFG_PATH (batch 2 vdcfg-path-default + unity-vdcfg: harmless, unity redundant), MADEIRA_LEAN_DIAG (batch 1b + batch 3), MADEIRA_REAL_SUSPEND (batch 1 + batch 4), MADEIRA_PP_OFF (pp master switch, shared on purpose), and per-game lines EC_HOOK_TRACE / X64_IMAGE_NOCOPY in several lists (normal). Check LEAN_DIAG and REAL_SUSPEND defaults agree.
+Host tests (393, each run on clean and patched copies; 90 fail on both from the Linux environment): 21 newly fail. First fix that breaks each (replayed in order):
+- check-game-recommendations: steam-big-picture (known fixture lines 172-180); the game-list rejects add to it.
+- check-vdcfg-path-switch: batch 2 vdcfg-path-default (test still expects default off).
+- check-jit-method: get-help-screens-tidy. check-new-look: library-select. check-game-setup-share, check-run-status: app-review-bugs-all (partial apply).
+- check-native-unaligned, check-sc-render-handler, check-x64-image-nocopy: pp-unix-fixes (tests look for old source text / copy code without the new helper).
+- check-ci-llvm-cache: batch 2 fex-ios-apply. check-dock-installers: batch 1 build-fail-stop (DockInstallers.swift now needs GameConfigFolders/IniFileText in the test's file list).
+- check-ctx-fp: batch 4 getctx-suspend-window. check-fault-guard-rate-switch: batch 2 segv-loop-addr. check-fence-early: batch 2 child-devref. check-draw-dedup: batch 3 scissor-mip-clamp. check-ring-share: batch 3 arg-ring-grow-check. check-static-cbv: batch 3 drop-log. check-proc-socket-reuse: batch 3 thread-count-per-process. check-audio-downmix: pp-audio-nan (the test copies the mixer code without the new g_pp_audio_nan_on).
+- check-d3d9-texmem (new) needs c++, not on the laptop; check-swap-diag is flaky here (failed on the clean copy once).
+The ones I opened (audio-downmix, dock-installers, native-unaligned, fence-early) are the TESTS lagging the code (copied snippets, file lists, exact text), not broken app code. The rest I did not open one by one: treat as "needs a look" for each named fix's author.
+Not done here: Mesa/KK side, DXVK/vkd3d-proton side, ubisoft-farcry, the TEST IPA build (PC).
