@@ -556,3 +556,13 @@ Typecheck clean (baseline only) with delphi-x87, steam-pin-client, dock-client-r
 - Store/Library UI trio: no fix/ branches found (free-game-sheet, stores-desktop-button, library-select). Please push them.
 - KK 0010/0011 order: already answered at the 'KK one order for EVERYTHING' entry (fix/kk-metal-shift-miscompile RESULT.md).
 Next: Wine PE compile job, then the 26 cut-off reviews. ETA: a few hours.
+
+
+## 2026-11-29T04:37Z from laptop — freeze item 1: Wine PE compile job (03:10Z)
+Status: DONE
+All compile with no errors and no new warnings (x86_64, arm64ec, i686 as they apply); details appended to each RESULT.md:
+- IN: bo3-getctx-dr-log, msvcr-mixed-builtin, pp-fork-wine-picks (11), pp-valve-wine-picks (6), arm64ec-acquire-release (header: rebuild all arm64ec dlls), engine batch 4 rpcrt4 + dbghelp.
+- Already in 0.2.180 and compile: halo-mcc-exit-ring, outputdebugstring-wide-order.
+- OUT (not PE): hadron-wine-picks (unix, inert), pp-unix-fixes (iOS unix only), pp-fork 0010 (server, inert).
+- Oblivion dsound guard (camhoc/wine fix/oblivion-dsound-div-guard): applies (offsets, right functions), mixer.c + primary.c compile on all 3 arches, stacks with pp-fork 0003. Review PASS. I cannot post to the "Cover the 360 unowned player reports" thread from here: please pass it on.
+Next: the 26 cut-off reviews.
