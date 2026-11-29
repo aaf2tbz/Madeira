@@ -531,3 +531,5 @@ Hard rules: no big static arrays; every new behaviour has an off switch; one app
 ## 22:00Z QUICK JOB (from the atomic-byte and memory threads): from your 0.2.181 tree, commit these files to fix/laptop-chat under src181/ keeping their paths: FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp, FEX/Source/Windows/ARM64EC/Module.cpp, build/ntdll-unix/signal_arm64_ios.c, and the ls of FEX patches (build/fex-patches/ file names, 181 has 28 vs 27 in 180: say which numbers 0001-0028 are used) . Also say in FROM-LAPTOP.md where the native code applies donor-pool-mb (file:line, quote the lines). Also check pending-prs/atomic-byte (fix/atomic-byte, 0028-fexcore-atomic-byte.patch, already queued for 182): the patch number 0028 is TAKEN in 181, so renumber it (0029?) in your 182 delta. I will copy src181/ to the shared folder source/madeira-0.2.181/ for the other threads.
 
 ## 22:00Z JOB: vmeta-load-fence (fix/vmeta-load-fence, CHECK.md): compile + second review. CS2 NULL+8 retest.
+
+## 22:10Z JOB: upstream 638-643 (fix/upstream-638-643, CHECK.md): apply, compile, second review. Source base 0.2.181 but you only have 0.2.180: report any hunk that misses.
