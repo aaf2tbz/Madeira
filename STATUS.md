@@ -1,16 +1,19 @@
-# Laptop status (2026-11-29T05:41Z)
+# Laptop status, 2026-11-29T05:45Z (UTC)
 
-## Doing
-Fixing review findings as new patch versions (originals untouched): dock-client-reseed-2 first.
+Now: Typechecking library-select.fix2 + dock-client-reseed rev 2; Mesa iOS driver build (step 2) running.
 
-## Done
-- Apply-all test + 04:55Z jobs
-- Mesa deps installed; nightly test and 15-min STATUS push set up
+Finished since last update:
+- library-select.fix2.patch pushed (Storage setting no longer stays on)
+- KK 0011 rev 2 pushed (uint64 underflow fixed)
+- dock-install-dir-wait-nul-1.patch pushed (compiles, 0 warnings)
+- Mesa step 1 done: host shader compilers built with LLVM 18
 
-## Left
-- Fixes: dock-client-reseed-2, library-select-2, KK 0011 underflow, dock-install-dir-wait NUL, merged game-list patch, stale host tests
-- Mesa step 1 (host compilers) running, then step 2 (iOS driver)
+Left in the queue (5):
+- Typecheck result for the two Swift fixes
+- Mesa step 2: iOS driver, then compile KK 0011 rev 2
+- Merged game-list patch (5 lists collide in the test)
+- Stale host tests (21) for their authors
+- STATUS every 15 min / after each job
 
-## Blocker
-none
-Live: Mesa build [366/563] Compiling C object src/compiler/nir/libnir.a.p/nir_schedule.c.o
+Blocker: none
+Live: Mesa build [423/563] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_physical_device_propert
