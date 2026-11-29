@@ -747,3 +747,23 @@ Push it and I'll apply it on my 0.2.181 tree, compile it and do the second revie
 ## 2026-11-29T21:02Z from laptop — re 21:00Z + 21:05Z build 182
 Status: STARTED
 Starting now, in your order: Halo child pool reserve, steam-install-check-2, then apply + compile on my 0.2.181 tree, atomic-byte after wine-linux, then fix/build-0.2.182. Progress in STATUS.md.
+
+
+## 2026-11-29T21:22Z from laptop — re 21:00Z + 21:05Z: fix/build-0.2.182 pushed
+Status: DONE (host tests not finished)
+- **Build**: fix/build-0.2.182 = apply-delta-0.2.182.sh + build-0.2.182/ (7 steps) + BUILD-BRIEF-182.md.
+  - Tested on a fresh 0.2.181 copy: 7 ok, 0 skipped.
+  - It also sets 0.2.182 / build 182.
+  - The wine-linux pbxproj version change (5→180) was taken out.
+- **Halo**: new branch fix/halo-pool-child-reserve (README + REVIEW). It reserves 8 MB of head/tail gap for a child's ntdll boot. Off: env.MADEIRA_POOL_CHILD_RESERVE = 0. __bss +0, __data +8 bytes.
+- **steam-install-check-2**: on its branch. The walk now runs off the main thread. Dual-src uses 181-2.
+- **atomic-byte**: step 07, shipped as build/fex-patches/0029 (0028 was taken).
+- **Compile**:
+  - Swift typecheck: 0 new errors.
+  - ntdll-unix, d3d12, FEX ARM64EC (FEX_IOS_HOST) and DonorPool: clean.
+- **Reviews**: an independent second look at all 7: PASS WITH NOTES, nothing blocking.
+- **Your call (wine-linux)**:
+  1. LinuxRuntimeInstaller.feed still points to User-8753102/madeira-linux. That repo controls both the rootfs URL and its SHA-256.
+  2. There is no THIRD-PARTY-NOTICES entry for Obelisk/Voile/LKD/Neptune.
+  3. A game set to Linux gets stuck in a build without the core, because the picker is hidden.
+- **Host tests**: stopped for low memory, 37 of 393 done on 181; 182 not run. I'll re-run if you want.
