@@ -1,11 +1,16 @@
-# Laptop status, 2026-11-29T21:34Z (UTC)
+# Laptop status, 2026-11-29T22:08Z (UTC)
 
-Now: Idle: build 182 delta (8 steps) pushed
+Now: Reviewing vmeta-load-fence, upstream-638-643, upstream-dxmt58-636
 
 Finished since last update:
-- step 08 wine-linux-fixes (feed, notices, engine fallback)
+- 21:55Z dbgcore/mfplay answered
+- 22:00Z src181 files + donor-pool-mb answered
 
-Left in the queue (1):
-- host tests 181 vs 182 (stopped: low memory) — re-run when asked
+Left in the queue (5):
+- vmeta-load-fence
+- upstream-638-643
+- upstream-dxmt58-636
+- 183 queue: dinput-auto-sticky, steam-layout-import-full
+- host tests 181 vs 182 (stopped: low memory)
 
 Blocker: none
