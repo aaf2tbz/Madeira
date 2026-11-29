@@ -1,13 +1,13 @@
 # BUILD BRIEF: 0.2.182 (iPad + iPhone), from the laptop, Nov 29
 
-This is a delta on top of 0.2.181: one script, 7 steps. It was checked on the laptop against 0.2.181, built as clean 0.2.180 (the PC copy) + `apply-all-0.2.181.sh`. The Swift files of that tree are byte-identical to the `orig/` files in the stores-big-picture-menu and version-in-settings branches. The PC does the build.
+This is a delta on top of 0.2.181: one script, 8 steps. It was checked on the laptop against 0.2.181, built as clean 0.2.180 (the PC copy) + `apply-all-0.2.181.sh`. The Swift files of that tree are byte-identical to the `orig/` files in the stores-big-picture-menu and version-in-settings branches. The PC does the build.
 
 ## 0. Get it
 `git fetch origin fix/build-0.2.182 && git worktree add ../build-0.2.182 origin/fix/build-0.2.182`
 Contents:
 - `apply-delta-0.2.182.sh`
 - `build-0.2.182/steps.tsv` (order + off switches)
-- `build-0.2.182/patches/01..07`
+- `build-0.2.182/patches/01..08`
 - this brief
 
 ## 1. Apply (on a copy of the 0.2.181 source you built 181 from)
@@ -15,7 +15,7 @@ Contents:
 - The rules are the same as for 181: --fuzz=0, each step is reverse-checked first (SKIP if already in), and the script STOPS on any step that does not apply exactly. Log: `<root>/apply-delta-0.2.182.log`.
 - It then sets MARKETING_VERSION = 0.2.182 and CURRENT_PROJECT_VERSION = 182 in all 4 target configs, so KravaSigner sees a new build.
 - The wine-linux branch's pbxproj.patch also changed these numbers (5 → 180, 0.2.0 → 0.2.180). That part was taken out of step 06; the script sets them instead.
-- Laptop check: on a fresh 181 copy the script exits 0 (7 ok, 0 skipped). The result is identical to the tree that was compiled and reviewed step by step, apart from the version lines.
+- Laptop check: on a fresh 181 copy the script exits 0 (8 ok, 0 skipped). The result is identical to the tree that was compiled and reviewed step by step, apart from the version lines.
 - If the PC's 181 tree has extra changes (for example the private ipad-hooks-id-hash patch), the script stops and names the step and file.
 
 | # | step | off switch |
@@ -27,6 +27,7 @@ Contents:
 | 05 | halo-pool-child-reserve (8 MB of head/tail gap for a child's ntdll boot) | env.MADEIRA_POOL_CHILD_RESERVE = 0 |
 | 06 | wine-linux (new engine, shows only when the Obelisk core is bundled) | per game Engine = Wine iOS (default); leave MADEIRA_OBELISK_* unset |
 | 07 | atomic-byte (FEX byte CAS / byte atomic ops; also adds build/fex-patches/0029-fexcore-atomic-byte.patch) | env.MADEIRA_ATOMIC_BYTE = 0 |
+| 08 | wine-linux-fixes (Cameron OK, all three): feed → camhoc/Madeira main runtime/linux-runtime.json (falls back to the pinned Voile release until that file is on main); THIRD-PARTY-NOTICES section for @twentyrru, Obelisk, voile-lkd, Neptune, Voile (all GPL-3.0); a game set to Wine Linux runs on Wine iOS in a build without the engine | none needed |
 
 Step 07 changes FEX/ directly AND adds the same change as `build/fex-patches/0029-fexcore-atomic-byte.patch`. It was renamed from the branch's 0028, because 0028 is the 181 stack patch. Checked: 0029 reverse-applies on the result, so apply.sh treats it as applied.
 
@@ -87,11 +88,8 @@ All 7 steps passed with notes. Nothing blocks the build.
 - **05 halo-pool-child-reserve**: PASS WITH NOTES.
   - When the pool is nearly full, main-process images and FEX tail carves stop 8 MB sooner.
   - Live CEF renderers can use up the reserve, and nothing refills it except freed ranges.
-- **06 wine-linux**: PASS WITH NOTES. Every hook is gated, so it behaves as 181 when the engine is not bundled or not chosen. Needs a decision:
-  1. `LinuxRuntimeInstaller.feed` still points to `raw.githubusercontent.com/User-8753102/madeira-linux/...`. It was not repointed to camhoc/Madeira (to-do 1 in its REVIEW.md). The rootfs download (~506 MB) is checked against a SHA-256 that comes from the same feed, so whoever controls that repo controls what is installed.
-  2. THIRD-PARTY-NOTICES.md has no Obelisk / Voile / LKD / Neptune entry. It is needed before the ObeliskCore framework ships.
-  3. A player can get stuck. A game set to Engine = Linux and then opened in a build without the core gets "Set the game back to Wine iOS", but the Engine picker is hidden when the core is not bundled. Suggested fix: treat runsOnWineLinux as false when not bundled.
-  4. ContentView gains an unused `@ObservedObject obeliskLinux`. Harmless.
+- **06 wine-linux**: PASS WITH NOTES. Every hook is gated, so it behaves as 181 when the engine is not bundled or not chosen. The reviewer's three points (third-party feed, missing notices, stuck engine setting) are fixed in step 08. ContentView gains an unused `@ObservedObject obeliskLinux` (harmless).
+- **08 wine-linux-fixes**: laptop wrote it; typecheck 0 new errors. Note: after 182 merges, runtime/linux-runtime.json must be on main for the feed to work (until then the pinned release is used, the same file).
 - **07 atomic-byte**: PASS WITH NOTES. The CAS mask was checked against all 2^32 encodings (it matches exactly the CAS set; not CASP, LDAR, LDAXR or STLR). Semantics, Rt=31, and the off switch are fine. Notes:
   - The HandleCAS_NoAtomics byte path is probably dead on iOS (LSE).
   - The first getenv runs inside the signal handler. Existing code does the same.

@@ -6,3 +6,4 @@
 05	05-halo-pool-child-reserve.patch	halo-pool-child-reserve	env.MADEIRA_POOL_CHILD_RESERVE = 0
 06	06-wine-linux.patch	wine-linux	engine shows only when the Obelisk core is bundled; per game Engine = Wine iOS (default)
 07	07-atomic-byte.patch	atomic-byte	env.MADEIRA_ATOMIC_BYTE = 0
+08	08-wine-linux-fixes.patch	wine-linux-fixes	none (feed falls back to the pinned release; notices text only)
