@@ -1,13 +1,13 @@
-# Laptop status, 2026-11-29T06:56Z (UTC)
+# Laptop status, 2026-11-29T08:35Z (UTC)
 
-Now: Pushed fix/build-0.2.181 (bee6ae0): apply-all-0.2.181.sh + 179 ordered patches + Mesa/DXVK/vkd3d + BUILD-BRIEF.md. PC can pull it.
+Now: 07:40Z fix: replaying all 179 steps with a strict (fuzz 0) reverse check before each, to find every duplicate like sigbus-diag / token-secattr-empty.
 
 Finished since last update:
-- fix/build-0.2.181: script verified on a fresh 0.2.180 copy (exit 0, identical to the tested tree)
-- DXVK/vkd3d-proton patches apply on the pinned commits
-- BUILD-BRIEF.md + FINAL-MANIFEST.md on the branch
 
-Left in the queue (1):
-- PC: pull fix/build-0.2.181, follow BUILD-BRIEF.md
+Left in the queue (4):
+- strict replay of 179 steps
+- fix steps.tsv / already-in.tsv
+- apply script: --fuzz=0 + reverse check per step
+- re-verify and push fix/build-0.2.181
 
-Blocker: none (fix-markers.sh is the PC's own; not on the laptop)
+Blocker: none
