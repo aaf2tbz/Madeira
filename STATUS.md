@@ -1,15 +1,13 @@
-# Laptop status, 2026-11-29T06:04Z (UTC)
+# Laptop status, 2026-11-29T06:08Z (UTC)
 
-Now: Idle. Everything from the apply-all is fixed or has a follow-up patch.
+Now: 06:10Z job: final apply-all with every replacement patch (apply, typecheck, host tests vs clean), then FINAL-MANIFEST.md.
 
 Finished since last update:
-- app-review-bugs-all-2 (rebased on the Get Help pair, typecheck clean) + 2 test patches
-- All 21 newly failing host tests covered
-- Mesa side: 24 KK patches build into the iOS driver
-- fix/game-lists-merged, library-select.fix2, KK 0011 rev 2, dock-install-dir-wait-nul-1
+- applyall.py ORDER uses the replacements (game-lists-merged, app-review-bugs-all-2, library-select.fix2, dock-install-dir-wait-nul-1, quit-force-2, dock-client-reseed rev 2, test patches)
 
-Left in the queue (1):
-- Hourly check and the 01:17 nightly apply-all (update ORDER in applyall.py for the replacement patches)
+Left in the queue (2):
+- Final apply-all run (about 40-60 min with host tests)
+- FINAL-MANIFEST.md: ordered patch list + off switches, ConfigCatalog keys, items not reviewed by someone other than the writer
 
 Blocker: none
 Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
