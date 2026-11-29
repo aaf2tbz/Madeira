@@ -1,7 +1,7 @@
---- a/app/Madeira/Library.swift	2026-11-29 03:29:06.429121144 +0000
-+++ b/app/Madeira/Library.swift	2026-11-29 03:29:06.479835839 +0000
-@@ -900,6 +900,23 @@
-         }
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -930,6 +930,23 @@
+         return false
      }
  
 +    /// unity-vdcfg: a Unity player (UnityPlayer.dll beside the program) asks QueryDisplayConfig for the
@@ -24,18 +24,18 @@
      /// Runs on the launch worker, before the JIT pool is taken.
      func applyEnvironment() {
          configureLaunch()
-@@ -913,6 +930,8 @@
-         case .full: setenv("FEX_X87REDUCEDPRECISION", "0", 1)
-         case .automatic: unsetenv("FEX_X87REDUCEDPRECISION")   // madeira.cfg's line, if any, comes later (WineProcessBridge per_launch)
+@@ -947,6 +964,8 @@
+             // reduced precision rounds through a double and corrupts. Full x87 for that program only.
+             if delphiNeedsFullX87() { setenv("FEX_X87REDUCEDPRECISION", "0", 1) }
          }
 +        // unity-vdcfg: set or unset, so one game's choice never stays for the next session.
 +        if unityNeedsVdcfgPath() { setenv("MADEIRA_VDCFG_PATH", "1", 1) } else { unsetenv("MADEIRA_VDCFG_PATH") }
          // Exported only when chosen: unset keeps the engine's own default (and any
          // madeira.cfg setting), as before these choices existed.
          // Unset otherwise, so a previous game's choice (a launch that died before the
---- a/app/Madeira/WineProcessBridge.m	2026-11-29 03:29:06.431654843 +0000
-+++ b/app/Madeira/WineProcessBridge.m	2026-11-29 03:29:06.483439443 +0000
-@@ -2483,6 +2483,7 @@
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -2512,6 +2512,7 @@
                      "MADEIRA_DESKTOP",          /* the game's Directly / In the Wine desktop choice */
                      "MADEIRA_FASTSYNC", "MADEIRA_FASTSYNC_SEM", "MADEIRA_CPU_COUNT", "DXMT_D9_ANISO_LIMIT",
                      "FEX_X87REDUCEDPRECISION",   /* ml1184: the game's "Reduced-precision x87" */
@@ -43,7 +43,7 @@
                      "MADEIRA_DINPUT_PAD",        /* ml1240: the game's "XInput and DirectInput" */
                      "MADEIRA_FEX_AVX",           /* ml1184: the game's "AVX and AVX2" */
                      "MADEIRA_FRAMEGEN",          /* ml1184: the game's "Frame generation" */
-@@ -3344,6 +3345,7 @@
+@@ -3373,6 +3374,7 @@
          unsetenv("MADEIRA_FASTSYNC"); unsetenv("MADEIRA_FASTSYNC_SEM");
          unsetenv("MADEIRA_CPU_COUNT"); unsetenv("DXMT_D9_ANISO_LIMIT");
          unsetenv("FEX_X87REDUCEDPRECISION");   /* ml1184 */

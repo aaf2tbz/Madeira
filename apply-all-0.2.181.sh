@@ -17,21 +17,27 @@ LOG="$ROOT/apply-all-0.2.181.log"
 : > "$LOG"
 say() { printf '%s\n' "$*" | tee -a "$LOG"; }
 
+skipped=0
 say "== main tree: $(grep -vc '^#' "$B/steps.tsv") patch files in ship order"
 while IFS=$'\t' read -r n file dir p fix; do
   [[ "$n" == \#* || -z "$n" ]] && continue
   pf="$B/patches/$file"
   if [ "$p" = "-" ]; then   # a patch with an explicit target file (its header names another path)
-    args=(--forward "$ROOT/$dir"); wd="$ROOT"
+    args=(--fuzz=0 -f "$ROOT/$dir"); wd="$ROOT"
   else
-    args=(--forward "-p$p"); wd="$ROOT/$dir"
+    args=(--fuzz=0 -f "-p$p"); wd="$ROOT/$dir"
   fi
-  if ! out=$(cd "$wd" && patch --dry-run -f "${args[@]}" < "$pf" 2>&1); then
-    say "STOP at $n $fix ($file): it does not apply cleanly here:"; say "$out"; exit 1
+  # Strict: no fuzz. A step whose change is already in the tree (it REVERSE-applies) is skipped, never re-added:
+  # a fuzzy forward apply of such a step duplicated code in sigbus-diag and token-secattr-empty (PC build, 07:40Z).
+  if (cd "$wd" && patch -R --dry-run -s "${args[@]}" < "$pf") > /dev/null 2>&1; then
+    say "SKIP $n $fix $file: already in this tree (reverse-applies)"; skipped=$((skipped+1)); continue
   fi
-  (cd "$wd" && patch -f -s --no-backup-if-mismatch "${args[@]}" < "$pf") >> "$LOG" 2>&1
-  fz=$(grep -oE 'fuzz [0-9]+' <<<"$out" | sort -u | tr '\n' ' ' || true)
-  say "ok $n $fix $file ${fz:+($fz)}"
+  if ! out=$(cd "$wd" && patch --dry-run "${args[@]}" < "$pf" 2>&1); then
+    say "STOP at $n $fix ($file): it does not apply exactly (fuzz 0) here:"; say "$out"; exit 1
+  fi
+  (cd "$wd" && patch -s --no-backup-if-mismatch "${args[@]}" < "$pf") >> "$LOG" 2>&1
+  off=$(grep -oE 'offset -?[0-9]+' <<<"$out" | sort -u | tr '\n' ' ' || true)
+  say "ok $n $fix $file ${off:+($off)}"
 done < "$B/steps.tsv"
 
 say "== new files"
@@ -57,5 +63,6 @@ for x in dxvk vkd3d-proton; do
   done
 done
 
+[ "$skipped" = 0 ] || say "NOTE: $skipped step(s) were already in the tree and were skipped (see SKIP lines)."
 touch "$ROOT/.apply-all-0.2.181-done"
 say "== done. Next (BUILD-BRIEF.md): regenerate ConfigCatalog, fix-markers.sh, native rebuilds, package."

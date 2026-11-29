@@ -6,3 +6,5 @@ dock-install-dir-wait	0001-dock-install-dir-wait.patch	already in 0.2.180
 vcrt-x64-key	vcrt-x64-key.patch	already in 0.2.180
 gmod-sandbox-reparse	0001-plain-dir-links.patch	already in 0.2.180
 fo4-alias-table-1024	fo4-alias-table-1024.patch	already in 0.2.180
+sigbus-diag	004-sigbus-diag--ntdll-sigbus-diag.patch	already in 0.2.180 (strict reverse check; fuzzy forward made a duplicate)
+token-secattr-empty	161-token-secattr-empty--token-secattr-empty.patch	already in 0.2.180 (strict reverse check; fuzzy forward made a duplicate)

@@ -1,8 +1,7 @@
-# n	patch	dir (or target file when p is empty)	p (- = explicit target file)	fix
+# n	patch	dir (or target file when p is -)	p (- = explicit target file)	fix
 001	001-bo3-stp-sd-emul--bo3-stp-sd-emul.patch	build/ntdll-unix	0	bo3-stp-sd-emul
 002	002-l1-null-guard--l1-null-guard-3.patch	.	1	l1-null-guard
 003	003-tf-syscall-l1--tf-syscall-l1-1.patch	.	1	tf-syscall-l1
-004	004-sigbus-diag--ntdll-sigbus-diag.patch	.	1	sigbus-diag
 005	005-msvcr-mixed-builtin--msvcr-mixed-builtin.patch	.	1	msvcr-mixed-builtin
 006	006-metal-gate-skip-system--metal-gate-skip-system.patch	.	1	metal-gate-skip-system
 007	007-d3d12-residency-noop--d3d12-residency-noop.patch	.	1	d3d12-residency-noop
@@ -159,7 +158,6 @@
 158	158-fh6-keep-jit-regs--fh6-keep-jit-regs.patch	.	1	fh6-keep-jit-regs
 159	159-oversize-reserve-min-mb--oversize-reserve-min-mb.diff	.	1	oversize-reserve-min-mb
 160	160-repo-backbuffer-probe-v2--probe-v2.patch	.	1	repo-backbuffer-probe-v2
-161	161-token-secattr-empty--token-secattr-empty.patch	wine	1	token-secattr-empty
 162	162-get-help-screens-tidy--get-help-screens-tidy.patch	.	1	get-help-screens-tidy
 163	163-get-help-screens-tidy--tests-check-dock-start-screen.patch	.	1	get-help-screens-tidy
 164	164-get-help-screens-tidy--tests-check-jit-method.patch	.	1	get-help-screens-tidy

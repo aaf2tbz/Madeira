@@ -10,12 +10,12 @@ FINAL-MANIFEST.md (order + off switches), this brief.
 
 ## 1. Apply (one command, on a FRESH copy of the 0.2.180 source)
 `./apply-all-0.2.181.sh "<fresh 0.2.180 source root>"`
-- 179 patch files in ship order (steps.tsv), each dry-run first; stops at the first one that does not apply. Log: `<root>/apply-all-0.2.181.log`.
-- 8 steps already in 0.2.180 are not applied (already-in.tsv).
+- 177 patch files in ship order (steps.tsv). STRICT since 07:40Z: --fuzz=0, and each step is reverse-checked first: if it already reverse-applies it is SKIPPED and logged (never re-added); anything else that does not apply exactly stops the script. Log: `<root>/apply-all-0.2.181.log`.
+- 10 steps already in 0.2.180 are not in the list (already-in.tsv). sigbus-diag's ntdll patch and token-secattr-empty were moved there (07:40Z: a fuzzy apply had duplicated them). pp-fork 0003 (dsound) and unity-vdcfg were refreshed so they apply at fuzz 0, with no content change.
 - 7 new files (WCP import, RemoteRunStatus, SteamLayoutImport) are copied in; it refuses to overwrite.
 - Mesa: 24 KosmicKrisp patches go to build/mesa-ios/patches as kosmickrisp-ios-0010 ... 0033 (build-kosmickrisp.sh applies them in name order).
 - PC-only: DXVK 0003-0009 to build/dxvk/patches; vkd3d-proton 0006-0008 to build/vkd3d-proton/patches.
-- Laptop check: on a fresh copy the script exits 0, and the result is byte-identical to the laptop's apply-all tree.
+- Laptop check (07:40Z): on a fresh copy the strict script exits 0, applies 177, skips 0. A replay with `patch -R --dry-run --fuzz=0` before every step finds no other step already in, and a scan for partly present code finds no duplicate. Before this, the result matched the laptop's apply-all tree.
   That tree passed the whole-app Swift typecheck (only the old Squeeze error) and had the same host-test failures as clean 0.2.180.
 - oversize-reserve-min-mb ships WITHOUT its ConfigCatalog.generated.swift hunk; step 2 regenerates that file.
 
