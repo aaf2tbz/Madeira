@@ -1,0 +1,1 @@
+Second review (fresh agent, Nov 29): one blocker (empty 'Updates' header when env.MADEIRA_UPDATE_CHECK=0), fixed at the call site. Compile looks fine by reading; switch-off identical to 181. NITs: section sits below Player ID, ConfigCatalog entry not added. Unproven: compile, device.

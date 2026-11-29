@@ -1,0 +1,61 @@
+--- orig/VersionLine.swift	2026-11-29 18:02:54.524397000 +0000
++++ files/VersionLine.swift	2026-11-29 18:02:54.545791000 +0000
+@@ -12,6 +12,9 @@
+ enum AppVersionInfo {
+     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_VERSION_LINE") }
+     static var checkEnabled: Bool { MadeiraConfig.flag("MADEIRA_UPDATE_CHECK") }
++    /// env.MADEIRA_VERSION_IN_SETTINGS = 0: the update check sits on the Credits page again (with its own
++    /// Version row), as in 0.2.181. On: it is an "Updates" section under the Version row on Settings' first page.
++    static var inSettings: Bool { MadeiraConfig.flag("MADEIRA_VERSION_IN_SETTINGS") }
+     static let sourceJSON = URL(string: "https://raw.githubusercontent.com/camhoc/Madeira/main/apps.json")!
+     static let sourcePage = URL(string: "https://github.com/camhoc/Madeira")!
+ 
+@@ -36,13 +39,15 @@
+ }
+ 
+ struct AppVersionSection: View {
++    /// On Settings' first page, where the Version row is already above: no second Version row or title.
++    var embedded = false
+     private enum Phase { case idle, checking, upToDate, newer(String, String), failed }
+     @State private var state: Phase = .idle
+ 
+     var body: some View {
+         if AppVersionInfo.enabled {
+             Section {
+-                LabeledContent("Version", value: AppVersionInfo.line)
++                if !embedded { LabeledContent("Version", value: AppVersionInfo.line) }
+                 if AppVersionInfo.checkEnabled {
+                     switch state {
+                     case .idle, .checking:
+@@ -60,7 +65,7 @@
+                         Link("Open the Madeira source page", destination: AppVersionInfo.sourcePage)
+                     }
+                 }
+-            } header: { Text("Version") } footer: {
++            } header: { Text(embedded ? "Updates" : "Version") } footer: {
+                 if AppVersionInfo.checkEnabled { Text("Madeira reads the public source list on GitHub to see the newest build. Nothing about you or your device is sent.") }
+             }
+             .task { if AppVersionInfo.checkEnabled, case .idle = state { check() } }
+--- orig/SettingsPages.swift	2026-11-29 18:02:54.520934000 +0000
++++ files/SettingsPages.swift	2026-11-29 18:02:54.556387000 +0000
+@@ -257,7 +257,7 @@
+             }
+         case .logs: LogsSection(padOpen: PadSettingsRows.on ? $padLog : nil)
+         case .credits:
+-            AppVersionSection()           // VersionLine.swift (version-line)
++            if !AppVersionInfo.inSettings { AppVersionSection() }     // VersionLine.swift (version-line); now on Settings' first page
+             SettingsCreditsSection()
+         }
+     }
+--- orig/NewLook.swift	2026-11-29 18:02:54.772263000 +0000
++++ files/NewLook.swift	2026-11-29 18:03:36.544795191 +0000
+@@ -2259,6 +2259,9 @@
+                     }
+                 }
+             }
++            // The update check ("You have the latest build", or the update steps) under the Version row, not on the
++            // Credits page. env.MADEIRA_VERSION_IN_SETTINGS = 0 puts it back there.
++            if AppVersionInfo.inSettings, AppVersionInfo.checkEnabled { AppVersionSection(embedded: true) }
+         }
+         .confirmationDialog(iconStore.map { String(format: L("%@ icon"), $0.name) } ?? "",
+                             isPresented: Binding(get: { iconStore != nil }, set: { if !$0 { iconStore = nil } }),
