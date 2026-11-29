@@ -23,3 +23,7 @@ Base: the real mesa-26.3.1.tar.xz + our kosmickrisp-ios-0001..0009. build-kosmic
 
 Every patch applies in this order with `git apply` (oom-guard offset 33, playport 0013 offset 14; no fuzz, no rejects). The reverse order (Playport first) also applies (offsets only), so the order only matters for names.
 Real overlaps (same file): kk_bo.c (oom-guard + Playport 0013: different hunks, both kept: the guard refuses BEFORE newHeap, 0013 logs only when newHeap/newBuffer still fail) and nir_to_msl.c (position-float4 + Playport 0008: different functions). Everything else touches separate files. Not compiled (no meson/mako, generated headers missing).
+
+
+## Laptop fix (2026-11-29T05:44Z): kosmickrisp-ios-0011-oom-kernel-panic-guard-2.patch
+REPLACES 0011 (same patch, one line): `if (used >= limit || size_B > limit - used)`. With uint64, once used passed 95% the old `limit - used` wrapped to a huge value and the guard let every allocation through. Applies on Mesa 26.3.1 + build/mesa-ios/patches + 0010 (offset 33). Compile: pending the laptop's iOS Mesa build.
