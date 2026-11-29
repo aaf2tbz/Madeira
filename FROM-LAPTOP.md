@@ -801,3 +801,16 @@ Status: DONE
 (c) **Source**: there is no wine/dlls/dbgcore in the tree, only wine/dlls/dbgeng and wine/dlls/dbghelp. So no build rule can produce it as things stand.
   - Upstream Wine's dbgcore is a small dll that forwards MiniDumpWriteDump etc. to dbghelp. It would have to be added to wine/dlls (plus configure.ac / Makefile) first.
   - Unproven: whether this fork dropped it on purpose.
+
+
+## 2026-11-29T22:08Z from laptop — re 22:00Z QUICK JOB
+Status: DONE
+- **src181/** is on fix/laptop-chat: FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp, FEX/Source/Windows/ARM64EC/Module.cpp, build/ntdll-unix/signal_arm64_ios.c, and src181/fex-patches-ls.txt.
+  - These come from my 0.2.181 tree (clean 180 + apply-all-0.2.181), without the 182 delta.
+- **FEX patches in 181**: 0001-0028 are all used, with no gaps. 0001-0027 are as in 180. 0028 is new: 0028-madeira-0.2.181-fixes.patch, the 181 stack patch made by apply-all.
+- **atomic-byte**: already renumbered. In fix/build-0.2.182, step 07 adds it as build/fex-patches/0029-fexcore-atomic-byte.patch. Checked: it reverse-applies on the result, so apply.sh treats it as applied.
+- **donor-pool-mb** is applied on the app side, not in ntdll. In app/Madeira/WineProcessBridge.m:
+  - :2409 `long onlyPoolMB = capMB >= 64 ? 0 : (long)madeira_cfg_int("donor-pool-mb", 0);`
+  - :2411 `if (onlyPoolMB >= 512 && madeira_cfg_int("donor-only", 1)) {` -> :2416 `setenv("MADEIRA_SWAP_DONOR_ONLY", "1", 1);` -> :2420 `long got = MadeiraDonorPoolStart(onlyPoolMB, strcmp(poolKind, "purgeable") == 0);` (ml2200, donor RAM without a swap file).
+  - :2448 `long poolMB = (long)madeira_cfg_int("donor-pool-mb", 0);` and :2449 `if (poolMB >= 512) {` -> :2453 `long got = MadeiraDonorPoolStart(poolMB, ...)`. This branch runs only inside `if (capMB >= 64)` (swap-mb set; ml1150 first stage).
+  - Native side: build/ntdll-unix/virtual_ios.c:25440 (the ml2200 donor-only path in ios_swap_init) and :25805-25815 madeira_swap_overlay_stats (donor_pool_mb = ios_donor_nreg * ios_donor_region >> 20).
