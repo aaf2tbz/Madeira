@@ -22,3 +22,8 @@ Not changed: games shipping both beside each other; 32-bit games; msvcr80/90 red
 - The [msvcr-builtin] log line also fires when the game ships no msvcr at all, though it says "the game's x64 copy would feed..."; do not count those as affected games.
 - A name without ".dll" is not matched.
 - Test on device the two control games in README before shipping.
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+IN: applies; dlls/ntdll/loader.c compiles on x86_64, arm64ec, i686, no errors, no new warnings.
