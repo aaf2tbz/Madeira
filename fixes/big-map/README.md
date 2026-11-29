@@ -1,0 +1,6 @@
+# big-map (Memory pool thread, Nov 29) - LOG ONLY
+Asked by the OW2 thread: ow2-0.2.181 log shows two unnamed tag-0 mappings (0x12824c000+223MB, 0x16f9fc000+249MB, almost nothing resident) filling the holes (ml1036 no hole fits 896MB, SHRINKING to 384MB). The census names no caller.
+What it does: new `StikJITHelper.logBigMappings(when)` lists mappings >= 64 MB in [0x100000000,0x180000000) (tag, prot, share, resident pages, VM object id), called at app start (MadeiraApp.init, after KillList.apply) and just before the JIT pool request (ContentView, before "Allocating NNNMB JIT pool"). A mapping in the second list and not the first was made in between. It CANNOT name the caller (no interposer in the tree; dyld ignores interposing in the main executable, unproven, so not tried).
+Off: `env.MADEIRA_BIG_MAP = 0`. Log tag `[big-map]`. Read only (vm_region_recurse_64), no allocation, max 16 lines per call.
+Overlap: none with pool-occupants (that one lists >= 8 MB at pool request only; same vm_region loop, different range/threshold), pool-reserve (removed from 181), pool-split. Not compiled, not device-tested; vs 0.2.181 sources, `patch --dry-run` clean.
+Use: one fresh OW2 launch (Overwatch Launcher, first launch after Madeira opens), send the `[big-map]` and `[pool-occupants]` lines.

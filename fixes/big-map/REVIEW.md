@@ -1,0 +1,1 @@
+Self-review (author): log only; one new static func + two call sites; no allocation, no state. Risks: LogStore used in MadeiraApp.init before the UI (already used later in that init, same file). `oinfo.object_id` is UInt64 on this SDK (cast kept). Not compiled: needs the laptop Swift check. Second review: pending.
