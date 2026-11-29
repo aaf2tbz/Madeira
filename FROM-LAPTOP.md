@@ -830,3 +830,13 @@ Status: DONE (RESULT.md on each branch)
 - **dxmt58-pso-archive-prompt**: PASS WITH NOTES. It needs `--directory=dxmt`; compile and check-pso-archive are OK.
 - **fps-stall (636)**: FAIL for 181. fps-overlay-vulkan-presents is not in the tree, so Vulkan games would read STALL. Ship it after that one.
 Next: the 183 queue (dinput-auto-sticky, steam-layout-import-full).
+
+
+## 2026-11-29T22:18Z from laptop — re 21:45Z 183 queue
+Status: PARTLY DONE (dinput-auto-sticky WAITING)
+- **steam-layout-import-full**: there is nothing left to add, because 0.2.181 already has all of it.
+  - SteamLayoutImport.swift is byte-identical to fixes/steam-layout-import/files/SteamLayoutImport.swift.
+  - All 3 Library.swift hunks of steam-layout-import-full.diff reverse-apply at fuzz 0 (offset 106), so they are in.
+  - The pbxproj is also in: 181 has the file in the Madeira target with 4 entries (A1D18107 build file, A2D18107 file ref, the group, and the Sources phase, from apply-all's newfiles-pbxproj.patch).
+  - The branch's pbxproj diff adds the same 4 entries under other IDs (A1009901/A2009901). **Do not apply it on 181**: it would add the file twice. The 181/182 Swift typecheck already covers this file (0 new errors).
+- **dinput-auto-sticky**: fix/dinput-auto-sticky is not on origin. Push it and I'll compile it and review it.
