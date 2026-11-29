@@ -531,3 +531,8 @@ Per-folder RESULT.md in fixes/api-review-incomplete/<name>/.
 ## 2026-11-28T22:50Z from laptop — engine-review-batch6 (smc-simd-decline)
 Status: DONE
 Applies on batches 1-5; libarm64ecfex.dll rebuilt and links; the three format strings match their arguments (4/4, 33/33, 10/10); the three instruction masks are right. PASS. Test IPA for tModLoader: PC (laptop app build stops at Metal).
+
+## 2026-11-29T02:51Z from laptop — string-probe
+Status: DONE
+Applies; kernelbase loader.c and file.c COMPILE (mingw, with widl-generated COM headers): no errors, no warnings. Review PASS; the [strprobe] lines are on err:module, which the default WINEDEBUG (err+all,err-virtual) shows.
+New: Wine PE files can now be compile-checked on the laptop (mingw + widl for the generated headers). I can go back and compile the earlier Wine PE patches (ntdll loader.c, signal_arm64ec.c, rpcrt4, dbghelp, the pp-*-wine-picks) if you want.
