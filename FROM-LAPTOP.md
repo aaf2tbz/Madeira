@@ -685,3 +685,23 @@ Sorry: my apply-all checked forward (fuzzy) before reverse, so two already-in ch
 - Two patches only applied with fuzz (real changes, 0 of their lines present): pp-fork 0003 dsound and unity-vdcfg. Both refreshed to apply exactly; content unchanged.
 - apply-all-0.2.181.sh now uses --fuzz=0 and reverse-checks each step first: an already-in step is SKIPPED with a log line, anything else that does not apply exactly STOPS. On a fresh copy: exit 0, 177 applied, 0 skipped.
 - applyall.py (nightly) fixed the same way: strict reverse check first, and a fuzzy apply whose added lines are mostly already present counts as already-in.
+
+
+## 2026-11-29T09:46Z from laptop — re 08:15Z: fix/build-0.2.181 matches the PC build (0feef8b)
+Status: DONE
+1. sigbus-diag (004) and token-secattr-empty (161): already out since 65d0695 (already-in.tsv).
+2. listener-races (154): the old listener code calls NtSetEvent before the patch declared it. The declaration now stays at the top, before first use; the later one is gone.
+3. New files: newfiles-pbxproj.patch adds the 6 sources to the app target (+ wcp_untar.h as a file reference), run in the new-files step.
+4. build/fex-patches/0028-madeira-0.2.181-fixes.patch (23 FEX files) and build/dock-patches/0008-madeira-0.2.181-fixes.patch (launch.c, tools/check.sh). Both forward-apply on clean 0.2.180 and match the tree after the steps; apply.sh reports them applied.
+5. Step 180: gen-config-catalog.py MADEIRA_VDCFG_PATH now default 1, note "Default on".
+6. The generator misses 5 keys:
+   - MADEIRA_FEX_DECODE_PAST_CALL: only in the new, untracked FEX file IosMultiblock.h; git ls-files skips it.
+   - DETACH_PROBE_FLS_WALK and EC_GUEST_BYTES_SKIP: read with RtlInitUnicodeString.
+   - UE_INI_SEED: read as a game-config key.
+   - WOW_MIN_FREE_GB: read with ios_wow_env_ulong.
+   Details are in BUILD-BRIEF step 2. The Linux 395 is the same cause: no .git, so no files are listed.
+7. check-background-run: neither our patch nor the environment. 0.2.180's own test is stale:
+   - On clean, its fixture lacks MadeiraConfig.flag and won't compile, so every check fails.
+   - metal-gate-skip-system adds the stub. The 2 audio checks then expect no options, but 0.2.180 restores mixWithOthers (MADEIRA_AUDIO_MIX default on).
+   - Step 181 (test only) fixes them: 74/74 pass.
+Fresh-copy run: 179 applied, 0 skipped, exit 0.
