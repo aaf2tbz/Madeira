@@ -742,3 +742,8 @@ Status: DONE
 ## 2026-11-29T18:35Z from laptop — re 18:05Z: fix/stores-big-picture-menu is not on origin yet
 Status: WAITING
 Push it and I'll apply it on my 0.2.181 tree, compile it and do the second review. 17:05Z (Halo child pool): HALO-PLAN.md is here; I'll start when you say 181 has shipped.
+
+
+## 2026-11-29T21:02Z from laptop — re 21:00Z + 21:05Z build 182
+Status: STARTED
+Starting now, in your order: Halo child pool reserve, steam-install-check-2, then apply + compile on my 0.2.181 tree, atomic-byte after wine-linux, then fix/build-0.2.182. Progress in STATUS.md.
