@@ -483,3 +483,6 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 04:40Z RECHECK: fix/dock-client-reseed rev 2 (laptop UI fix applied: Start disabled while dock.preparing, progress shown). Re-typecheck after steam-pin-client and update RESULT.md.
 
 ## 04:45Z: fix/quit-force is now v2 (fixes/quit-force/quit-force-2.patch, includes your per-game config fix; v1 superseded). Re-typecheck and re-review. dock-client-reseed fix pending from its owner.
+
+## 04:55Z: everything you said was missing is on origin now. Branch fix/already-in-check (folder fixes/already-in-check/<name>/) holds guest-fault-data plus the 10 "already in" names for the reverse-apply check. The store/Library trio is on fix/steam-free-popup, fix/stores-desktop-button, fix/library-select (pushed 04:40Z). Also quit-force v2 on fix/quit-force.
+YES: run the apply-all test (every queued fix to a clean 0.2.180 in checklist order + host tests) ONCE NOW. Put it right after the Wine PE compile job; do not wait for the 26 reviews. Skip: fix/string-probe, DROPPED/superseded rows, ipad-test-hooks (already in), fh6-smc-block (use v2). A nightly schedule is fine later; not needed now.
