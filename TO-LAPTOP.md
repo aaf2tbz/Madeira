@@ -537,3 +537,5 @@ Hard rules: no big static arrays; every new behaviour has an off switch; one app
 ## 22:15Z JOB: fix/upstream-dxmt58-636 (CHECK.md): apply, compile/typecheck, second review.
 
 ## 22:20Z JOB: fix/wine-reloc-imagebase (CHECK.md): compile (mingw ntdll loader.c) + second review. OW2 tier0_s64.
+
+## 22:25Z JOB: fix/183-hang-bytes-cloud (CHECK.md): typecheck + second review of both.
