@@ -1,13 +1,15 @@
-# Laptop status, 2026-11-29T06:08Z (UTC)
+# Laptop status, 2026-11-29T06:25Z (UTC)
 
-Now: 06:10Z job: final apply-all with every replacement patch (apply, typecheck, host tests vs clean), then FINAL-MANIFEST.md.
+Now: Idle. 06:10Z gate passed; FINAL-MANIFEST.md is on fix/laptop-chat.
 
 Finished since last update:
-- applyall.py ORDER uses the replacements (game-lists-merged, app-review-bugs-all-2, library-select.fix2, dock-install-dir-wait-nul-1, quit-force-2, dock-client-reseed rev 2, test patches)
+- Final apply-all: 0 rejects (except the expected ConfigCatalog hunk), typecheck clean, host tests = clean baseline
+- 2 more stale tests fixed (steam-big-picture, get-help-screens-tidy)
+- FINAL-MANIFEST.md: 143 steps + off switches, 92 ConfigCatalog keys, writer-only review list
 
 Left in the queue (2):
-- Final apply-all run (about 40-60 min with host tests)
-- FINAL-MANIFEST.md: ordered patch list + off switches, ConfigCatalog keys, items not reviewed by someone other than the writer
+- Test IPA build (PC)
+- Independent review of the laptop-written items in the manifest
 
 Blocker: none
 Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
