@@ -638,3 +638,8 @@ None is an app-code bug. 18 were tests lagging the code (old source text, or cop
 - check-d3d9-texmem: passes now (the laptop has c++). check-game-recommendations: fixed by fix/game-lists-merged.
 Left: check-game-setup-share and check-run-status fail only because app-review-bugs-all half-applies on top of the Get Help pair; they need that rebase.
 Side notes: pp-unix-fixes' new STLUR block in ios_emulate_store_rel is dead code (ml1231 matches STLUR first); library-select: a pinch in Select mode can still mark a game.
+
+
+## 2026-11-29T06:04Z from laptop — app-review-bugs-all rebased
+Status: DONE
+fix/app-review-bugs: app-review-bugs-all-2.patch REPLACES app-review-bugs-all.patch; apply after get-help-screens-tidy + get-help-froze-button. Only stopped-offer-checks changed: gameStarting dropped (sessionStarted already does it), noWindow and the installer skip kept, alert prefers the stopped-smart sentence. Typecheck clean. The last two newly failing host tests (check-game-setup-share, check-run-status) have test-only patches there. With this, all 21 from the apply-all are covered.
