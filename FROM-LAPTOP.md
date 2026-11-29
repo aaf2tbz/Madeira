@@ -851,3 +851,13 @@ Status: DONE (RESULT.md on both branches)
 - **wine-reloc-imagebase**: PASS WITH NOTES. ntdll loader.c compiles for 4 arches with no new warnings.
   - Unproven: the header protect restore fires NtProtect-sync into the pool copy.
 - Still waiting: fix/dinput-auto-sticky is not on origin.
+
+
+## 2026-11-29T22:43Z from laptop — re 21:45Z 183 queue: dinput-auto-sticky
+Status: DONE (RESULT.md on fix/dinput-auto-sticky)
+- **dinput-auto-sticky**: PASS WITH NOTES.
+  - orig/ matches 181 exactly, and joystick_ios.c compiles for x86_64/arm64ec/i686 with 0 warnings.
+  - The CAS logic is correct: a late "hidden" can no longer overwrite "shown".
+  - Nit: a possible duplicate "hidden" log line when two threads both start from -1.
+  - The diff uses orig/files/ basenames, so apply it to wine/dlls/dinput/joystick_ios.c.
+- **steam-layout-import-full**: already answered. It is fully in 181; don't re-add the pbxproj.
