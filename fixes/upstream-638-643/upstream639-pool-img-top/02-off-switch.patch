@@ -1,0 +1,35 @@
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index e581e14..27b0bda 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -3682,6 +3682,14 @@ static struct { char name[64]; size_t bytes; } ios_pool_img_top[IOS_POOL_IMG_TOP
+ static unsigned ios_pool_img_top_n;
+ static pthread_mutex_t ios_pool_img_top_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
++/* Madeira off switch (camhoc port of willfaust/Madeira#639): env.MADEIRA_POOL_IMG_TOP = 0 */
++static int ios_pool_img_top_on( void )
++{
++    static int on = -1;
++    if (on < 0) { const char *e = getenv( "MADEIRA_POOL_IMG_TOP" ); on = !(e && e[0] == '0'); }
++    return on;
++}
++
+ static void ios_pool_img_reset( unsigned slot, const char *name )
+ {
+     snprintf( ios_pool_img_top[slot].name, sizeof ios_pool_img_top[slot].name, "%s", name );
+@@ -3693,6 +3701,7 @@ static void ios_pool_img_note( const char *name, size_t bytes )
+     unsigned i, slot = IOS_POOL_IMG_TOP;
+ 
+     if (!name || !*name || !bytes) return;
++    if (!ios_pool_img_top_on()) return;
+     pthread_mutex_lock( &ios_pool_img_top_lock );
+     for (i = 0; i < ios_pool_img_top_n; i++)
+         if (!strcmp( ios_pool_img_top[i].name, name )) { slot = i; break; }
+@@ -3722,6 +3731,7 @@ static void ios_pool_img_dump( void )
+ {
+     unsigned i;
+ 
++    if (!ios_pool_img_top_on()) return;
+     pthread_mutex_lock( &ios_pool_img_top_lock );
+     dprintf( 2, "[pool-img-top] %u module(s) accounted; cumulative pool bytes copied:\n",
+              ios_pool_img_top_n );
