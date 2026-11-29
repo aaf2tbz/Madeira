@@ -13,3 +13,8 @@ All 6 apply in order with `patch -p1` in wine/ (0001 offset 3; 0004 offset 231 b
 - 0005 user32 kernel_callback_table[256]: PASS (more room, C_ASSERT added).
 - 0006 kernelbase webservices.dll: PASS (narrow HACK for one name).
 - No run-time off switches (stock Wine code), as REVIEW says.
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+IN: all 6 apply (0001 offset 3, 0004 offset 231). Compile on x86_64, arm64ec, i686, no errors, no new warnings: msi/package.c, dwrite/analyzer.c, gdi32/text.c, ntdll/heap.c, user32/user_main.c, kernelbase/loader.c.
