@@ -24,3 +24,8 @@ Applies with `patch -p1` at the root. Overlap: applies after bo3-stp-sd-emul, ov
 
 ## Correction 2026-11-28T18:00Z: queue-mask is not needed
 Agree with the engine review: skip the queue-mask hunk (message_ios.c). 0.2.180's server (build/wineserver/queue_ios.c:3189, DECL_HANDLER(set_queue_mask)) already stores wake_mask/changed_mask when the queue has no fd (it only skips the fd part), so the bug the hunk works around is already fixed there. The hunk still applies (it is harmless), which is why I missed it.
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+OUT: every file is iOS unix code (build/ntdll-unix, build/win32u-unix, build/wineserver); no PE parts. Those need the Mac's wine/build-macos config.h, so not compiled here.
