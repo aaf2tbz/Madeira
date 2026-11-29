@@ -1,15 +1,11 @@
-# Laptop status, 2026-11-29T21:22Z (UTC)
+# Laptop status, 2026-11-29T21:34Z (UTC)
 
-Now: Idle: build 182 delta pushed
+Now: Idle: build 182 delta (8 steps) pushed
 
 Finished since last update:
-- fix/build-0.2.182 pushed
-- fix/halo-pool-child-reserve pushed
-- steam-install-check-2 on its branch
-- 7 reviews PASS WITH NOTES
+- step 08 wine-linux-fixes (feed, notices, engine fallback)
 
-Left in the queue (2):
+Left in the queue (1):
 - host tests 181 vs 182 (stopped: low memory) — re-run when asked
-- wine-linux decisions: feed URL, notices, stuck engine setting
 
 Blocker: none
