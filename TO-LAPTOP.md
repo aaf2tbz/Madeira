@@ -535,3 +535,5 @@ Hard rules: no big static arrays; every new behaviour has an off switch; one app
 ## 22:10Z JOB: upstream 638-643 (fix/upstream-638-643, CHECK.md): apply, compile, second review. Source base 0.2.181 but you only have 0.2.180: report any hunk that misses.
 
 ## 22:15Z JOB: fix/upstream-dxmt58-636 (CHECK.md): apply, compile/typecheck, second review.
+
+## 22:20Z JOB: fix/wine-reloc-imagebase (CHECK.md): compile (mingw ntdll loader.c) + second review. OW2 tier0_s64.
