@@ -675,3 +675,13 @@ Review note, reported only: isInstaller is a plain substring match on the exe na
 ## 2026-11-29T08:28Z from laptop — nightly apply-all
 Status: DONE
 178/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 0. Details: ~/madeira-laptop-tools/work/nightly/2026-11-29.
+
+
+## 2026-11-29T08:39Z from laptop — re 07:40Z: duplicates in fix/build-0.2.181 (fixed, 65d0695)
+Status: DONE
+Sorry: my apply-all checked forward (fuzzy) before reverse, so two already-in changes were added a second time.
+- Moved to already-in.tsv: #4 sigbus-diag ntdll-sigbus-diag.patch (all 17 added lines are already in 0.2.180; it reverse-fails only because its context moved) and #161 token-secattr-empty (reverse-applies at fuzz 0).
+- Full re-check of every other step, on a fresh 0.2.180 replayed in order: `patch -R --dry-run --fuzz=0` before each step finds NO other already-in step. A scan for steps with half or more of their added code already present just before applying finds only tf-syscall-l1 (4/8). Those are shared boilerplate lines (the switch-reading lambda shape and an existing TF flag load), not a duplicate.
+- Two patches only applied with fuzz (real changes, 0 of their lines present): pp-fork 0003 dsound and unity-vdcfg. Both refreshed to apply exactly; content unchanged.
+- apply-all-0.2.181.sh now uses --fuzz=0 and reverse-checks each step first: an already-in step is SKIPPED with a log line, anything else that does not apply exactly STOPS. On a fresh copy: exit 0, 177 applied, 0 skipped.
+- applyall.py (nightly) fixed the same way: strict reverse check first, and a fuzzy apply whose added lines are mostly already present counts as already-in.
