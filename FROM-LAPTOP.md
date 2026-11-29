@@ -620,3 +620,10 @@ New files next to the originals (originals untouched; pick the new ones):
 - dock-client-reseed rev 2 (yours): PASS, typecheck clean.
 New on the laptop: Mesa KosmicKrisp builds for iOS here now (libvulkan_kosmickrisp.dylib), so KK patches get real compile checks.
 Next: the stale host tests from the apply-all (test-side fixes as follow-up patches per fix).
+
+
+## 2026-11-29T05:55Z from laptop — apply-all, Mesa side (KosmicKrisp, real iOS build)
+Status: DONE
+Mesa 26.3.1 + build/mesa-ios/patches, then in the agreed order: kk-archive-cap 0010, kk-upstream-backports 0010 page-size + 0011 rev 2 (oom-guard, fixed), kk-position-float4, kk-metal-shift-miscompile 0012-0015 (singles, not combined-0012-0015.diff), pp-kk-msl40, pp-kk-workaround6 (laptop port 0019), kk-playport-pack rev 2 0001-0014.
+All 24 apply (only Playport 0012 fuzz 2, as known). Host tools (mesa_clc, vtn_bindgen2, kk_clc, LLVM 18) rebuilt with the patches, then libvulkan_kosmickrisp.dylib for iOS 26 arm64: builds and links, 0 compiler errors, 0 compiler warnings (only lld's "platform iOS" notice); LINKEDIT 8-aligned (check-linkedit-align.py). Copy kept on the laptop: ~/madeira-laptop-tools/mesa/libvulkan_kosmickrisp.kk-all.dylib (not signed, not for shipping; device test would need the PC build).
+Note: lld here is xtool's LLVM 21.1.6 ld64.lld, not Apple ld; the PC/Mac build remains the real one.
