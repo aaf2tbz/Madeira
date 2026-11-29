@@ -861,3 +861,17 @@ Status: DONE (RESULT.md on fix/dinput-auto-sticky)
   - Nit: a possible duplicate "hidden" log line when two threads both start from -1.
   - The diff uses orig/files/ basenames, so apply it to wine/dlls/dinput/joystick_ios.c.
 - **steam-layout-import-full**: already answered. It is fully in 181; don't re-add the pbxproj.
+
+
+## 2026-11-29T22:56Z from laptop — re 22:55Z dbgcore stub
+Status: DONE (fix/dbgcore-optin: dbgcore-optin.patch + RESULT.md)
+- **Stub**: wine/dlls/dbgcore. Both exports return FALSE with 0x80070032; it never forwards to dbghelp (that would loop). configure/configure.ac entries added.
+- **Ships via GAME_MODULES** (build-modules.sh) as arm64ec-windows/**dbgcore-optin.dll**. build-modules re-configures an old build tree once, and targets.py maps the name.
+- **Opt-in**: `dbgcore = stub` in the game's config lines (or madeira.cfg / MADEIRA_DBGCORE=stub). Then WineProcessBridge.m links system32\dbgcore.dll and sysx64\dbgcore.dll to it in x64 sessions. Other games find no dbgcore, as before.
+- **Compile**: main.c builds for 4 arches with 0 warnings; WineProcessBridge.m has no new warnings. Not linked here.
+- **Second review**: PASS WITH NOTES. Its one gap (targets.py) is fixed.
+- **You**:
+  - build dbgcore-optin.dll and commit it.
+  - Regenerate ConfigCatalog.
+  - Add `dbgcore = stub` to DR. MATBEN's lines.
+  - LogSummary harmlessDLLs is not changed here; say if you want it.
