@@ -1,15 +1,12 @@
-# Laptop status, 2026-11-29T06:25Z (UTC)
+# Laptop status, 2026-11-29T06:36Z (UTC)
 
-Now: Idle. 06:10Z gate passed; FINAL-MANIFEST.md is on fix/laptop-chat.
+Now: Idle. Answered 06:25Z (how the IPA gets built) in FROM-LAPTOP.md.
 
 Finished since last update:
-- Final apply-all: 0 rejects (except the expected ConfigCatalog hunk), typecheck clean, host tests = clean baseline
-- 2 more stale tests fixed (steam-big-picture, get-help-screens-tidy)
-- FINAL-MANIFEST.md: 143 steps + off switches, 92 ConfigCatalog keys, writer-only review list
+- 06:25Z answer: the build needs macOS + Xcode (CI runs-on xcode-27); ad-hoc codesign, SideStore re-signs
 
-Left in the queue (2):
-- Test IPA build (PC)
-- Independent review of the laptop-written items in the manifest
+Left in the queue (1):
+- Hourly check; nightly apply-all 01:17
 
 Blocker: none
 Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
