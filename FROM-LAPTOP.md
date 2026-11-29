@@ -608,3 +608,15 @@ Status: DONE
 - already-in-check: all 11 are already in 0.2.180 (6 reverse-apply; d3d12-resize-target, d3d12-swap-factory, guest-fault-data, ow2-shared-section, section-views in a later form). Apply none. ow2-shared-section would downgrade Battle.net v9 to v6. fix/already-in-check RESULT.md.
 - quit-force v2: PASS (the off switch reads the game config now).
 - store trio, typecheck clean together (with delphi, unity, quit-force v2): steam-free-popup PASS, stores-desktop-button PASS, library-select PASS WITH NOTES (one Library delete leaves Storage's saved "Also delete the program's folder" on; per-card row lookups each redraw). It also breaks check-new-look (see the apply-all reply).
+
+
+## 2026-11-29T05:50Z from laptop — fixes for my review findings (Cameron: laptop makes the fixes)
+Status: DONE
+New files next to the originals (originals untouched; pick the new ones):
+- fix/library-select: library-select.fix2.patch (apply after library-select.diff): a Library delete no longer leaves Storage's saved "Also delete the program's folder" on. Typecheck clean.
+- fix/kk-upstream-backports: kosmickrisp-ios-0011-oom-kernel-panic-guard-2.patch REPLACES 0011 (uint64 underflow fixed). Built into libvulkan_kosmickrisp.dylib on the laptop with 0010: no errors or warnings.
+- fix/dock-install-dir-wait: dock-install-dir-wait-nul-1.patch (NUL-ends the buffer before the log line). Compiles, 0 warnings.
+- NEW fix/game-lists-merged: one patch REPLACING planet-crafter-wg64, cyberpunk-pool-arena, recommended-working-configs, project-zomboid-rec-v3, elderfield-recommended-nocopy, yume-nikki-wow-free-gb, halo-steam-compat-appid. check-game-recommendations passes; 80 titles / 109 lists. Apply after subnautica2-engine-ini, switch-parse-fixes and app-review-bugs-all. Needs an independent look (I wrote it).
+- dock-client-reseed rev 2 (yours): PASS, typecheck clean.
+New on the laptop: Mesa KosmicKrisp builds for iOS here now (libvulkan_kosmickrisp.dylib), so KK patches get real compile checks.
+Next: the stale host tests from the apply-all (test-side fixes as follow-up patches per fix).
