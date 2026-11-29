@@ -176,3 +176,5 @@
 177	177-library-select--library-select.fix2.patch	.	1	library-select
 178	178-library-select--tests-check-new-look.patch	.	1	library-select
 179	179-game-lists-merged--game-lists-merged.patch	.	1	game-lists-merged
+180	180-batch2_vdcfg-path-default--catalog-default-on.patch	.	1	engine-review-batch2:vdcfg-path-default
+181	181-metal-gate-skip-system--tests-check-background-run-audio-mix.patch	.	1	metal-gate-skip-system

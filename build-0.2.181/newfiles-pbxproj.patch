@@ -1,0 +1,56 @@
+--- a/app/Madeira.xcodeproj/project.pbxproj
++++ b/app/Madeira.xcodeproj/project.pbxproj
+@@ -21,6 +21,12 @@
+ 		A1007B03 /* SwiftItch/ItchArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B03 /* ItchArchive.swift */; };
+ 		A1007B30 /* SwiftItch/itch_7z.c in Sources */ = {isa = PBXBuildFile; fileRef = A2007B30 /* itch_7z.c */; };
+ 		A1007B04 /* ItchLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B04 /* ItchLibrary.swift */; };
++		A1D18101 /* RemoteRunStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D18101 /* RemoteRunStatus.swift */; };
++		A1D18102 /* SwiftWCP/wcp_untar.c in Sources */ = {isa = PBXBuildFile; fileRef = A2D18102 /* wcp_untar.c */; };
++		A1D18104 /* WCPProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D18104 /* WCPProfile.swift */; };
++		A1D18105 /* WCPStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D18105 /* WCPStore.swift */; };
++		A1D18106 /* WCPSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D18106 /* WCPSection.swift */; };
++		A1D18107 /* SteamLayoutImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D18107 /* SteamLayoutImport.swift */; };
+ 		A1007B05 /* ItchGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B05 /* ItchGames.swift */; };
+ 		A1BA7701 /* BattleNet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2BA7701 /* BattleNet.swift */; };
+ 		A1006A01 /* GOGLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A01 /* GOGLibrary.swift */; };
+@@ -332,6 +338,13 @@
+ 		A2007B30 /* itch_7z.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "SwiftItch/itch_7z.c"; sourceTree = "<group>"; };
+ 		A2007B31 /* itch_7z.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SwiftItch/itch_7z.h"; sourceTree = "<group>"; };
+ 		A2007B04 /* ItchLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchLibrary.swift"; sourceTree = "<group>"; };
++		A2D18101 /* RemoteRunStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RemoteRunStatus.swift"; sourceTree = "<group>"; };
++		A2D18102 /* wcp_untar.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "SwiftWCP/wcp_untar.c"; sourceTree = "<group>"; };
++		A2D18103 /* wcp_untar.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SwiftWCP/wcp_untar.h"; sourceTree = "<group>"; };
++		A2D18104 /* WCPProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WCPProfile.swift"; sourceTree = "<group>"; };
++		A2D18105 /* WCPStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WCPStore.swift"; sourceTree = "<group>"; };
++		A2D18106 /* WCPSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WCPSection.swift"; sourceTree = "<group>"; };
++		A2D18107 /* SteamLayoutImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SteamLayoutImport.swift"; sourceTree = "<group>"; };
+ 		A2007B05 /* ItchGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchGames.swift"; sourceTree = "<group>"; };
+ 		A2BA7701 /* BattleNet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BattleNet.swift"; sourceTree = "<group>"; };
+ 		A2006A01 /* GOGLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GOGLibrary.swift"; sourceTree = "<group>"; };
+@@ -691,6 +704,13 @@
+ 				A2007B31 /* itch_7z.h */,
+ 				A2007B04 /* ItchLibrary.swift */,
+ 				A2007B05 /* ItchGames.swift */,
++				A2D18101 /* RemoteRunStatus.swift */,
++				A2D18102 /* wcp_untar.c */,
++				A2D18103 /* wcp_untar.h */,
++				A2D18104 /* WCPProfile.swift */,
++				A2D18105 /* WCPStore.swift */,
++				A2D18106 /* WCPSection.swift */,
++				A2D18107 /* SteamLayoutImport.swift */,
+ 				A2BA7701 /* BattleNet.swift */,
+ 				A2006A01 /* GOGLibrary.swift */,
+ 				A2006A02 /* GOGGames.swift */,
+@@ -1199,6 +1219,12 @@
+ 				A1007B30 /* SwiftItch/itch_7z.c in Sources */,
+ 				A1007B04 /* ItchLibrary.swift in Sources */,
+ 				A1007B05 /* ItchGames.swift in Sources */,
++				A1D18101 /* RemoteRunStatus.swift in Sources */,
++				A1D18102 /* SwiftWCP/wcp_untar.c in Sources */,
++				A1D18104 /* WCPProfile.swift in Sources */,
++				A1D18105 /* WCPStore.swift in Sources */,
++				A1D18106 /* WCPSection.swift in Sources */,
++				A1D18107 /* SteamLayoutImport.swift in Sources */,
+ 				A1BA7701 /* BattleNet.swift in Sources */,
+ 				A1006A01 /* GOGLibrary.swift in Sources */,
+ 				A1006A02 /* GOGGames.swift in Sources */,

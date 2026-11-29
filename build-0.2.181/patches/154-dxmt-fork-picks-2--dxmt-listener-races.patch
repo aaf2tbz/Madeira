@@ -7,7 +7,7 @@
  #include "../../../../build/madeira_cfg.h"   /* ml1095: one config file */
  #include <sys/mman.h>
  #include <mach/vm_statistics.h>
-@@ -6060,18 +6062,31 @@
+@@ -6105,18 +6107,31 @@
  
  #ifndef DXMT_NATIVE
  
@@ -29,9 +29,9 @@
    _Atomic(CFRunLoopRef) runloop_ref;
    MTLSharedEventListener *shared_listener;
 -} *shared_event_listener_t;
+-
 +} *legacy_event_listener_t;
- 
--extern NTSTATUS NtSetEvent(void *handle, void *prev_state);
+ extern NTSTATUS NtSetEvent(void *handle, void *prev_state);
  
  static NTSTATUS
 -_MTLSharedEvent_setWin32EventAtValue(void *obj) {
@@ -44,7 +44,7 @@
    [(id<MTLSharedEvent>)params->shared_event
        notifyListener:q->shared_listener
               atValue:params->value
-@@ -6093,9 +6108,9 @@
+@@ -6138,9 +6153,9 @@
  }
  
  static NTSTATUS
@@ -56,7 +56,7 @@
    CFRunLoopRef uninited = NULL;
    if (q && atomic_compare_exchange_strong(&q->runloop_ref, &uninited, CFRunLoopGetCurrent())) {
      /* Add a dummy source so the runloop stays running */
-@@ -6108,9 +6123,9 @@
+@@ -6153,9 +6168,9 @@
  }
  
  static NTSTATUS
@@ -68,7 +68,7 @@
    if (q) {
      q->runloop_ref = NULL;
      q->shared_listener = [[MTLSharedEventListener alloc] init];
-@@ -6120,9 +6135,9 @@
+@@ -6165,9 +6180,9 @@
  }
  
  static NTSTATUS
@@ -80,7 +80,7 @@
    if (q && q->runloop_ref) {
      CFRunLoopStop(q->runloop_ref);
      q->runloop_ref = NULL;
-@@ -6133,6 +6148,172 @@
+@@ -6178,6 +6193,170 @@
    return STATUS_SUCCESS;
  }
  
@@ -106,8 +106,6 @@
 +  atomic_uint refcount;
 +  MTLSharedEventListener *shared_listener;
 +} *shared_event_listener_t;
-+
-+extern NTSTATUS NtSetEvent(void *handle, void *prev_state);
 +
 +static void
 +shared_event_listener_release(shared_event_listener_t q) {

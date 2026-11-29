@@ -1,0 +1,32 @@
+--- a/tests/host/check-background-run.py
++++ b/tests/host/check-background-run.py
+@@ -239,12 +239,20 @@
+     post(AVAudioSession.interruptionNotification, [AVAudioSessionInterruptionTypeKey: UInt(0)])
+     check(resumes == 1, "an interruption that ended restarts the endpoint")
+     post(UIApplication.didBecomeActiveNotification)
+-    check(audioCalls.last == [0, 0, 0] && session.options.isEmpty, "back: endpoint as the game wants it, category restored")
++    // Restored to the game session's own category: it mixes with other apps unless MADEIRA_AUDIO_MIX=0
++    // (BackgroundRun.restoreSession, WineProcessBridge.m). The old check wanted no options at all.
++    check(audioCalls.last == [0, 0, 0] && session.options == [.mixWithOthers], "back: endpoint as the game wants it, category restored")
+     check(capCalls.last == 0, "back: CPU cap off")
+     let checksBefore = checks
+     RunLoop.main.run(until: Date().addingTimeInterval(2))
+     check(checks == checksBefore + 1, "back: the endpoint is checked again 1.5 s later")
+     check(LogStore.shared.lines.contains { $0.contains("Madeira is active again: 50% of one core") }, "back: log gives the CPU use")
++    MadeiraConfig.values["env.MADEIRA_AUDIO_MIX"] = "0"
++    post(UIApplication.willResignActiveNotification)
++    post(UIApplication.didBecomeActiveNotification)
++    check(session.options.isEmpty, "back with MADEIRA_AUDIO_MIX = 0: category restored without mixing")
++    MadeiraConfig.values["env.MADEIRA_AUDIO_MIX"] = nil
++    RunLoop.main.run(until: Date().addingTimeInterval(2))
+     MadeiraConfig.values["background-cpu"] = "0"
+     post(UIApplication.didEnterBackgroundNotification)
+     check(capCalls.last == 0 && LogStore.shared.lines.last?.contains("no CPU cap") == true, "background-cpu = 0: no cap")
+@@ -270,6 +278,7 @@
+ 
+     // background-run = 0: halted at once, as before the background mode existed.
+     MadeiraConfig.values["background-run"] = "0"
++    session.options = []
+     post(UIApplication.willResignActiveNotification)
+     check(session.options.isEmpty, "background-run = 0: category untouched")
+     post(UIApplication.didEnterBackgroundNotification)

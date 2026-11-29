@@ -46,6 +46,22 @@ while IFS=$'\t' read -r dst fix; do
   [ ! -e "$ROOT/$dst" ] || { say "STOP: $dst already exists (not a clean 0.2.180?)"; exit 1; }
   mkdir -p "$(dirname "$ROOT/$dst")"; cp "$B/newfiles/$dst" "$ROOT/$dst"; say "new $dst ($fix)"
 done < "$B/newfiles.tsv"
+# The new Swift/C files must also be in the Xcode project (app target Sources; the .h only as a file reference).
+if ! out=$(cd "$ROOT" && patch --dry-run --fuzz=0 -f -p1 < "$B/newfiles-pbxproj.patch" 2>&1); then
+  say "STOP: newfiles-pbxproj.patch does not apply exactly to app/Madeira.xcodeproj/project.pbxproj:"; say "$out"; exit 1
+fi
+(cd "$ROOT" && patch -s --no-backup-if-mismatch --fuzz=0 -f -p1 < "$B/newfiles-pbxproj.patch") >> "$LOG" 2>&1
+say "pbxproj: 6 sources + wcp_untar.h added to the Madeira target"
+
+say "== FEX and Dock stack patches (the steps above already changed FEX/ and madeira-dock/ in this tree;"
+say "   these let build/fex-patches/apply.sh and build/dock-patches/apply.sh redo the same on a clean checkout)"
+for pair in "fex-patches:FEX:0028-madeira-0.2.181-fixes.patch" "dock-patches:madeira-dock:0008-madeira-0.2.181-fixes.patch"; do
+  IFS=: read -r pd src f <<<"$pair"
+  t="$ROOT/build/$pd/$f"
+  [ ! -e "$t" ] || { say "STOP: build/$pd/$f already exists"; exit 1; }
+  git -C "$ROOT/$src" apply -R --check "$B/fex-dock/$f" 2>>"$LOG" || { say "STOP: $f does not match $src/ after the steps"; exit 1; }
+  cp "$B/fex-dock/$f" "$t"; say "$pd $f (matches $src/)"
+done
 
 say "== Mesa KosmicKrisp patches -> build/mesa-ios/patches (applied by build-kosmickrisp.sh)"
 for f in "$B"/mesa/kosmickrisp-ios-*.patch; do

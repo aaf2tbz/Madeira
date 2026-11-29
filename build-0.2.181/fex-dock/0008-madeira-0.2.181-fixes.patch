@@ -1,0 +1,36 @@
+Madeira 0.2.181: the Madeira Dock changes of the 0.2.181 fixes (dock-install-dir-wait nul fix, engine-review-batch4 dock-check-strnlen). Applies on 0001-0007.
+
+diff --git a/src/launch.c b/src/launch.c
+index d674cd7..5c4a1a9 100644
+--- a/src/launch.c
++++ b/src/launch.c
+@@ -311,7 +311,9 @@ int sh_launch(HMODULE module, void *engine, void *client_user,
+         }
+     }
+     if (!matched) {
+-        /* Path text only (a game folder, no account data), so the next report shows the mismatch. */
++        /* Path text only (a game folder, no account data), so the next report shows the mismatch.
++         * The last query may have filled the whole buffer without a NUL (the memchr check above): end it. */
++        actual_utf8[sizeof(actual_utf8) - 1] = 0;
+         fprintf(stderr, "[dock] install-dir mismatch: steam=%s expected=%ls\n", actual_utf8, expected);
+         o->event("launch-install-directory-mismatch", 1);
+         return 41;
+diff --git a/tools/check.sh b/tools/check.sh
+index 83203ad..7435c63 100644
+--- a/tools/check.sh
++++ b/tools/check.sh
+@@ -13,8 +13,13 @@ fi
+ [[ -n "$compiler" ]] || { echo "No clang found; set HOST_CC to a clang with ASan/UBSan" >&2; exit 1; }
+ output=.build/tests
+ mkdir -p "$output"
++# ml-erE378: glibc hides strnlen (POSIX 2008) under plain -std=c11, so
++# friends_format.c failed this check on a Linux/WSL build host. _DEFAULT_SOURCE
++# only adds declarations; macOS and the mingw PE build are unchanged.
++feature=()
++[[ "$(uname -s)" == Linux ]] && feature=(-D_DEFAULT_SOURCE)
+ for test in probe validation auth client_layout friends_format; do
+-    "$compiler" -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
++    "$compiler" -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined ${feature[@]+"${feature[@]}"} \
+         -Isrc "src/$test.c" "tests/test-$test.c" -o "$output/test-$test"
+     "$output/test-$test"
+ done
