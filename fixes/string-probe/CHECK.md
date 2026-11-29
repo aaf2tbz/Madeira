@@ -1,0 +1,1 @@
+BD2 installer string probe, log-only (Wine kernelbase loader.c and file.c). Off: env.MADEIRA_STRING_PROBE = 0. Laptop: apply to 0.2.180, compile kernelbase, independent second review, RESULT.md. NEXT build per the freeze unless the coordinator says otherwise.
