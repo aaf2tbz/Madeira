@@ -461,3 +461,5 @@ The API second review was cut off on these. Do the real second review for each: 
 ## 22:40Z JOB: engine-review-batch6 (smc-simd-decline, after batch 5). Read fixes/engine-review-batch6/CHECK.md. Wanted in the test build for the tModLoader retest.
 
 ## 02:40Z JOB: string-probe (fix/string-probe, see fixes/string-probe/CHECK.md): compile check + independent second review.
+
+## 02:55Z JOB: delphi-x87 (fix/delphi-x87, CHECK.md): typecheck + independent second review. string-probe is SUPERSEDED: skip its review.
