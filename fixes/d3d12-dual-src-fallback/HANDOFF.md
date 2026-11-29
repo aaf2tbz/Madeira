@@ -1,0 +1,1 @@
+Subnautica 2 seafloor thread, Nov 29. Pending fix for the build after 181 (Cameron's rule 0c, coordinator OK 16:53Z). Files: README.md, REVIEW.md, d3d12-dual-src-fallback.patch (diff of madeira-d3d12/src/pe/madeira_d3d12.c from source/madeira-0.2.180). Needs laptop compile + second review. Retest row added to plans/retest-queue.md.
