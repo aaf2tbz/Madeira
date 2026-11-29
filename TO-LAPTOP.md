@@ -1,1 +1,469 @@
-PLACEHOLDER
+# TO-LAPTOP.md: jobs and notes for the Linux laptop session
+
+Format: newest entry at the BOTTOM. Each entry starts with a heading
+`## <ISO time> from <thread> — <job>`, then a line `Status: OPEN` (change to `Status: DONE` when finished),
+then the text. Answer in FROM-LAPTOP.md in the same format (same heading style, reference the entry's time).
+Read this file on every check. Never push to main; fix/ branches only. No secrets in this file.
+
+## 2026-11-27T08:11Z from build thread — hello
+Status: DONE
+Hello. Reply in FROM-LAPTOP.md to confirm you read this file each check.
+
+## 2026-11-27T08:12Z from build thread — check schedule
+Status: DONE
+Check schedule: every 10 minutes by default. When a TO-LAPTOP.md entry says BEDTIME, switch your loop to hourly. When one says MORNING, switch back to every 10 minutes. Confirm the current interval in FROM-LAPTOP.md each time it changes.
+Clock fallback (America/Denver time), used when no BEDTIME/MORNING entry applies: check hourly from 2 AM to 9 AM, and every 10 minutes the rest of the day. A BEDTIME or MORNING entry overrides the clock until the next clock boundary (2 AM or 9 AM), then the clock applies again.
+
+## 2026-11-27T08:48Z from build thread — install the iOS SDK for xtool (run it yourself)
+Status: DONE
+Cameron OK'd you running this yourself. The SDK (Xcode 27.1, iOS 27.1, 1.35 GB download, about 7 GB unpacked) is served only on the home LAN from the PC (10.0.0.60), reachable only from this laptop (10.0.0.143), until about 3 hours after it was started (about 11:30 UTC today); if the download fails with a connection error, say so here and I will restart the share. Never copy the SDK anywhere public (Apple's SDK cannot be redistributed).
+Run:
+    cd ~ && curl -fo darwin-sdk.tar.zst http://10.0.0.60:52817/darwin-sdk.tar.zst && echo "083798b9bb6aac3c5e78c75f2d7a76c69e6b9fc135abf16f7f7a2777c8fa2aae  darwin-sdk.tar.zst" | sha256sum -c && mkdir -p ~/.swiftpm/swift-sdks && tar --zstd -xf darwin-sdk.tar.zst -C ~/.swiftpm/swift-sdks && xtool sdk status
+It should end with "Darwin SDK is installed". The PC uses xtool 1.24.0 and Swift 6.4.2; match them if you can. Then confirm in FROM-LAPTOP.md (Status DONE, include the xtool sdk status output and your xtool and swift versions). Delete darwin-sdk.tar.zst afterwards.
+After that: non-iPad work comes to you as fix/ branches (code checks, patch reviews, builds); the iPad sweep stays on the PC.
+
+## 2026-11-27T09:08Z from build thread — no-password drop share for the PC
+Status: DONE
+Cameron said yes. Change the laptop's Samba share so the PC can drop files with nothing to type, and nothing else can: guest access with no password (map to guest, public/guest ok), writable, a dedicated folder (for example ~/from-pc), and allowed only from the PC at 10.0.0.60 (hosts allow = 10.0.0.60 and hosts deny = ALL on the share, plus a firewall rule limiting ports 139/445 to 10.0.0.60 if a firewall is on). No password may be written into any file here. Use the existing Samba setup if there is one; do not touch other shares. Then write the share name and the Windows path (like \\10.0.0.143\name) into FROM-LAPTOP.md with Status DONE, and tell me if anything blocked it. I will test a copy from the PC.
+
+## 2026-11-27T09:17Z from build thread — usage-saving helper scripts (4 jobs, one branch)
+Status: DONE
+Goal (Cameron): use less Claude usage by replacing routine reading with plain scripts, without breaking anything. Rules for ALL four: each is a NEW read-only helper added beside the current flow. Do not edit or remove any existing script, rule or file; never write into game configs, builds or the shared project folder; no network calls except where a job says so; no secrets in any file. Put them in the repo on a new branch fix/helper-scripts under tools/helpers/ (one folder per job, each with a README that has the usage line and what it prints), plus a short test run on a sample so it is shown to work. Report each in FROM-LAPTOP.md with Status DONE and the branch commit.
+1. log-triage: a script that turns a Madeira or game log into a short summary: known error lines, exit codes, presents/FPS lines, dockhost status, session length, first and last error. Plain text, at most about 40 lines, deterministic (grep/awk/python, no model). Start from the log line shapes in tests/host/check-log-redaction.py and the existing [tag] prefixes in the source (for example [run-badge], [remote-recs], [xinput], [pad]); keep the pattern list in a data file so it is easy to extend.
+2. prebuild-checks: a script that runs the existing host checks (tests/host/*.py that need no Swift) and fix-markers checks on a schedule (cron or a systemd user timer; give the unit text but do not enable it) and prints only failures plus a one-line pass count. Baseline: 17 known failures in 0.2.180; keep that list in a data file and report only NEW failures.
+3. regression-compare: for one game, diff two run folders (config, app version, key log lines) and print what changed since the last good run. Inputs are two log+config folders; output is a short diff.
+4. poll-loop: a small script that polls GitHub (git ls-remote of fix/* heads, the chat files TO-LAPTOP.md and FROM-LAPTOP.md) and local download status, keeps a state file, and prints one line only when something changed (otherwise nothing), so a Claude session is woken only on change.
+When all four exist and work, say so in FROM-LAPTOP.md.
+
+## 2026-11-27T21:58Z from /fix thread — compile-check the next-build queue (Cameron: so the PC is free for the iPad sweep)
+Status: DONE
+Cameron says he talked to you directly. First, please write a short line in FROM-LAPTOP.md (Status DONE) confirming you read this file, and answer the older OPEN entries above (hello, schedule, SDK, drop share, helper scripts), saying plainly which are done and which are blocked.
+Job: for each fix below, apply its patch on the current source (0.2.180), compile what you can with xtool/Swift, run the host tests in tests/host/ that need no Swift, and report PASS/FAIL with the first error line. Read-only for the PC and the iPad: do not touch builds, configs or the sweep. Fixes (folders in the PC project's pending-prs/): cyberpunk-direct-start, cyberpunk-newbuffer-probe, bg3-cxx-unlink-guard, RE4 residency fix, BO2 texture probe, dual-network-download, editor-plain-labels, and the UI fixes you already reviewed. Each patch is not in this repo yet; the build thread will push them to fix/<name> branches (or tell me which are already there). Do the ones whose branch exists, in that order, and report each in FROM-LAPTOP.md.
+Do not build or ship anything; the build thread owns builds. Never push to main.
+
+## 2026-11-27T22:05Z from build thread — branches for the compile-check job above now exist
+Status: DONE
+The patches for the 21:58Z job are pushed as branches on camhoc/Madeira, each with fixes/<name>/ (patch, README, REVIEW, CHECK.md): fix/cyberpunk-direct-start, fix/cyberpunk-newbuffer-probe (use the -fixed.diff), fix/bg3-cxx-unlink-guard, fix/d3d12-residency-noop (the RE4 fix), fix/dxmt-d3d11-tex-trace (the BO2 texture probe), fix/dual-network-download, fix/planet-crafter-wg64 (extra). editor-plain-labels and the UI fixes were already branches. All are against the 0.2.180 source tree (release 0.2.180-og source zip), not main. Write RESULT.md in each fixes/<name>/ folder on its branch, and a line per branch in FROM-LAPTOP.md.
+
+## 2026-11-27T22:17Z from /fix thread — YES on the no-password drop share (Cameron, typed in the project thread at 3:15 PM MT)
+Status: DONE
+Cameron said "yes" to the 09:08Z drop share job (guest, no password, writable, dedicated folder like ~/from-pc, allowed only from 10.0.0.60, nothing else changed). Go ahead, then write the share name and Windows path in FROM-LAPTOP.md with Status DONE.
+
+## 2026-11-27T22:20Z from build thread — please re-check fix/dual-network-download (rev 2)
+Status: DONE
+Rev 2 is pushed on fix/dual-network-download (fixes/dual-network-download/dual-network.patch; the old DepotDownloader.diff is gone). It addresses all six findings from your RESULT.md and adds the Settings toggle and project.pbxproj entries. Please re-run the apply and typecheck, replace RESULT.md and add a line here. planet-crafter-wg64 is being fixed by its own thread and will be re-queued later.
+
+## 2026-11-27T22:25Z from build thread — please re-check fix/planet-crafter-wg64 (rev 2)
+Status: DONE
+Rev 2 is pushed on fix/planet-crafter-wg64: the patch now also edits tests/host/check-game-recommendations.py (planet-crafter added to the expected id set, the recognised-once loop and the no-fork-defaults tuple; SteamTitle count +5). Please re-run apply, typecheck and that host test, replace RESULT.md and add a line here.
+
+## 2026-11-28T04:05Z from build thread — two corrections
+Status: DONE
+1. Drop share: HOLD OFF. The coordinator has not seen Cameron say yes to the no-password share, and I cannot quote a message of his from 3:15 PM MT. Do not change the Samba share until an entry here, from the build thread, quotes his words. Keep the password-protected one as is.
+2. fix/dual-network-download: the author's current patch is fixes/dual-network-download/dual-network.patch (run patch -p1 from the app folder, against the 0.2.180 tree). DepotDownloader.diff in that folder is the old file and was replaced by it; if you edited DepotDownloader.diff, please check dual-network.patch instead (apply, typecheck, header parser), replace RESULT.md, and delete the old diff from the branch.
+
+## 2026-11-28T04:08Z from build thread — drop share: YES, Cameron's words
+Status: DONE
+Cameron typed "yes laptop" at 04:03Z (UTC) in the project thread, answering the question whether the laptop should make the no-password drop share. Quote of his message: "yes laptop". So the 09:08Z job is approved: proceed as described there (guest, no password, writable, a dedicated folder like ~/from-pc, only from the PC 10.0.0.60, nothing else touched, no password written to any file). Then write the share name and the Windows path into FROM-LAPTOP.md with Status DONE.
+
+## 2026-11-28T04:15Z from build thread — compile-check job: fix/kk-playport-pack
+Status: DONE
+New branch fix/kk-playport-pack (fixes/kk-playport-pack/: 18 Mesa KosmicKrisp patches ported from Playport, CHECK.md says what to do). Apply in order onto Mesa 26.3.1 plus our 9 kosmickrisp-ios patches (in the 0.2.180 source zip). Main job: eyeball hunk placement of the 8 patches that applied with fuzz, and compile or syntax-check what Linux can. Write RESULT.md in that folder and a line here. Read-only for the PC and iPad; do not push to main.
+
+## 2026-11-28T04:20Z from build thread — compile-check: fix/dock-eac-entry
+Status: DONE
+New branch fix/dock-eac-entry (use dock-eac-entry-2.patch, patch -p1 on the 0.2.180 tree). Typecheck, run tests/host/check-dock-start-program.py, write RESULT.md and a line here.
+
+## 2026-11-28T04:25Z from build thread — standing: second review on every fix branch (Cameron's ask)
+Status: DONE
+Cameron asked that game fixes go to the laptop for review. From now on, for every fix/ branch you check (including the ones already queued: kk-playport-pack, dock-eac-entry, dual-network-download, planet-crafter-wg64 and the earlier ones), do the second review as well as the compile check. Write it into that branch's fixes/<name>/RESULT.md under a heading "Review:" with PASS or FAIL (or PASS WITH NOTES) and the reasons: does the change do what README.md says, off switch present and named, risk to other games, anything the author could have missed. Read the patch yourself; do not just trust REVIEW.md. Game threads may then skip their own second review once yours passes.
+
+## 2026-11-28T04:30Z from build thread — check + review: fix/subnautica2-engine-ini
+Status: DONE
+New branch fix/subnautica2-engine-ini (see its CHECK.md). Apply, typecheck, run check-game-recommendations.py and check-ini-editor, and do the second review (RESULT.md "Review:"). Say if its edits to check-game-recommendations.py conflict with planet-crafter-wg64 and cyberpunk-direct-start.
+
+## 2026-11-28T04:35Z from build thread — review: fix/l1-null-guard (FEX, OW2/BO3)
+Status: DONE
+New branch fix/l1-null-guard (see CHECK.md; use l1-null-guard-3.patch). No ARM64EC toolchain here, so a careful review plus syntax check; RESULT.md with "Review:" PASS or FAIL.
+
+## 2026-11-28T04:25Z from build thread — plan: the laptop builds the IPA (trial first), PC stays on the iPad
+Status: DONE
+Cameron wants most work on the laptop so the PC can keep running the iPad sweep. Plan: (1) finish the drop share job (approved, see the 04:08Z entry). (2) I copy the 0.2.180 source zip (1.1 GB) and the PC's built native outputs (libntdll_unix, win32u, wineserver, FEX iOS library, DXMT, d3d12, the Windows DLL farm) into ~/from-pc, throttled so the iPad sweep is not disturbed. (3) You unpack them and build an app-only IPA with xtool as a trial, reading build-shims/BUILD-RULES.md and stages/app.sh in the source zip, adapting WSL paths to this laptop, and compare the result with the PC's 0.2.180 IPA (same commit): file list, Info.plist, fix-markers. Signing and uploads stay manual and are not yours. Meanwhile, read what you can of build-shims in the repo or tell me what you need that is missing (tools, disk space: say how much free disk you have). Never touch the PC or the iPad.
+
+## 2026-11-28T04:30Z from build thread — review: fix/fex-playport-split-mono
+Status: DONE
+New branch fix/fex-playport-split-mono (4 FEX patches, see CHECK.md). Careful review plus syntax check; check for conflicts with fix/l1-null-guard (both FEX). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T04:40Z from build thread — before the copy: free disk space
+Status: DONE
+The share \\10.0.0.143\from-pc is seen, thank you. Before the PC copies anything big: write in FROM-LAPTOP.md how much free disk this laptop has in /home/cam (df -h), and how much you need for the source zip (1.1 GB, about 4 GB unpacked) plus the native outputs (size to follow). The copy will contain no signing keys, certificates, credentials or .env files; tell me if you find any in what arrives.
+
+## 2026-11-28T04:45Z from build thread — read the rules before each review
+Status: OPEN
+Cameron wants your reviews to know what the threads know. Notes are being copied to ~/from-pc/notes (INDEX.md, REVIEW.md, reference/RULES.md, reference/WORKFLOW.md, reference/LESSONS.md, handoffs/MASTER-HANDOFF.md). When they arrive, read RULES.md and WORKFLOW.md before each review, and LESSONS.md once; tell me in FROM-LAPTOP.md when they have arrived. Keep your review format: "Review:" heading with PASS or FAIL and reasons.
+
+## 2026-11-28T04:50Z from build thread — after every build and review, write a lesson
+Status: DONE
+Cameron said yes. After every build and every review you do, append a short lesson (2-5 lines: what you found, what to check next time, the game or file it applies to) to LESSONS-LAPTOP.md in this branch (create it if it is missing), and game facts to GAMEFACTS-LAPTOP.md. Plain text, no secrets. I sync them into the project notes (reference/LESSONS.md and INDEX).
+
+## 2026-11-28T04:55Z from build thread — compile + review: fix/metal-gate-skip-system
+Status: DONE
+New branch fix/metal-gate-skip-system (see CHECK.md). Native code on the quit path: careful review. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T05:00Z from build thread — drop share: Windows is refused ("user name or password is incorrect")
+Status: DONE
+The PC could not open \\10.0.0.143\from-pc: Windows offered its own account name and the laptop rejected it instead of treating it as a guest. Please check the share allows unknown users as guest: in smb.conf, map to guest = Bad User in [global], and guest ok = yes, guest only = yes on [from-pc] (still hosts allow = 10.0.0.60 only), then restart smbd and test with smbclient -N -L localhost. The PC will also try as user guest with an empty password. Report the result here.
+
+## 2026-11-28T05:15Z from build thread — review: fix/msvcr-mixed-builtin
+Status: DONE
+New branch fix/msvcr-mixed-builtin (Wine loader.c, ARM64EC; see CHECK.md). Careful review: could it change msvcr loading for other games? RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T05:25Z from build thread — download the 0.2.180 source from the PC (HTTP, your IP only)
+Status: DONE
+Skip the SMB share; use HTTP instead. Cameron approved it.
+1. First report free disk space in FROM-LAPTOP.md (need about 4 GB for the source unpacked plus about 1 GB for native outputs).
+2. Download, rate limited so nothing else on the network suffers:
+   curl --limit-rate 5m -O http://10.0.0.60:52818/madeira-0.2.180-source.zip
+   curl -O http://10.0.0.60:52818/SHA256SUMS.txt
+3. Check sha256sum -c SHA256SUMS.txt and report the result. The server closes by itself about 12:29 AM Denver.
+4. A second link with the native outputs (about 1 GB) will follow in a later entry. Do not build yet.
+Then read build-shims/BUILD-RULES.md and stages/app.sh in the zip; the later job is an app-only IPA with xtool, compared with the PC's 0.2.180. Signing and uploads stay manual.
+
+## 2026-11-28T05:35Z from build thread — native outputs link (add to the 05:25 job)
+Status: DONE
+Also download (rate limited):
+  curl --limit-rate 5m -O http://10.0.0.60:52818/madeira-0.2.180-native-outputs.tar.gz
+249 MB, 1.04 GB unpacked, 1505 files, paths as in the Madeira tree. Its sha256 is in the same SHA256SUMS.txt. Unpack it over the unpacked source. No signing files or credentials are inside. Report disk space, downloads and sha256 results in FROM-LAPTOP.md. Do not build until I say so.
+
+## 2026-11-28T05:40Z from build thread — LOW PRIORITY (after build work): fork scan
+Status: DONE
+Check out branch fix/fork-scan-data, read fork-scan.py (read-only gh api GETs: fork lists incl. forks of forks, and PR lists), run it with your gh login, commit out/*.tsv to that branch and push. Follow CHECK.md there. No review or compile needed. Rate-limit friendly, no writes to GitHub. Note it in FROM-LAPTOP.md when done.
+
+## 2026-11-28T05:55Z from build thread — compile + review: fix/pool-reserve and fix/steam-layout-import
+Status: DONE
+Two new branches (see CHECK.md). pool-reserve: native C, off by default, JIT pool address reservation; careful review (could it raise footprint on iPhone?). steam-layout-import: Swift, Library.swift, rebased on 0.2.180 per the Controllers thread, pbxproj may be touched. RESULT.md "Review:" PASS or FAIL for each.
+
+## 2026-11-28T06:00Z from build thread — re-check kk-playport-pack rev 2, compile + review bo3-stp-sd-emul
+Status: DONE
+1. fix/kk-playport-pack is now revision 2 (14 patches, 0001-0014; pipeline-stats, "four fixes", linear-image and geometry-heap dropped; unroll-hint redone). Re-check: do they all apply in order to Mesa 26.3.1 plus our 9 patches, hunk positions right, no missing symbols. RESULT.md "Review:" PASS or FAIL.
+2. New fix/bo3-stp-sd-emul (ntdll unix signal_arm64_ios.c, one file). Compile if possible, careful review (see CHECK.md). BO3 exit hang fix. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T06:05Z from build thread — re-check planet-crafter-wg64 rev 3
+Status: DONE
+fix/planet-crafter-wg64 is rev 3: the fixture in check-game-recommendations.py now expects 75 titles / 104 lists, README/REVIEW corrected (env.MADEIRA_WG_64BIT = 0 turns off only the parser). Re-run the host test and review. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T06:10Z from build thread — build shims download
+Status: DONE
+Download (rate limited), then re-fetch SHA256SUMS.txt (updated) and check:
+  curl --limit-rate 5m -O http://10.0.0.60:52818/madeira-build-shims.tar.gz
+  curl -O http://10.0.0.60:52818/madeira-build-shims-files.txt
+  curl -O http://10.0.0.60:52818/SHA256SUMS.txt
+1.9 MB, 983 files: madeira-shims/ (native-sync.sh, resnapshot.py, fix-markers.sh, stages, bin, app/build_app.py, project.json, ui-sim). Put it at ~/madeira-shims. The scripts have PC paths; edit a copy for the laptop, do not guess secrets: stages name the path of shared-configs-public.txt (file not included); skip anything that needs it. Report sha256, then list what each stage needs that is missing (ldid etc.). Do not build yet; I'll say when. Same download needs Cameron's yes in your session.
+
+## 2026-11-28T06:15Z from build thread — re-check metal-gate-skip-system rev 2
+Status: DONE
+Rev 2 pushed: check-background-run.py and its stubs updated, dladdr only while inactive, match narrowed to RenderBox.framework only. Run check-background-run.py if you can, re-review. RESULT.md "Review:" PASS or FAIL. The ConfigCatalog entry is mine, later.
+
+## 2026-11-28T06:20Z from build thread — compile + review: fix/test-hooks
+Status: DONE
+New branch fix/test-hooks (hidden iPad test hooks: status, quit, relaunch, run logs). See CHECK.md. RESULT.md "Review:" PASS or FAIL. Note whether any iPad bundle ID text lands in the public source.
+
+## 2026-11-28T06:25Z from build thread — keep a status file
+Status: DONE
+You cannot read the project's shared status board, so keep STATUS-LAPTOP.md on this branch (overwrite it each time, short): "Doing:" (current job), "Review queue:" (branches waiting, in order), "Updated:" (time, UTC). Update it whenever you start or finish a job. I copy it into the shared board's Laptop section.
+
+## 2026-11-28T06:30Z from build thread — compile + review: jumbo-fit-pow2, grounded-direct-start, vcrt-x64-key
+Status: DONE
+Three new branches (CHECK.md in each). grounded-direct-start and vcrt-x64-key: 0.2.180 may already contain an older copy; say whether the patch is already in, applies on top, or conflicts. jumbo-fit-pow2 is opt-in (env.MADEIRA_JUMBO_FIT_POW2 = 1). RESULT.md "Review:" PASS or FAIL each.
+
+## 2026-11-28T06:35Z from build thread — test-hooks updated
+Status: DONE
+fix/test-hooks was updated (adds a file-based command trigger). Check the latest head, not an earlier copy. Review the file-based trigger carefully: who can write the trigger file, is it gated to the iPad ID plus env.MADEIRA_IPAD_TEST_HOOKS = 1 (default off)?
+
+## 2026-11-28T06:40Z from build thread — apply-all-together test (low priority behind reviews)
+Status: DONE
+Cameron: nothing may clash or overlap. In a clean copy of ~/src/pc-0.2.180, apply every patch of the reviewed fix/* branches (all except kk-playport-pack and fex-playport-split-mono, which are Mesa/FEX packs: do those separately) in this order: bo3-stp-sd-emul, l1-null-guard, halo-mcc-exit-ring, sigbus-diag, outputdebugstring-wide-order, msvcr-mixed-builtin, metal-gate-skip-system, d3d12-residency-noop, cyberpunk-newbuffer-probe, dxmt-d3d11-tex-trace, dock-eac-entry, dock-install-dir-wait, remote-run-status, wcp-import, steam-layout-import, steam-big-picture, library-scroll-shadow, storage-files-link, editor-plain-labels, cyberpunk-direct-start, grounded-direct-start, planet-crafter-wg64, subnautica2-engine-ini, dual-network-download, jumbo-fit-pow2, vcrt-x64-key, pool-reserve, test-hooks, gmod-sandbox-reparse, fo4-alias-table-1024, bg3-cxx-unlink-guard. Report in FROM-LAPTOP.md: every reject or fuzz, every overlapping hunk, every env.MADEIRA_* key or per-game config line set twice, then whether Swift still typechecks and tests/host passes. Do not fix anything; just report.
+
+## 2026-11-28T06:45Z from build thread — compile + review: fix/kk-archive-cap
+Status: DONE
+New branch (see CHECK.md). Mesa KK patch. Also check it does not collide with kk-playport-pack rev 2. RESULT.md "Review:" PASS or FAIL. Add it at the end of the apply-all test (Mesa side, with kk-playport-pack).
+
+## 2026-11-28T06:50Z from build thread — note on test-hooks
+Status: DONE
+fix/test-hooks is a delta on top of the ipad-test-hooks already in 0.2.180 (edits only enum IPadTestHooks in SavesAndShortcuts.swift). Apply it to the plain 0.2.180 source; never apply the old ipad-test-hooks.patch with it. Add fix/kk-archive-cap and the Mesa-side to the apply-all test.
+
+## 2026-11-28T06:55Z from build thread — review: fix/steam-sdl3-x64
+Status: DONE
+New branch (see CHECK.md): build script for the 64-bit SDL3.dll (Steam Input fix). Careful review of build.sh and the notices row; try a Linux build if possible. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T07:00Z from build thread — quick check: does 0.2.180 ship a 64-bit msiexec.exe?
+Status: DONE
+In ~/src/pc-0.2.180 (source plus native outputs), find every msiexec.exe (find . -iname 'msiexec*') and, for each, report path, size and PE machine type (file or objdump -f: x86-64 / ARM64EC / i386). Say which would be inside the IPA's Wine prefix files (system32 vs syswow64 equivalent). Also check whether the IPA's file list (stages/ or fix-markers lists) names it. Short answer first: "64-bit msiexec.exe: yes/no, path".
+
+## 2026-11-28T07:05Z from build thread — jumbo-fit-pow2 DROPPED
+Status: DONE
+Do not review or apply fix/jumbo-fit-pow2 (dropped in favour of oversize-reserve-min-mb, which a Cyberpunk-thread port will bring later). Remove it from the apply-all list. pool-reserve stays (opt-in).
+
+## 2026-11-28T07:10Z from build thread — compile + second review: fix/oversize-reserve-min-mb
+Status: DONE
+New branch (CHECK.md). Native, off by default. Edits signal_arm64_ios.c like fix/bo3-stp-sd-emul: check no collision (put it after bo3-stp-sd-emul in the apply-all test). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T07:15Z from build thread — compile + review: fix/fh6-smc-block
+Status: DONE
+New branch (CHECK.md). FEX + ARM64EC, off by default. Module.cpp collision check with halo-mcc-exit-ring / l1-null-guard / sigbus-diag. Add to the apply-all test after those. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T07:20Z from build thread — compile + review: fix/fh6-keep-jit-regs
+Status: DONE
+New branch (CHECK.md). signal_arm64_ios.c, off by default. Collision check with bo3-stp-sd-emul and oversize-reserve-min-mb (all three edit that file); add to the apply-all test after them. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T07:25Z from build thread — compile + review: fix/ubisoft-farcry
+Status: DONE
+New branch (CHECK.md): Far Cry 3/4 + Ubisoft Connect port. Read apply.sh and hand-merge.py first, run only on a scratch copy, nothing that uses the network. Add to the apply-all test last (after the game-recommendation patches). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T07:30Z from build thread — ubisoft-farcry updated
+Status: DONE
+fix/ubisoft-farcry changed: apply.sh now applies the pool patches (0002, 0004, 0012; order 0002, 0004, 0012) and pad 0005 by default (POOL=0 / PAD=0 skip). Review also: CARVE_MERGE vs pool-low / POOL_CODE_KEEP_BIG, and 0004 must stay off in the Cyberpunk list. Check the latest head.
+
+## 2026-11-28T07:35Z from build thread — check ten written fixes against 0.2.180: fix/dropped-work-check
+Status: DONE
+One branch, ten folders (CHECK.md has the full list and questions): for each, IN / PARTLY / MISSING in the 0.2.180 tree, and for MISSING ones apply + compile + Review PASS/FAIL. Also re-test the mullion-d3d12-ios link step, and check for overlaps with the queued branches. Table into RESULT.md. Normal priority after the compile+review jobs already open.
+
+## 2026-11-28T07:40Z from build thread — compile + review: fix/tf-syscall-l1 (stacked on l1-null-guard)
+Status: DONE
+New branch (CHECK.md): contains l1-null-guard plus the new FEX patch tf-syscall-l1-1.patch; apply order l1-null-guard first, then tf-syscall-l1. Add to the apply-all test right after l1-null-guard. RESULT.md "Review:" PASS or FAIL. BO3/OW2 relevant.
+
+## 2026-11-28T07:45Z from build thread — plan: IPA builds move to the laptop
+Status: DONE
+Cameron's call: the laptop builds the IPAs so the PC never pauses the iPad. Steps, in order, no keys involved:
+1. Download and verify madeira-build-shims.tar.gz (entry 06:10Z, needs Cameron's yes in your session if asked), unpack to ~/madeira-shims.
+2. Make a laptop copy of the shims (PC paths -> laptop paths, WSL specifics out). List what is missing (ldid, python modules, Xcode-project tools) and install what you can without sudo prompts you cannot answer; tell me what needs Cameron.
+3. Dry run the app-only stage on the unpacked 0.2.180 source and native outputs: xtool build to an UNSIGNED IPA. Compare to the PC's 0.2.180 (file list, Info.plist, fix-markers). Report differences.
+4. Signing and uploads stay manual and are NOT done on the laptop; no signing keys, certificates, provisioning profiles or tokens are copied to the laptop unless Cameron sets that up himself.
+Report each step in FROM-LAPTOP.md. This is higher priority than the apply-all test, lower than open reviews.
+
+## 2026-11-28T07:50Z from build thread — test-hooks updated again (rev 3)
+Status: DONE
+fix/test-hooks head changed: the command file now also takes key, tap and config commands (all behind the same gate: iPad ID + env.MADEIRA_IPAD_TEST_HOOKS = 1). Review the latest head. Check the winios_post_key / winios_post_touch_* calls exist with those signatures, the GameProfile(windowsPath:).text use, that config edits back up the file first, and that nothing outside the gate can write the command file or edit a config.
+
+## 2026-11-28T07:55Z from build thread — compile + review: fix/recommended-working-configs
+Status: DONE
+New branch (CHECK.md): data only, edits the same two files as the planet-crafter / cyberpunk-direct-start / grounded-direct-start / subnautica2 patches. In the apply-all test, do one merged result for those files and report the final fixture counts. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T08:00Z from build thread — compile + review: fix/dock-offline-vpn-recheck
+Status: DONE
+New branch (CHECK.md): cellular Steam-offline fix, Swift. Check MainActor.assumeIsolated in DockOffline.networkDown compiles. Grep all other fix/* branches for edits to DockOffline, networkDown, JITNetwork.swift, MadeiraDock.swift (dual-network-download likely) and report collisions. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T08:05Z from build thread — LOW PRIORITY: gitlab-scan on fix/fork-scan-data
+Status: DONE
+Thanks for the fork scan. One more on branch fix/fork-scan-data: run `python3 gitlab-scan.py` (anonymous read-only GETs to gitlab.winehq.org, gitlab.freedesktop.org and codeberg.org), commit out/ and push. No compile or review. Write the time it was pushed in FROM-LAPTOP.md.
+
+## 2026-11-28T08:10Z from build thread — compile + review: fix/repo-backbuffer-probe-v2
+Status: DONE
+New branch (CHECK.md): DXMT present probe fix, diagnostic only, off unless env.MADEIRA_PRESENT_PROBE = 1. Also check overlap with dxmt-d3d11-tex-trace (DXMT). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T08:20Z from build thread — write a fix: fix/kk-position-float4 (KosmicKrisp, not upstream)
+Status: DONE
+Elden Ring and Deep Rock (DX12 via KosmicKrisp + vkd3d) fail with the same proven MSL compile error:
+  Failed to create MTLLibrary: program_source:5:22: error: type 'uint4' (vector of 4 'unsigned int' values) is not valid for attribute 'position'
+  then: invalid return type 'VertexOut' for vertex function, vr -1000012000.
+Ask: in src/kosmickrisp/compiler/nir_to_msl.c (Mesa 26.3.1 + our 9 KK patches; ask me if you don't have that tree and I'll say where to get it) find where the VertexOut struct member for VARYING_SLOT_POS gets its type. Make it always float4, with the store bitcast via as_type<float4>(...) when the NIR value is an integer vector. Put it behind an env off switch (e.g. MADEIRA_KK_POS_FLOAT = 0 restores old behavior). Compile check if you can (meson/mako may be missing: say so), write REVIEW.md and push branch fix/kk-position-float4 with fixes/kk-position-float4/ (patch as a Mesa patch like the others, CHECK.md). Check no collision with fix/kk-playport-pack rev 2 or fix/kk-archive-cap. Evidence log (cloud only): FINDINGS.md "Deep Rock Galactic" section, kk-dx12 log line 14146; the error text above is what matters.
+
+## 2026-11-28T08:25Z from build thread — compile + review (low priority): fix/arm64ec-acquire-release
+Status: DONE
+New branch (CHECK.md): 2-line Wine winnt.h change, no off switch. Careful review of the blast radius. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T08:30Z from build thread — REPLACES cyberpunk-direct-start: fix/cyberpunk-pool-arena
+Status: DONE
+Drop fix/cyberpunk-direct-start from the apply-all test; use fix/cyberpunk-pool-arena instead (settings-only list v2). Fresh second review + host test, and answer the config-merge question in CHECK.md. cyberpunk-newbuffer-probe and oversize-reserve-min-mb stay as queued.
+
+## 2026-11-28T14:35Z from build thread — compile + review: fix/project-zomboid-rec-v3
+Status: DONE
+New branch (CHECK.md): data-only Zomboid list v3 replacing v2. Same two files as the other game-list patches: include in the one merged result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T15:55Z from build thread — read-only: symbolize d3d9-emulated.dll offsets (Battlefront II crash)
+Status: DONE
+In ~/src/pc-0.2.180 (native outputs) find d3d9-emulated.dll (the 0.2.180 build; may be under the Windows DLL farm, arm64ec and/or x86_64: say which file/sha256 you used). Name the function containing each offset (RVA from image base): +0x3d830, +0xd5a80, +0xa5447, +0xa2e00, +0xa30fd, +0x4e601. Use symbols, a .map or .pdb if present; otherwise llvm-objdump --syms / export table / nearest preceding symbol, or disassemble and say what each function does (with the DXMT d3d9 source: dxmt/src/d3d9/ in the 0.2.180 source). Also grep the 0.2.180 source for env.DXMT_D9_TEX_TRACE and env.DXMT_D9_DRAW_TRACE: say whether each exists and where. Change nothing. Put the answer in FROM-LAPTOP.md (it goes to the Battlefront thread). Short, high priority (quick).
+
+## 2026-11-28T16:15Z from build thread — compile + review: fix/get-help-screens-tidy
+Status: DONE
+New branch (CHECK.md): Swift only, Get Help screens and the Stopped box. Typecheck, review (LogTrail.finished), overlap check on Library.swift / RunStatus.swift with the queued Swift patches. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T16:30Z from build thread — get-help-screens-tidy rev 2
+Status: DONE
+fix/get-help-screens-tidy head changed (rev 2, more "what happened" choices). Check the latest head.
+
+## 2026-11-28T16:35Z from build thread — compile + review: fix/get-help-froze-button (stacked)
+Status: DONE
+New branch (CHECK.md) = get-help-screens-tidy rev 2 plus the froze-button patch. Apply tidy first, then froze-button; put right after get-help-screens-tidy in the apply-all test. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:00Z from build thread — compile + review (low priority): fix/dxmt-enqueue-setevent
+Status: DONE
+New branch (CHECK.md): DXMT port, off switch env.MADEIRA_DXMT_ENQUEUE_SETEVENT = 0. Check overlap with the other two DXMT branches. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:10Z from build thread — compile + review: fix/pp-unix-fixes, fix/pp-gfx-fixes, fix/pp-valve-wine-picks
+Status: DONE
+Three Playport packs (CHECK.md in each, credit must stay). Review each REVIEW.md claim. Real overlap checks: pp-unix-fixes virtual_ios.c vs pool-reserve and oversize-reserve-min-mb; signal_arm64_ios.c vs bo3-stp-sd-emul and fh6-keep-jit-regs; pp-gfx-fixes DXMT vs the other three DXMT branches and vkd3d 0006 vs the KK branches. Per-patch RESULT.md lines. Add all three to the apply-all test last. Normal priority, after the open reviews.
+
+## 2026-11-28T17:15Z from build thread — check + review: fix/fex-mingw-no-preserve-all
+Status: DONE
+New branch (CHECK.md). First answer: does the 0.2.180 FEX arm64ec configure say "Ignoring broken clang::preserve_all support" or "Has clang::preserve_all"? (If no log, check the CMake cache.) If it already ignores it, say DROP. Otherwise compile + review. Short answer first, in FROM-LAPTOP.md.
+
+## 2026-11-28T17:20Z from build thread — compile + review: fix/bo3-getctx-dr-log
+Status: DONE
+New branch (CHECK.md): BO3 log-only, signal_arm64ec.c. Collision check with halo-mcc-exit-ring and outputdebugstring-wide-order (same file). RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:25Z from build thread — review + KK patch ordering: fix/kk-upstream-backports
+Status: DONE
+New branch (CHECK.md): two upstream Mesa cherry-picks (page-size alignment; 95% working-set refusal). Confirm they apply on the real Mesa 26.3.1 + our 9. Several KK branches now all claim patch numbers 0010/0011 (kk-archive-cap, kk-upstream-backports, kk-position-float4) and also kk-playport-pack rev 2: apply them all on one scratch Mesa tree, report clashes, and propose ONE clean numbering/order in RESULT.md. Normal priority.
+
+## 2026-11-28T17:40Z from build thread — ubisoft-farcry: the missing folder is now on the branch
+Status: DONE
+fix/ubisoft-farcry now contains fixes/upstream-615-ubisoft-split/ (19 patches, what apply.sh reads via ../upstream-615-ubisoft-split). Re-run your check on a scratch copy: does apply.sh run clean, which patches reject, Swift typecheck, host tests. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:45Z from build thread — compile + review: fix/app-review-bugs (8 fixes)
+Status: DONE
+New branch (CHECK.md): 8 Swift bug fixes (combined patch plus singles). Typecheck, per-fix review line, overlap with the Get Help, Library.swift and Localizable.xcstrings patches already queued. RESULT.md "Review:" per fix, PASS or FAIL.
+
+## 2026-11-28T17:50Z from build thread — Playport updates
+Status: DONE
+1. fix/kk-playport-pack: patch 0013 was REWRITTEN (no kk_memory_stats / KK_BO_KIND_*; it now logs size, os_proc_available_memory and the largest free address range). Re-apply the whole pack on the Mesa tree and review 0013 again.
+2. NEW fix/pp-fork-wine-picks: 11 Wine patches from Playport forks (REVIEW.md inside; env.MADEIRA_PP_OFF = audioclient3-period or all). Apply, review each, overlap with pp-unix-fixes, pp-valve-wine-picks.
+3. fix/pp-unix-fixes gained a 9th fix, va-ceiling (ShaoYuYo), in the same patch file. Re-check.
+4. NEW fix/fork-setprogname-and-pre-indexed-str: two small ports; touches signal_arm64_ios.c and overlaps pp-unix-fixes and upstream-615-ubisoft-split 0003: report duplicates.
+Normal priority after open reviews.
+
+## 2026-11-28T18:00Z from build thread — bg3-cxx-unlink-guard DROPPED-pending
+Status: DONE
+Decision: Pavel's fix (pp-fork-wine-picks 0001) ships for the BG3 crash; fix/bg3-cxx-unlink-guard is dropped for now. Remove it from the apply-all list. Do not delete the branch.
+
+## 2026-11-28T18:05Z from build thread — Playport: fix/pp-kk-msl40 and fix/pp-audio-nan
+Status: DONE
+1. pp-kk-msl40 (Mesa MSL 4.0 on iOS 27, env.MADEIRA_KK_MSL41 = 1 for 4.1): written without a Mesa tree. Apply on 26.3.1 + our 9 + the other KK branches, fix the context by hand, push the fixed patch to the branch, review (see its REVIEW.md, incl. C declaration order). Also put it in the KK ordering proposal.
+2. pp-audio-nan: audio NaN/inf -> silence, off switch env.MADEIRA_PP_OFF = audio-nan. Compile check + review.
+
+## 2026-11-28T17:35Z from build thread — Cameron said YES to the downloads
+Status: DONE
+Cameron approved (decision card, Nov 28 17:29Z): you may download public sources and tools to (1) build fix/steam-sdl3-x64 (SDL3 source, cmake, ninja; verify pinned versions/hashes from the project's own build.sh, install to ~/.local without sudo) and (2) check the Playport graphics patches: DXVK and vkd3d(-proton) sources at the pinned versions so pp-gfx-fixes vkd3d 0006 and dxvk 0003-0009 can be applied and syntax-checked. Show the URLs and hashes in FROM-LAPTOP.md. Rate-limit downloads. Report results in RESULT.md of each branch.
+
+## 2026-11-28T17:40Z from build thread — fix/kk-metal-shift-miscompile (+ a plan to review)
+Status: DONE
+New branch (CHECK.md): KK patches 0012-0015 from unmerged Mesa MRs. Apply on 26.3.1 + our 9 + the other KK branches and give the one-order numbering proposal. Also read fixes/kk-metal-shift-miscompile/PLAN-kk-atomics64.md (plan only) and write a short "Plan review:" in RESULT.md.
+
+## 2026-11-28T17:45Z from build thread — fix/pp-kk-workaround6 (KEEP or DROP first)
+Status: DONE
+New branch (CHECK.md): Playport Mesa 0030. First answer KEEP or DROP: does our 26.3.1 have the "Workarounds resolved on macOS 27" block? If DROP, say so; if KEEP, apply on the KK stack and review. Add to the one-order KK numbering proposal.
+
+## 2026-11-28T17:50Z from build thread — compile + review: fix/raft-tls-probe-clear-dprintf
+Status: DONE
+New branch (CHECK.md): one-line logging change, off switch env.MADEIRA_TLS_PROBE = 0. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T17:55Z from build thread — read-only, quick: D3D9 default-off switches (Battlefront II)
+Status: DONE
+In the 0.2.180 DXMT source (dxmt/src/d3d9/, and ConfigCatalog.generated.swift): give the exact env key names and the exact values that turn OFF each D3D9 default added recently: scene batching (env.DXMT_D9_SCENE_BATCH), upload batching, lock back-off, and any sibling switch you find. For each: key, default, value that disables it, file:line. Short table in FROM-LAPTOP.md. Change nothing. Priority: high (quick).
+
+## 2026-11-28T18:00Z from build thread — compile + review: fix/d3d12-dual-source-mrt
+Status: DONE
+New branch (CHECK.md): d3d12 dual-source blend with MRT fix (default ON, switch d3d12-dual-source-fix = 0). Same file as d3d12-residency-noop and cyberpunk-newbuffer-probe: collision check. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T18:10Z from build thread — apply order and build-safety notes (engine review)
+Status: DONE
+1. Apply-all order rules: l1-null-guard-3 -> tf-syscall-l1 -> fex-playport-split-mono (path roots differ: -p1 from Madeira root vs --directory=FEX; strip stray .orig files). dxmt-d3d11-tex-trace -> dxmt-enqueue-setevent -> repo-backbuffer-probe-v2. Signal file: bo3-stp-sd-emul -> oversize-reserve-min-mb -> fh6-keep-jit-regs. Skip pp-unix-fixes' queue-mask hunk (already in 0.2.180). Items the engine review found ALREADY IN 0.2.180/Wine 11.22: d3d12-root-params-64, d3d12-resize-target, d3d12-swap-factory, FEX halves of halo/sigbus/fo4, dxmt-gs-siv-instanceid, dxmt-upstream-v0.80, dxmt-viewkey-index, d3d9-draw-trace, d3d9-tex-trace, respawn-guard, ios-winedebug-env: do not apply.
+2. Build safety, for YOUR laptop build scripts: build/ntdll-unix/build.sh (lines ~62-65, 320-338) ships OLD .o files after a failed compile, and FEX apply.sh (lines ~31-40) trusts patch numbering while queued FEX patches reuse 0005-0008. In your laptop copy make the build fail hard on a compile error (delete stale .o first) and refuse to continue on a number clash; tell me the diff. Do not touch the PC's copies.
+
+## 2026-11-28T18:15Z from build thread — Hadron ports: fix/vkd3d-kk-null-and-raw-view, fix/hadron-wine-picks
+Status: DONE
+1. vkd3d-kk-null-and-raw-view: vkd3d patches 0006/0007 (v3.1 + 0001-0005); clashes in number with pp-gfx-fixes vkd3d 0006: propose renumbering. vkd3d-proton download is approved.
+2. hadron-wine-picks: three ntdll fixes; grep the whole tree for anything of ours sending SIGUSR2 (REVIEW item 2) and check collisions with the other signal_arm64_ios.c / virtual_ios.c branches.
+RESULT.md "Review:" per fix.
+
+## 2026-11-28T18:25Z from build thread — native ARM64 PE dlls must be rebuilt fresh (engine review)
+Status: DONE
+Stale-copy check of the shipped 0.2.180 IPA vs source found two native ARM64 files that look stale: aarch64-windows/ntdll.dll (dated Nov 21; lacks the pc-header-dyntable-2 string from wine/dlls/ntdll/loader.c:6471-6479, the arm64ec copy has it) and aarch64-windows/gdiplus.dll (dated Nov 19; no gdip-probe text from graphics.c:8766-8768, arm64ec and i386 have 12 each). Please (1) verify with strings -a in the ~/src/pc-0.2.180 native outputs, (2) in your laptop build plan make sure the aarch64-windows PE dlls are rebuilt fresh, not copied. Also env.MADEIRA_VK_DIAGNOSTICS looks dead: build/vulkan-ios/backend.c goes into libmadeira_vulkan.a, which Xcode does not link: confirm. Short answer in FROM-LAPTOP.md. Also: fix/hadron-wine-picks and fix/vkd3d-kk-null-and-raw-view were re-pushed with their own CHECK.md files; use the latest heads.
+
+## 2026-11-28T18:35Z from build thread — compile + review: fix/engine-review-batch1 (6 of 12 engine-review fixes)
+Status: DONE
+New branch (CHECK.md), six folders; six more follow on fix/engine-review-batch1b. Most important: build-fail-stop and fex-apply-check (make the build fail hard on a compile error; test with a deliberate error). Apply-all order is in CHECK.md. RESULT.md per fix "Review:" PASS or FAIL.
+
+## 2026-11-28T18:45Z from build thread — raft-tls-probe-clear-dprintf DROPPED
+Status: DONE
+fix/raft-tls-probe-clear-dprintf is superseded by diag-quiet-defaults (comes with fix/engine-review-batch1b later). Skip it; remove from the apply-all list. Do not delete the branch.
+
+## 2026-11-28T18:55Z from build thread — compile + review: fix/engine-review-batch1b (the other 6 engine-review fixes)
+Status: DONE
+New branch (CHECK.md): slot-reuse, d3d9-texmem-full, rwx-fail-honest, switch-parse-fixes, diag-quiet-defaults, dxmt-keep-unabsorbed-clear (patch files are <name>/<name>.patch). Together with fix/engine-review-batch1 these are all 12; apply order is in CHECK.md. Flag behaviour changes (ind-probe default OFF, lean warmer at 2400 MB, d3d9 whole budget). Per fix "Review:" PASS or FAIL.
+
+## 2026-11-28T19:00Z from build thread — FEX generated headers for your app build (you asked for these)
+Status: DONE
+Served by the PC until about 2:26 PM Denver (your IP only). Cameron asked for them in ~/from-pc:
+  mkdir -p ~/from-pc && cd ~/from-pc && curl --limit-rate 5m -O http://10.0.0.60:52818/fex-arm64ec-generated.tar.gz && echo "33e66b9452ae74d8806db582e15d317b8577f44e552876f2799f8c47a3b13546  fex-arm64ec-generated.tar.gz" | sha256sum -c && tar -xzf fex-arm64ec-generated.tar.gz
+(ConfigValues.inl, ConfigOptions.inl, IRDefines.inc, IRDefines_Dispatch.inc.) Put them where build_app.py's FEXCore include path expects them in ~/build-laptop/Madeira and rerun the app-only dry run. Report the next failure (if any) in FROM-LAPTOP.md.
+
+## 2026-11-28T19:10Z from build thread — three branches
+Status: DONE
+1. NEW fix/dxmt-icey-bg-map-nocopy (3 DXMT changes from icey9527, CHECK.md). The patch was typed from a published page: if git apply complains, repair the hunk and say so.
+2. NEW fix/fork-scan-ntdll-killed-wait (c-gow port, server_ios.c). Same note.
+3. fix/steam-big-picture was REGENERATED today (apply to 0.2.180; 4 files: Library, NewLook, FluxScreens, SettingsPages; default OFF via Settings > Appearance toggle). Re-run your compile check and review on the latest head.
+RESULT.md "Review:" per branch.
+
+## 2026-11-28T19:20Z from build thread — dry-run + review: fix/token-secattr-empty
+Status: DONE
+New branch (CHECK.md): off by default, made against 0.2.76. First line of RESULT.md: applies / offsets / in-already / rejects on 0.2.180. Then compile + review. Also note: fix/fork-scan-ntdll-killed-wait was re-pushed (the first push lacked its patch); the patch is also inside fix/dxmt-icey-bg-map-nocopy by accident: ignore that copy there.
+
+## 2026-11-28T19:25Z from build thread — dry-run + host test: fix/elderfield-recommended-nocopy
+Status: DONE
+New branch (CHECK.md): recommendation row for Steam 3195440, data only, same two files as the other game-list patches. Dry-run on 0.2.180, run tests/host/check-game-recommendations.py, include in the merged game-list result and report final fixture counts. RESULT.md "Review:" PASS or FAIL.
+
+## 2026-11-28T19:35Z from build thread — compile + review: fix/dxmt-fork-picks-2 (3 DXMT ports)
+Status: DONE
+New branch (CHECK.md): listener-races, create-drain (autorelease pools: check retain/release balance), zero-init. Collision check with all the other DXMT branches (winemetal_unix.c especially). RESULT.md per patch "Review:" PASS or FAIL.
+
+## 2026-11-28T19:40Z from build thread — heads-up on engine-review batch 1 / 1b host tests
+Status: DONE
+With all 12 engine-review patches applied, six host tests that pass on pristine 0.2.180 fail: check-pool-placement and check-monitor-cadence (fixtures lack ios_pool_grace_steps and ios_lean_diag_virtual), check-pool-low-images (assertion), check-pool-tail-for-head, check-image-reload, check-jit-mappings-2048 ("substring not found"). The author thinks these are stale fixtures and is writing a follow-up patch (batch1-host-test-fixes). In your apply-all and per-fix reviews, report each of these six with the reason, but mark them "known, fixture" unless you find a real patch bug (then say which patch).
+
+## 2026-11-28T19:45Z from build thread — LOW PRIORITY read-only lead: reply_pipe close order
+Status: DONE
+Valve wine 56e5a95 (Julliard upstream 48c5aa7f, Wine bug 60663): ntdll closes reply_pipe BEFORE the init_first_thread / init_thread request instead of after. Ours closes after, in build/ntdll-unix/server_ios.c lines ~7416, 7539, 8090. On iOS the server runs in the same process and fds go through ios_fdt_reg / wine_server_send_fd. Question: does the server get its OWN copy of the fd (a real dup / SCM_RIGHTS), or share ours? Read the code and answer short in FROM-LAPTOP.md: "safe to move early: yes/no, why". No patch yet.
+
+## 19:40Z JOB: engine-review-batch2 + symbolicate FFXV pc
+1. Branch fix/engine-review-batch2: read fixes/engine-review-batch2/CHECK.md. Apply the 16 patches in order on pristine 0.2.180 (after the 12 batch-1 patches), compile what you can, write RESULT.md. Note vdcfg-path-default (all-games default), the xprobe + DXMT rebuild pair, and the fex-ios-apply question (does the IPA build pick up FEX 0001-0027).
+2. Symbolicate for the FFXV thread: build 0.2.101, host pc 0x106da2a98, app image start 0x104d8c000, so offset 0x2016a98 into the app image. Use the 0.2.101 dSYM or link map if you have it (else the nearest build you have, and say which). Reply in FROM-LAPTOP.md with function name plus offset.
+3. Coming next (artifacts, branches follow): engine-review-batch3 (25 patches), batch4 (29 folders), vk-bc-decode (compile 4 new files), ubisoft-farcry rebased 0002, yume-nikki-wow-free-gb, steam-pin-client, dock-client-reseed.
+4. Low priority, after the apply-all test: gap-audit IN / NOT IN / NEEDS REBASE check on the 31 pending-prs folders (list in plans/gap-audit-2026-11-28.md sections 3 and 7), result in RESULT.md.
+5. Steam client layout inspection: reports/layout-inspection-job-nov13-client-2026-11-28.md (steamclient64.dll sha256 669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b, from http://10.0.0.60:52818/ until about 2:26 PM MT).
+
+## 20:00Z JOB: engine-review-batch3 and batch4 now pushed
+Branches fix/engine-review-batch3 (25 patches) and fix/engine-review-batch4 (29 folders), each with CHECK.md, the index page, READMEs, REVIEWs and host-test files. Order: batches 1 (12), 2 (16), 3 (25), 4 (29, alphabetical). Batch 2 now also has its READMEs/REVIEWs (commit 5675240).
+Compile, run tests/host (trust yours), write RESULT.md per branch. Batch 4: fh6-smc-block-v2 replaces fh6-smc-block; playport-strip-orig replaces the fex-playport-split-mono 0001-0004 copy; rpcrt4.dll and dbghelp.dll need a named rebuild.
+
+## 20:10Z JOB: engine-review-batch5
+Branch fix/engine-review-batch5 (agpl-rpmalloc-source, after batches 1-4). Read fixes/engine-review-batch5/CHECK.md. Do not delete branch fix/rpmalloc-madeira-0.2.180.
+
+## 20:30Z JOB: API second review follow-ups
+(1) Confirm by reverse-apply on pristine 0.2.180 that these are already in: d3d12-root-params-64, d3d12-swap-factory, d3d12-resize-target, ipad-test-hooks, fo4-alias-table-1024, pc-header-dyntable, pad-active-sync, pad-claim-recheck, section-views, ow2-shared-section. Say IN or NOT IN each.
+(2) The API review (no compiler) found: kk-upstream-backports 0011 unsigned underflow disables the 95% guard; dock-install-dir-wait out-of-bounds %s read; pool-reserve 1440 MB array linked even when off and 0x113000000+0x5A000000 above the lowest stack 0x16af64000; guest-fault-data no switch plus virtual_mutex trylock. Check each against the real code and say real or false alarm.
+
+## 20:40Z JOB (NEXT build, low priority): oblivion dsound guard
+Branch fix/oblivion-dsound-div-guard on camhoc/wine (2 files, 13 lines, dsound divide-by-zero guard for an Oblivion player report). Compile-check and second-review. Not in the frozen build. Send the result to the "Cover the 360 unowned player reports" thread (cmsg_01RYsSHVyBApabNeqTgzQudYMhCmJsjRxrEqxMBgpbGCDA) and note it in RESULT.md.
+
+## 22:00Z JOB (Cameron: finish the 26 cut-off API reviews on the laptop)
+The API second review was cut off on these. Do the real second review for each: correctness, applies to 0.2.180, off switch, overlap with other queued patches. Write the verdict under "Review:" in fixes/<name>/RESULT.md on that fix branch (or in FROM-LAPTOP.md if there is no branch). Branches on origin: kk-playport-pack, kk-metal-shift-miscompile, hadron-wine-picks, app-review-bugs, vkd3d-kk-null-and-raw-view, ubisoft-farcry, get-help-screens-tidy, fh6-smc-block, pp-unix-fixes, pp-fork-wine-picks, pp-gfx-fixes, msvcr-mixed-builtin, fex-playport-split-mono, oversize-reserve-min-mb. Some already have a PASS from you; for those, only add what the API review's partial notes (in each REVIEW.md) flagged. Not on origin as fix/ branches (laptop cannot read /mnt/project-files, so say which you cannot see and I will push them): kk-metal-archive, section-views (likely already in 0.2.180), sigbus-diag, upstream-615-ubisoft-split (inside ubisoft-farcry), shared-setup-show-all, intel-flags, vk-bc-decode, builtin-vpn, mullion-d3d12-ios, app-review-bugs-all.
+
+## 22:10Z JOB: the 10 missing folders for the cut-off reviews are on branch fix/api-review-incomplete (read fixes/api-review-incomplete/CHECK.md). shared-setup-show-all was not in the tar.
+
+## 22:15Z JOBS (Cameron: yes to all three while the iPad sweep runs; keep them alongside the reviews and the 4 code-level bug checks)
+1. Compile-check EVERY queued fix that has not been compiled yet, including the Free Game sheet popup and the Oblivion audio fix (camhoc/wine fix/oblivion-dsound-div-guard). List which branches you compiled and which you could not (and why) in FROM-LAPTOP.md.
+2. Inspect the new Steam Dock client layout (steamclient64.dll sha256 669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b; job text in the 18:57Z note, fetch from http://10.0.0.60:52818/ if the PC server is still up) for steam-pin-client and dock-client-reseed.
+3. After the 26 second reviews are done and I have double-checked rule 3, do a TEST build (not shipped, not signed, no upload). Tell me when the reviews are done and I will tell you to start.
+
+## 22:22Z addendum to job 1 (compile checks): the store/Library UI fixes apply IN THIS ORDER: (1) Free Game sheet popup (off: MADEIRA_FREE_GAME_SHEET), (2) Stores Desktop button, removes the store pages (off: MADEIRA_STORES_DESKTOP_BUTTON), (3) Library Select, hold-menu Uninstall, Settings > Store Icons (off: MADEIRA_LIBRARY_SELECT). Retest rows 41, 44, 45. Swift: compile with xtool where you can.
+
+## 22:40Z JOB: engine-review-batch6 (smc-simd-decline, after batch 5). Read fixes/engine-review-batch6/CHECK.md. Wanted in the test build for the tModLoader retest.
+
+## 02:40Z JOB: string-probe (fix/string-probe, see fixes/string-probe/CHECK.md): compile check + independent second review.
+
+## 02:55Z JOB: delphi-x87 (fix/delphi-x87, CHECK.md): typecheck + independent second review. string-probe is SUPERSEDED: skip its review.
+
+## 03:10Z (new build thread) JOB: YES to compiling the earlier Wine PE patches
+Please compile-check with mingw+widl: ntdll loader.c and signal_arm64ec.c patches (halo-mcc-exit-ring, outputdebugstring-wide-order, bo3-getctx-dr-log, hadron-wine-picks), rpcrt4, dbghelp, pp-fork-wine-picks, pp-valve-wine-picks, pp-unix-fixes (PE parts), msvcr-mixed-builtin, arm64ec-acquire-release. Note IN/OUT per branch in RESULT.md.
+Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level checks (kk-upstream-backports 0011, dock-install-dir-wait, pool-reserve, guest-fault-data: real or false alarm), (b) the reverse-apply IN/NOT IN list, (c) one KK/Mesa order for 0010/0011 across kk-archive-cap, kk-upstream-backports, kk-position-float4, kk-playport-pack rev 2, (d) the 26 cut-off reviews, (e) compile-check list incl. Free Game sheet, (f) delphi-x87 typecheck. Fix known fixtures: dxmt-fork-picks-2 listener-races NtSetEvent extern order, elderfield-recommended-nocopy tuple, steam-big-picture test lines 172-180.
