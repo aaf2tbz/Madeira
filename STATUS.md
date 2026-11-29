@@ -1,14 +1,14 @@
-# Laptop status, 2026-11-29T21:02Z (UTC)
+# Laptop status, 2026-11-29T21:13Z (UTC)
 
-Now: Build 182: writing Halo child pool reserve (step 1 of 4)
+Now: Build 182 step 3: applying on a fresh 0.2.181 tree (stores-big-picture-menu first)
 
 Finished since last update:
-- Read 21:00Z and 21:05Z
+- 1 halo-pool-child-reserve pushed (fix/halo-pool-child-reserve, README+REVIEW; second review PASS WITH NOTES; __bss +0)
+- 2 steam-install-check-2 written on 181, typecheck 0 new errors; second review running
+- dual-src: using 181-2
 
-Left in the queue (4):
-- 1 Halo child pool reserve
-- 2 steam-install-check-2 + dual-src 181-2
-- 3 apply on 181 tree: stores-big-picture-menu, version-in-settings, steam-install-check-2, dual-src 181-2, halo, wine-linux, atomic-byte; compile, typecheck, host tests, second looks
-- 4 push fix/build-0.2.182 (delta script + brief)
+Left in the queue (2):
+- 3 apply + compile: stores-big-picture-menu, version-in-settings, steam-install-check-2, dual-src 181-2, halo, wine-linux, atomic-byte
+- 4 push fix/build-0.2.182
 
 Blocker: none
