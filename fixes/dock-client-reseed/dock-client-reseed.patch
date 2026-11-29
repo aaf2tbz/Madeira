@@ -1,6 +1,6 @@
 diff -ru a/app/Madeira/MadeiraDockView.swift b/app/Madeira/MadeiraDockView.swift
 --- a/app/Madeira/MadeiraDockView.swift	2026-11-28 18:55:25.179844161 +0000
-+++ b/app/Madeira/MadeiraDockView.swift	2026-11-28 18:55:25.191634494 +0000
++++ b/app/Madeira/MadeiraDockView.swift	2026-11-29 04:32:21.886050073 +0000
 @@ -83,6 +83,26 @@
          }
      }
@@ -28,16 +28,31 @@ diff -ru a/app/Madeira/MadeiraDockView.swift b/app/Madeira/MadeiraDockView.swift
      /// Follows the host's report until it records a result, or the session ends
      /// without one, then removes any unconsumed sign-in transfer.
      func watchReport() {
-@@ -200,6 +220,9 @@
+@@ -199,7 +219,14 @@
+                 }
                  Section {
                      if dock.clientInstalled {
-                         Label("Valve's client components are installed", systemImage: "checkmark.circle")
-+                        if MadeiraConfig.flag("MADEIRA_DOCK_CLIENT_RESEED", fallback: false) {
-+                            Button("Repair Steam client (replace with the supported build)") { dock.reseedClient() }
+-                        Label("Valve's client components are installed", systemImage: "checkmark.circle")
++                        if dock.preparing {
++                            HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundStyle(.secondary) }
++                        } else {
++                            Label("Valve's client components are installed", systemImage: "checkmark.circle")
++                            if MadeiraConfig.flag("MADEIRA_DOCK_CLIENT_RESEED", fallback: false) {
++                                Button("Repair Steam client (replace with the supported build)") { dock.reseedClient() }
++                            }
 +                        }
                      } else if dock.preparing {
                          HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundStyle(.secondary) }
                      } else {
+@@ -220,7 +247,7 @@
+                                 if !game.installed { Text("Not fully installed").font(.caption).foregroundStyle(.secondary) }
+                             }
+                         }
+-                        .disabled(!game.installed || !dock.clientInstalled || !signIn.signedIn)
++                        .disabled(!game.installed || !dock.clientInstalled || !signIn.signedIn || dock.preparing)
+                     }
+                     Toggle("Smaller JIT pool (512 MB) for this launch", isOn: $dock.compactPool)
+                 } header: { Text("Installed games") } footer: {
 diff -ru a/app/Madeira/SteamRuntime.swift b/app/Madeira/SteamRuntime.swift
 --- a/app/Madeira/SteamRuntime.swift	2026-11-28 18:55:25.179442435 +0000
 +++ b/app/Madeira/SteamRuntime.swift	2026-11-28 18:57:08.252744474 +0000
