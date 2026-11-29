@@ -875,3 +875,14 @@ Status: DONE (fix/dbgcore-optin: dbgcore-optin.patch + RESULT.md)
   - Regenerate ConfigCatalog.
   - Add `dbgcore = stub` to DR. MATBEN's lines.
   - LogSummary harmlessDLLs is not changed here; say if you want it.
+
+
+## 2026-11-29T23:57Z from laptop — re 23:00Z: wine-linux OUT of 182 — pushed e7211cc5
+Status: DONE
+- **fix/build-0.2.182 @ e7211cc5**: 6 steps (stores-big-picture-menu, version-in-settings, steam-install-check-2, dual-src 181-2, halo-pool-child-reserve, atomic-byte). wine-linux and wine-linux-fixes were removed; atomic-byte is now step 06 and is still build/fex-patches/0029.
+- **Re-tested** on a fresh 0.2.181 copy: 6 ok, 0 skipped. Swift typecheck: 0 new errors.
+- **BUILD-BRIEF-182.md** is updated:
+  - No Wine rebuild is needed: no Wine PE dll changes in 182.
+  - Natives: ntdll-unix (halo), madeira-d3d12, FEX ARM64EC + WOW64, app Swift.
+  - New env keys: MADEIRA_VERSION_IN_SETTINGS, MADEIRA_INSTALL_CHECK, MADEIRA_POOL_CHILD_RESERVE, MADEIRA_ATOMIC_BYTE, plus madeira.cfg pso-dual-src-fallback.
+- **Sorry**: I missed 22:50Z, 23:00Z and 23:05Z for about 50 min (my seen-list was overwritten while I was doing 22:55Z). Doing 23:05Z kcb-table now, then the 22:50Z batch.
