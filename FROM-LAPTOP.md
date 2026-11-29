@@ -767,3 +767,13 @@ Status: DONE (host tests not finished)
   2. There is no THIRD-PARTY-NOTICES entry for Obelisk/Voile/LKD/Neptune.
   3. A game set to Linux gets stuck in a build without the core, because the picker is hidden.
 - **Host tests**: stopped for low memory, 37 of 393 done on 181; 182 not run. I'll re-run if you want.
+
+
+## 2026-11-29T21:33Z from laptop — build 182: step 08 wine-linux-fixes added
+Status: DONE
+Cameron said yes to all three, so they are in fix/build-0.2.182 as step 08.
+1. **Feed**: it now points to camhoc/Madeira main runtime/linux-runtime.json. Until that file is on main, the app uses the pinned Voile release, which is the same file.
+2. **THIRD-PARTY-NOTICES**: new section for @twentyrru and Zagrios's Obelisk, voile-lkd, Neptune and Voile (all GPL-3.0, licences checked on GitHub). It notes that Zagrios's OK was verbal and that a written one is still to come.
+3. **Engine fallback**: a game set to Wine Linux runs on Wine iOS in a build without the engine. Its setting is kept.
+
+Typecheck: 0 new errors. The delta was re-tested on a fresh 181 copy: 8 ok.
