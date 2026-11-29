@@ -1,0 +1,4 @@
+# REVIEW bo3-needle-scan
+Author check (Claude, Nov 29): compiled alone with gcc -Wall -Wextra; tested the match/diff/chunk-overlap logic on a fake file (planted needle across the chunk boundary found once; 1 flipped byte reported at the right offset). The hash replicates logs/bo3-2026-11-28/FINDINGS.md item 1 and the Nov 28 scanner s.c (sign-extended byte, FNV prime 0x100000001b3, per-record basis and target).
+Known limits: static `done` flag makes it one-shot per process; a read with a non-zero offset is skipped by the call site; F_GETPATH must return a path ending .exe (same test as ring-follow); the 128-byte chunk overlap can print a match twice (harmless). Not compiled with the iOS SDK; second review + laptop compile still to do.
+Off switch: env.MADEIRA_NEEDLE_SCAN unset or anything but "1".

@@ -1,0 +1,11 @@
+In wine/dlls/ntdll/unix/file.c, NtReadFile, label `done:` inside #ifdef WINE_IOS, right after the existing
+    if (status == STATUS_SUCCESS && total >= (16u << 20)) { ... ios_ring_follow_note( unix_handle, total ); }
+block, add:
+
+    if (status == STATUS_SUCCESS && total >= (16u << 20) && buffer && (!offset || !offset->QuadPart))
+        ios_needle_scan_note( unix_handle, buffer, total );     /* bo3-needle-scan: off unless MADEIRA_NEEDLE_SCAN = 1 */
+
+and paste needle_scan.inc above NtReadFile (it is already wrapped in #ifdef WINE_IOS). Conflict: same hunk area as
+bo3-ring-follow (file.c done: block); apply after it. No other file changes. Also add to ConfigCatalog:
+env.MADEIRA_NEEDLE_SCAN, bool, default 0, category Debugging / logs, "Black Ops III (diagnostic, log only): 1 scans the
+first big .exe read for the integrity checker's 7 byte strings and compares the buffer with the file on disk".
