@@ -1,0 +1,177 @@
+--- orig/NewLook.swift	2026-11-28 22:09:14.302674000 +0000
++++ files/NewLook.swift	2026-11-28 22:12:34.874682614 +0000
+@@ -1947,6 +1947,9 @@
+     var top = 0
+     let enableJIT: () -> Void
+     let open: (SettingsPages.Page) -> Void
++    /// Store icons (Change Icon moved here from the stores' own pages): the store whose picture is being changed.
++    @ObservedObject private var storeIcons = NewLookStoreIcons.shared
++    @State private var iconStore: NewLookStore?
+     /// false: only how things stand, without the rows of pages (the console look's Overview;
+     /// its rail lists the pages: FluxScreens.swift).
+     var listsPages = true
+@@ -2000,6 +2003,23 @@
+                     }
+                 }
+             }
++            // Change Icon, as the stores' own pages had it. Only when those pages are gone from the Stores tab
++            // (env.MADEIRA_STORES_DESKTOP_BUTTON = 0 keeps them, and the icon change stays there).
++            if StockStoreListPage.desktopButton {
++                Section {
++                    ForEach(NewLookStore.shown) { store in
++                        NewLookLinkRow(id: "set-icon-" + store.rawValue, title: store.name,
++                                       value: storeIcons.has(store) ? L("Custom") : nil,
++                                       action: { iconStore = store }) {
++                            NewLookStoreIcon(store: store, size: 30)
++                        }
++                    }
++                } header: {
++                    Text(L("Store Icons"))
++                } footer: {
++                    Text(L("Pick a picture for a store's icon in the Store list."))
++                }
++            }
+             Section {
+                 // Which Madeira is installed (BuildStamp), where a player looks for it and can copy it
+                 // into a report (Apple rulebook 9.49).
+@@ -2018,6 +2038,16 @@
+                 }
+             }
+         }
++        .confirmationDialog(iconStore.map { String(format: L("%@ icon"), $0.name) } ?? "",
++                            isPresented: Binding(get: { iconStore != nil }, set: { if !$0 { iconStore = nil } }),
++                            titleVisibility: .visible) {
++            if let store = iconStore {
++                Button(L("Choose from Photos")) { storeIcons.target = store; storeIcons.photos = true }
++                Button(L("Choose from Files")) { storeIcons.target = store; storeIcons.files = true }
++                if storeIcons.has(store) { Button(L("Reset Icon"), role: .destructive) { storeIcons.reset(store) } }
++            }
++            Button(L("Cancel"), role: .cancel) {}
++        }
+         .task {
+             memory = EntitlementStatus.check().increasedMemory
+             free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+@@ -2629,7 +2659,7 @@
+ /// field, a row of filters (All and each store, with its icon; Show installed), a sort menu, and
+ /// one row per game with Install (the store's own sheet, as each store's page opens it: Install,
+ /// DLC, language and the rest are all there) or Open (the game's page). Accounts, in the bar,
+-/// pushes the stores' own pages (sign in and out, Workshop, Add a free Steam game, Add a game
++/// pushes the stores' own pages, unless env.MADEIRA_STORES_DESKTOP_BUTTON is on (then it is the Windows Desktop button) (sign in and out, Workshop, Add a free Steam game, Add a game
+ /// file, the Windows desktop), so every store feature is still a tap away.
+ /// env.MADEIRA_STORE_LIST = 0 (or env.MADEIRA_STOCK_APPLE_3 = 0): the store pages as the tab, as in 0.2.88.
+ struct StockStoreListPage: View {
+@@ -2637,6 +2667,18 @@
+     let open: (LibraryEntry) -> Void
+     let install: (NewLookSearch.StoreGame) -> Void
+     let accounts: () -> Void
++    /// Opens the Windows desktop (installers and other Windows programs).
++    var desktop: () -> Void = {}
++    /// env.MADEIRA_STORES_DESKTOP_BUTTON = 0: the bar's top-right button is Accounts again (the stores' own pages
++    /// with sign-in, Workshop, Add a Free Game, Select), as in 0.2.180. On: it is the Windows Desktop button, and
++    /// Add a Free Game and Steam Workshop sit in a + menu. Sign-in is in Settings. Read once.
++    static let desktopButton = MadeiraConfig.flag("MADEIRA_STORES_DESKTOP_BUTTON")
++    @ObservedObject private var steam = SteamOwnedLibrary.shared
++    @State private var askingFree = false
++    @State private var freeText = ""
++    @State private var addingFree = false
++    @State private var freeResult: String?
++    @State private var showWorkshop = false
+     @ObservedObject private var list = StockStoreList.shared
+     @Environment(\.scenePhase) private var scenePhase
+     @State private var text = ""
+@@ -2704,6 +2746,10 @@
+                         NewLookTypeRow(field: $field)
+                         // Steam's list could not be fetched: said in place, with Try Again (as Search does).
+                         if NewLookSearchSteamNotice.shows { NewLookSearchSteamNotice() }
++                        if Self.desktopButton, list.warning, !NewLookSearchSteamNotice.shows {
++                            Text(L("A store needs you to sign in or can't be reached. Sign in under Settings."))
++                                .font(.footnote).foregroundStyle(.orange)
++                        }
+                         pills
+                         // The order in words, so a controller's A on Sort shows what changed (review finding 5).
+                         if !rows.isEmpty {
+@@ -2749,8 +2795,34 @@
+         .modifier(NewLookSearchFocus(field: $field))
+         .toolbar {
+             ToolbarItem(placement: .topBarTrailing) { sortMenu }
+-            ToolbarItem(placement: .topBarTrailing) { accountsButton }
++            if Self.desktopButton {
++                if SteamOwnedLibrary.enabled && steam.signedIn {
++                    ToolbarItem(placement: .topBarTrailing) { addMenu }
++                }
++                ToolbarItem(placement: .topBarTrailing) { desktopButtonView }
++            } else {
++                ToolbarItem(placement: .topBarTrailing) { accountsButton }
++            }
+         }
++        // Add a Free Game (the Steam page's button, now in the + menu): Apple's form sheet, then Steam's answer.
++        .sheet(isPresented: $askingFree) {
++            FreeGameSheet(text: $freeText) { text in
++                guard !addingFree else { return }
++                askingFree = false
++                addingFree = true
++                Task { @MainActor in
++                    let answer = await steam.addFreeGame(text)
++                    // Let the sheet finish closing first: an alert shown while it dismisses is dropped.
++                    try? await Task.sleep(for: .milliseconds(500))
++                    freeResult = answer
++                    addingFree = false
++                }
++            }
++        }
++        .sheet(isPresented: $showWorkshop) { SteamWorkshopHub() }
++        .alert(L("Add a Free Game"), isPresented: Binding(get: { freeResult != nil }, set: { if !$0 { freeResult = nil } })) {
++            Button(L("OK"), role: .cancel) { freeResult = nil }
++        } message: { Text(freeResult ?? "") }
+         // The stores read their lists when the tab shows and when Madeira comes back.
+         .onAppear { NewLookLibraryPage.load() }
+         .onChange(of: scenePhase) { _, phase in if phase == .active { NewLookLibraryPage.load() } }
+@@ -2788,7 +2860,8 @@
+                 ContentUnavailableView {
+                     Label(L("No games yet"), systemImage: "bag")
+                 } description: {
+-                    Text(L("Sign in to a store in Accounts to see your games."))
++                    Text(Self.desktopButton ? L("Sign in to a store in Settings to see your games.")
++                                            : L("Sign in to a store in Accounts to see your games."))
+                 }
+             } else {
+                 Text(showInstalled ? L("No games here.") : L("Every game here is installed. Turn on Show installed to see them."))
+@@ -2854,6 +2927,26 @@
+         .padItem("sl-sort", capsule: true) { sortRaw = padNext(Sort.allCases, after: sort).rawValue }
+     }
+ 
++    /// Steam only: Add a Free Game and the Workshop (they used to sit on the Steam page).
++    private var addMenu: some View {
++        Menu {
++            Button { freeText = ""; askingFree = true } label: { Label(L("Add a Free Game"), systemImage: "plus") }
++                .disabled(addingFree)
++            if SteamOwnedLibrary.workshopEnabled {
++                Button { showWorkshop = true } label: { Label(L("Steam Workshop"), systemImage: "square.stack.3d.up") }
++            }
++        } label: {
++            Label(L("Add"), systemImage: "plus")
++        }
++        .padItem("sl-add", capsule: true) { freeText = ""; askingFree = true }
++    }
++
++    /// The Windows desktop: installers and other Windows programs (it was a row on the Accounts page).
++    private var desktopButtonView: some View {
++        Button(action: desktop) { Label(L("Windows Desktop"), systemImage: "desktopcomputer") }
++            .padItem("sl-desktop", capsule: true, press: desktop)
++    }
++
+     /// The stores' own pages, with a warning mark while one is signed out or can't be reached.
+     private var accountsButton: some View {
+         let warn = list.warning
+--- orig/Library.swift	2026-11-28 22:09:13.847663000 +0000
++++ files/Library.swift	2026-11-28 22:09:14.081416000 +0000
+@@ -6862,7 +6862,8 @@
+                                                if StoreListDirect.enabled { lookListSheet = game; return }
+                                                lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store))
+                                            },
+-                                           accounts: { storesPath.append(NewLookRoute.accounts) })
++                                           accounts: { storesPath.append(NewLookRoute.accounts) },
++                                           desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                             .modifier(NewLookStoreSheetHost(game: $lookListSheet, open: { selected = $0 }))
+                             .modifier(NewLookTabRoot(title: item.title))
+                             .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
