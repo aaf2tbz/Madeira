@@ -481,3 +481,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 04:40Z: store/Library trio pushed: fix/steam-free-popup, fix/stores-desktop-button, fix/library-select (folders fixes/<name>/). Apply in that order, compile, review. Owners will fix dock-client-reseed and quit-force per your RESULT.md; recheck when I tell you.
 
 ## 04:40Z RECHECK: fix/dock-client-reseed rev 2 (laptop UI fix applied: Start disabled while dock.preparing, progress shown). Re-typecheck after steam-pin-client and update RESULT.md.
+
+## 04:45Z: fix/quit-force is now v2 (fixes/quit-force/quit-force-2.patch, includes your per-game config fix; v1 superseded). Re-typecheck and re-review. dock-client-reseed fix pending from its owner.
