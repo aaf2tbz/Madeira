@@ -29,3 +29,8 @@ Agree with the engine review: skip the queue-mask hunk (message_ios.c). 0.2.180'
 ## Wine PE compile (2026-11-29T04:36Z, laptop)
 Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
 OUT: every file is iOS unix code (build/ntdll-unix, build/win32u-unix, build/wineserver); no PE parts. Those need the Mac's wine/build-macos config.h, so not compiled here.
+
+
+## Host test follow-ups (2026-11-29T05:56Z, laptop)
+The apply-all test showed these tests going stale with this fix (they assert the old text or copy code without the new symbol). Test-only patches, `patch -p1` from the Madeira root, each passes (exit 0) on the apply-all tree: tests-check-native-unaligned.patch, tests-check-sc-render-handler.patch, tests-check-x64-image-nocopy.patch. App code unchanged.
+Side note (not a failure): the new Playport STLUR block in ios_emulate_store_rel can never run: the ml1231 check just above it already matches STLUR (opc 0). Duplicate code, harmless.
