@@ -15,3 +15,8 @@ All 11 apply in order with `patch -p1` in wine/ (0001 offsets 101/153, 0003 fuzz
 - 0009 spatial audio silent buffer: PASS.
 - 0010 NtSystemRoot: FAIL as written, INERT. It patches wine/server/mapping.c, but Madeira's wineserver is built from build/wineserver/mapping_ios.c (build/wineserver/build.sh:79 "mapping:$BUILD_DIR/mapping_ios.c"). The same code is there (create_user_data_mapping, mapping_ios.c:1715) but with a second mmap path (fixed-address retry loop), so a port must set NtSystemRoot after both. Our NtSystemRoot is indeed empty (only wineboot.c fills it).
 - 0011 IAudioClient3 40 ms: PASS WITH NOTE. default = min = max period raised to 40 ms; GetCurrentSharedModeEnginePeriod reports the same. Off: MADEIRA_PP_OFF containing "audioclient3-period" or "all" (substring match; a value of 64+ chars counts as on).
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+IN: all 11 apply in order (0001 offsets 101/153, 0003 fuzz 1). Every PE file compiles on x86_64, arm64ec, i686 with no errors and no new warnings: msvcrt/except.c, ntdll/unwind.c, kernelbase/thread.c, dsound/mixer.c + primary.c, d3dx9_36/d3dx_helpers.c, d3dx10_43 + d3dx11_43/texture.c, mmdevapi/client.c + spatialaudio.c. 0010 (server/mapping.c) is not PE and stays INERT (we build build/wineserver/mapping_ios.c), as reported before.
