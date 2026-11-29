@@ -1,0 +1,137 @@
+--- a/wine/dlls/ntdll/loader.c
++++ b/wine/dlls/ntdll/loader.c
+@@ -4671,6 +4671,36 @@
+     return RtlImageRvaToVa( nt, module, rva, NULL );
+ }
+ 
++#ifndef __i386__
++/* [pc-header-dyntable-1] Madeira: images a program maps itself and registers with
++ * RtlAddFunctionTable (xcl's Xbox titles) are not on the loader list. Windows' RtlPcToFileHeader
++ * does not find them either; xcl hooks it there, but Wine's builtin ucrtbase calls ntdll's own
++ * copy directly. Off: MADEIRA_PC_HEADER_DYNTABLE=0. */
++extern ULONG_PTR madeira_dyntable_image_base( ULONG_PTR pc );
++static LONG madeira_pch_mode;   /* 0 unread, 1 off, 2 on */
++static LONG madeira_pch_hits;
++
++static BOOL madeira_pch_on(void)
++{
++    LONG mode = *(volatile LONG *)&madeira_pch_mode;
++
++    if (!mode)
++    {
++        WCHAR buffer[4];
++        UNICODE_STRING name = RTL_CONSTANT_STRING( L"MADEIRA_PC_HEADER_DYNTABLE" ), value;
++
++        value.Buffer = buffer;
++        value.Length = 0;
++        value.MaximumLength = sizeof(buffer);
++        mode = (!RtlQueryEnvironmentVariable_U( NULL, &name, &value ) &&
++                value.Length == sizeof(WCHAR) && buffer[0] == '0') ? 1 : 2;
++        if (!InterlockedCompareExchange( &madeira_pch_mode, mode, 0 ) && mode == 2)
++            ERR( "[pc-header-dyntable] rev=pc-header-dyntable-2 on (MADEIRA_PC_HEADER_DYNTABLE=0 turns it off)\n" );
++    }
++    return mode == 2;
++}
++#endif
++
+ /***********************************************************************
+  *           RtlPcToFileHeader   (NTDLL.@)
+  */
+@@ -4682,6 +4712,14 @@
+     RtlEnterCriticalSection( &loader_section );
+     if (!LdrFindEntryForAddress( pc, &module )) ret = module->DllBase;
+     RtlLeaveCriticalSection( &loader_section );
++#ifndef __i386__
++    if (!ret && pc && madeira_pch_on())
++    {
++        ret = (PVOID)madeira_dyntable_image_base( (ULONG_PTR)pc );
++        if (ret && InterlockedIncrement( &madeira_pch_hits ) <= 8)
++            ERR( "[pc-header-dyntable] pc %p -> image %p (from a dynamic function table)\n", pc, ret );
++    }
++#endif
+     *address = ret;
+     return ret;
+ }
+--- a/wine/dlls/ntdll/unwind.c
++++ b/wine/dlls/ntdll/unwind.c
+@@ -109,6 +109,80 @@
+ }
+ 
+ 
++/* [pc-header-dyntable-1] Madeira: is [addr, addr+size) committed and readable? */
++static BOOL madeira_dyn_readable( const void *addr, SIZE_T size )
++{
++    const char *p = addr, *end = (const char *)addr + size;
++
++    while (p < end)
++    {
++        MEMORY_BASIC_INFORMATION mbi;
++
++        if (NtQueryVirtualMemory( NtCurrentProcess(), p, MemoryBasicInformation, &mbi, sizeof(mbi), NULL ))
++            return FALSE;
++        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || !mbi.Protect)
++            return FALSE;
++        p = (const char *)mbi.BaseAddress + mbi.RegionSize;
++    }
++    return TRUE;
++}
++
++/* [pc-header-dyntable-1] Madeira: size of the PE image whose headers sit at base, 0 if base holds none.
++ * Headers are checked for readability first, and read under a page-fault guard. */
++static ULONG_PTR madeira_dyn_image_size( ULONG_PTR base )
++{
++    ULONG_PTR ret = 0;
++
++    if (!base || !madeira_dyn_readable( (const void *)base, sizeof(IMAGE_DOS_HEADER) )) return 0;
++    __TRY
++    {
++        const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
++        const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
++
++        if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 && dos->e_lfanew <= 0x10000 &&
++            madeira_dyn_readable( nt, sizeof(*nt) ) &&
++            nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR_MAGIC &&
++            nt->OptionalHeader.SizeOfImage && nt->OptionalHeader.SizeOfImage <= 0x80000000u)
++            ret = nt->OptionalHeader.SizeOfImage;
++    }
++    __EXCEPT_PAGE_FAULT
++    {
++        ret = 0;
++    }
++    __ENDTRY
++    return ret;
++}
++
++/***********************************************************************
++ *              madeira_dyntable_image_base
++ *
++ * [pc-header-dyntable-1] Madeira: the base of a dynamic function table (RtlAddFunctionTable,
++ * RtlAddGrowableFunctionTable, RtlInstallFunctionTableCallback) whose base holds a PE image
++ * (headers at the base) that covers pc. Used by
++ * RtlPcToFileHeader for images a program maps itself (they are not on the loader list), so C++
++ * throw/catch can find a ThrowInfo in that image's .rdata. 0 if no table covers pc.
++ */
++ULONG_PTR madeira_dyntable_image_base( ULONG_PTR pc )
++{
++    struct dynamic_unwind_entry *entry;
++    ULONG_PTR ret = 0;
++
++    RtlEnterCriticalSection( &dynamic_unwind_section );
++    LIST_FOR_EACH_ENTRY( entry, &dynamic_unwind_list, struct dynamic_unwind_entry, entry )
++    {
++        ULONG_PTR size;
++
++        /* only tables whose base holds a PE image: JIT tables (V8, .NET) have none, and
++         * Windows returns NULL for them, so they keep doing so */
++        if (pc < entry->base) continue;
++        if (!(size = madeira_dyn_image_size( entry->base ))) continue;
++        if (pc - entry->base < size) { ret = entry->base; break; }
++    }
++    RtlLeaveCriticalSection( &dynamic_unwind_section );
++    return ret;
++}
++
++
+ /**********************************************************************
+  *              RtlInstallFunctionTableCallback   (NTDLL.@)
+  */

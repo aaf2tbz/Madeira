@@ -1,0 +1,148 @@
+From ea90e2496ad5fe9989eea1d75f9e53d5fb11e17a Mon Sep 17 00:00:00 2001
+From: Madeira PC <pc@localhost>
+Date: Mon, 16 Nov 2026 23:14:26 -0700
+Subject: [PATCH 1/2] ow2-shared-section: Battle.net list v6 turns on
+ env.MADEIRA_SHARED_SECTION_EXEC = 1, so Overwatch_loader.dll's executable
+ section view keeps its shared backing instead of a JIT-pool copy (bnettest17
+ d6474f0f); FEX is told by map-exec-view. = 0 off. For the next Battle.net
+ test build only
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/Madeira/GameRecommendations.swift    |  9 +++++-
+ tests/host/check-game-recommendations.py |  3 +-
+ tests/host/check-ow2-shared-section.py   | 37 ++++++++++++++++++++++++
+ 3 files changed, 47 insertions(+), 2 deletions(-)
+ create mode 100644 tests/host/check-ow2-shared-section.py
+
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index da1f88d4..f925e618 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -1221,8 +1221,14 @@ enum GameRecommendations {
+     /// The home page and the sign-in page drew their images but none of their text (grey
+     /// boxes, buttons without labels) and stayed that way; without downloaded fonts the
+     /// pages use the installed ones and drew completely, and StarCraft started from Play.
++    /// v6 (ow2-shared-section): env.MADEIRA_SHARED_SECTION_EXEC = 1. Overwatch 2 (started by Battle.net, same session)
++    /// maps one 1 MB section twice in Overwatch_loader.dll, an execute view and a write view; without the switch the
++    /// execute view is replaced by a JIT-pool copy (ml634 PRE-REMAP), so the code the loader writes through the other view
++    /// never reaches it and the jump lands in zeros (bnettest17 log d6474f0f: "alias ... NEVER WRITTEN AT ALL", c0000005,
++    /// "Overwatch_loader.dll failed to initialize"). With it the view keeps its shared backing ([guest-section]); FEX is told
++    /// the range is code by map-exec-view (wine c856b2aa). env.MADEIRA_SHARED_SECTION_EXEC = 0 turns it off. Not device-tested.
+     static let battleNet = GameRecommendation(
+-        id: "battle-net", title: "Battle.net", version: 5,
++        id: "battle-net", title: "Battle.net", version: 6,
+         config: """
+         # Madeira's recommended settings for Battle.net.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+@@ -1237,6 +1243,7 @@ enum GameRecommendations {
+         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
+         env.WINEDLLOVERRIDES = locationapi=d
+         env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
++        env.MADEIRA_SHARED_SECTION_EXEC = 1
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         # The defaults this list was tested with (upstream's differ).
+         env.MADEIRA_FREE_DELAY_MS = 2000
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index 117b43d6..c1bc99ad 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -114,7 +114,8 @@ for ident in ('battle-net', 'battle-net-setup'):
+     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
+ bnet_lines = presets['battle-net']['lines']
+ # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
+-assert presets['battle-net']['version'] == 5
++assert presets['battle-net']['version'] == 6   # v6: env.MADEIRA_SHARED_SECTION_EXEC = 1 (ow2-shared-section)
++assert 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in presets['battle-net']['lines']
+ for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
+              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
+     assert line in bnet_lines, ('battle-net', line)
+diff --git a/tests/host/check-ow2-shared-section.py b/tests/host/check-ow2-shared-section.py
+new file mode 100644
+index 00000000..5b6dbbae
+--- /dev/null
++++ b/tests/host/check-ow2-shared-section.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++"""ow2-shared-section: Battle.net's list turns on the shared-section path, and that path still keeps a pagefile-backed
++x64 section view out of the JIT pool (no ml634 PRE-REMAP) while FEX is told about the executable view by map-exec-view."""
++import pathlib, re, subprocess, sys
++root = pathlib.Path(__file__).resolve().parents[2]
++ok = True
++def check(name, cond):
++    global ok
++    print(('PASS ' if cond else 'FAIL ') + name); ok &= bool(cond)
++v = (root / 'build/ntdll-unix/virtual_ios.c').read_text()
++f = v[v.index('static int ios_guest_section_is_host_data('):]
++f = f[:f.index('\n}\n') + 3]
++check('the switch is opt-in, exactly "1"', "s && s[0] == '1' && !s[1]" in v[v.index('static int ios_shared_section_exec_enabled('):][:400])
++check('only pagefile-backed sections, never images/files/EC code/system views', 'SEC_COMMIT | SEC_RESERVE' in f and 'SEC_FILE | SEC_IMAGE | VPROT_ARM64EC | VPROT_SYSTEM' in f)
++check('never a view in a 32-bit window or native EC code', 'ios_alloc_ec_code || ios_wow_in_window( base )' in f)
++me = v[v.index('static inline int mprotect_exec('):]
++sec = me.index('ios_guest_section_is_host_data( base, size )')
++check('the section test comes before the ml634 pool copy', sec < me.index('ml634'))
++check('it drops only the host exec bit', 'unix_prot &= ~PROT_EXEC;' in me[sec:sec + 600])
++wine = root / 'wine'
++src = None
++try:
++    src = subprocess.run(['git', '-C', str(wine), 'show', 'HEAD:dlls/ntdll/signal_arm64ec.c'], capture_output=True, text=True).stdout
++except Exception:
++    pass
++if not src:
++    p = wine / 'dlls/ntdll/signal_arm64ec.c'
++    src = p.read_text() if p.exists() else ''
++check('wine pin tells FEX about executable data-section views (map-exec-view)', '[map-exec-view]' in src and 'pNotifyMemoryProtect( addr, size, protect, TRUE, STATUS_SUCCESS );' in src)
++g = (root / 'app/Madeira/GameRecommendations.swift').read_text()
++bn = g[g.index('static let battleNet = GameRecommendation('):]
++bn = bn[:bn.index('""",')]
++check("Battle.net's list (v6) turns it on", 'version: 6' in bn and 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in bn)
++others = [m.group(1) for m in re.finditer(r'static let (\w+) = GameRecommendation\(', g)
++          if 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in g[m.start():g.index('""",', m.start())]]
++check('no other list turns it on', others == ['battleNet'])
++sys.exit(0 if ok else 1)
+-- 
+2.53.0
+
+
+From ffc3af24d37da75b9b62420b879a6f874d273724 Mon Sep 17 00:00:00 2001
+From: Madeira PC <pc@localhost>
+Date: Mon, 16 Nov 2026 23:15:00 -0700
+Subject: [PATCH 2/2] check-ow2-shared-section: read the branch's wine pin;
+ list bodies end at the closing quotes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/host/check-ow2-shared-section.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/tests/host/check-ow2-shared-section.py b/tests/host/check-ow2-shared-section.py
+index 5b6dbbae..cd1d6c30 100644
+--- a/tests/host/check-ow2-shared-section.py
++++ b/tests/host/check-ow2-shared-section.py
+@@ -19,8 +19,9 @@ check('the section test comes before the ml634 pool copy', sec < me.index('ml634
+ check('it drops only the host exec bit', 'unix_prot &= ~PROT_EXEC;' in me[sec:sec + 600])
+ wine = root / 'wine'
+ src = None
+-try:
+-    src = subprocess.run(['git', '-C', str(wine), 'show', 'HEAD:dlls/ntdll/signal_arm64ec.c'], capture_output=True, text=True).stdout
++try:   # the branch's own wine pin (a worktree's wine folder may be another checkout)
++    pin = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD:wine'], capture_output=True, text=True).stdout.strip()
++    src = subprocess.run(['git', '-C', str(wine), 'show', pin + ':dlls/ntdll/signal_arm64ec.c'], capture_output=True, text=True).stdout
+ except Exception:
+     pass
+ if not src:
+@@ -31,7 +32,10 @@ g = (root / 'app/Madeira/GameRecommendations.swift').read_text()
+ bn = g[g.index('static let battleNet = GameRecommendation('):]
+ bn = bn[:bn.index('""",')]
+ check("Battle.net's list (v6) turns it on", 'version: 6' in bn and 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in bn)
++def body(m):
++    start = g.index('config: """', m.start()) + len('config: """')
++    return g[start:g.index('"""', start)]
+ others = [m.group(1) for m in re.finditer(r'static let (\w+) = GameRecommendation\(', g)
+-          if 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in g[m.start():g.index('""",', m.start())]]
++          if 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in body(m)]
+ check('no other list turns it on', others == ['battleNet'])
+ sys.exit(0 if ok else 1)
+-- 
+2.53.0
+

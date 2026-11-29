@@ -1,0 +1,173 @@
+From 258b02149b9edbf0aeb0d08b6fced9e37467655c Mon Sep 17 00:00:00 2001
+From: Madeira PC <pc@localhost>
+Date: Sun, 15 Nov 2026 21:52:21 -0700
+Subject: [PATCH] d3d12-root-params-64 (pending-prs/d3d12-root-params-64): 64
+ root parameters (was 32, Cyberpunk 2077 asks for 36); a signature whose root
+ arguments would reach the draw parameters is refused; MAD_LOC_MAX 72
+
+---
+ madeira-d3d12/src/pe/madeira_d3d12.c       | 40 +++++++++++++--
+ madeira-d3d12/tests/windows/rsdeser_test.c |  2 +-
+ tests/host/check-d3d12-root-params-64.py   | 58 ++++++++++++++++++++++
+ 3 files changed, 96 insertions(+), 4 deletions(-)
+ create mode 100755 tests/host/check-d3d12-root-params-64.py
+
+diff --git a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+index d50c021e..e4e4f45a 100644
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c
+@@ -1260,7 +1260,15 @@ DEFINE_GUID(IID_IMTLDXGIDevice, 0x6bfa1657, 0x9cb1, 0x471a, 0xa4, 0xfb, 0x7c, 0x
+ /* ml1300: not in the toolchain's d3d12.h (it ends at List7); value from Microsoft's DirectX-Headers d3d12.idl */
+ DEFINE_GUID(IID_ID3D12GraphicsCommandList8, 0xee936ef9, 0x599d, 0x4d28, 0x93, 0x8e, 0x23, 0xc4, 0xad, 0x05, 0xce, 0x51);
+ 
+-#define MAD_ROOT_PARAM_MAX 32
++/* d3d12-root-params-64: was 32. D3D12 allows 64 root parameters (the 64-DWORD
++ * budget: a table costs 1 DWORD). Cyberpunk 2077 asks for 36 and was refused
++ * ("36 parameters exceeds the 32 this build handles"). Every array indexed by a
++ * root parameter is sized by this macro. What does NOT grow is the per-draw
++ * argument slot: root arguments must end before MAD_ARG_DRAWPARAMS_OFF (512),
++ * so mad_root_layout_fits() refuses a signature whose converter layout
++ * (8 bytes per table/descriptor, 4 per constant, + the static-sampler slot)
++ * would reach the draw parameters. */
++#define MAD_ROOT_PARAM_MAX 64
+ #define MAD_ROOT_RANGE_MAX 32        /* ml1009: the OLD fixed cap; now only a log reference */
+ #define MAD_ROOT_RANGE_SANE 8192     /* ml1009: refuse-a-corrupt-blob bound, not a capability limit */
+ /* The parsed root signature, not the blob. The converter needs the layout at
+@@ -1480,7 +1488,8 @@ static void mad_pl_del(struct mad_memheap *h, struct mad_resource *r);
+ struct mad_device;
+ static void mad_mheap_reclaim(struct mad_device *d, int all);   /* ml1148 */
+ struct mad_rootsig;
+-static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[32]);
++static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[MAD_ROOT_PARAM_MAX]);
++static int mad_root_layout_fits(const struct mad_rootsig *rs, const char *who);
+ static int mad_tiled_on(void);   /* d3d12-tiled-resources (opt-in), see TILED RESOURCES */
+ 
+ static HRESULT mad_creation_failure(struct mad_device *d, const char *what) {
+@@ -15858,6 +15867,10 @@ static HRESULT device_CreateRootSignature_impl(ID3D12Device *This, UINT node,
+     d3d12_log("[madeira-d3d12] root signature parsed from the application blob: "
+               "version 1.%u, %u parameter(s), %u descriptor range(s), %u static sampler(s)\n",
+               version == 2 ? 1u : 0u, r->nparams, r->nranges, r->nsamplers); }
++    if (!mad_root_layout_fits(r, "CreateRootSignature")) {   /* d3d12-root-params-64 */
++        rootsig_Release((ID3D12RootSignature *)r);
++        return E_NOTIMPL;
++    }
+     HRESULT hr = rootsig_QI((ID3D12RootSignature *)r, riid, out);
+     rootsig_Release((ID3D12RootSignature *)r);
+     return hr;
+@@ -16860,7 +16873,7 @@ static const char *mad_ir_status_name(uint32_t st) {
+ 
+ /* Convert one stage and build its MTLFunction. The metallib buffer is sized by
+  * asking first, so a shader larger than any fixed guess still works. */
+-#define MAD_LOC_MAX 64
++#define MAD_LOC_MAX 72   /* d3d12-root-params-64: 64 root parameters + the static-sampler table entry */
+ /* What a DXIL hull or domain shader converted for the converter's tessellation
+  * emulation reports (madeira_ir_convert_args ret_hs_* / ret_ds_*). */
+ struct mad_dtess_refl {
+@@ -18651,6 +18664,27 @@ static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[MAD_ROOT_
+     return off;
+ }
+ 
++/* d3d12-root-params-64: 1 when the root arguments (plus the converter's implicit
++ * static-sampler table slot) end at or before MAD_ARG_DRAWPARAMS_OFF, so they
++ * can never overlap the draw parameters in the 1088-byte argument slot. With
++ * 32 parameters this always held; with 64 an all-tables signature that also has
++ * static samplers (64 x 8 + 8 = 520 bytes) would not, and is refused. */
++static int mad_root_layout_fits(const struct mad_rootsig *rs, const char *who) {
++    UINT offsets[MAD_ROOT_PARAM_MAX], end = mad_root_layout(rs, offsets);
++    if (rs->nsamplers) end = ((end + 7) & ~7u) + 8;
++    if (end <= MAD_ARG_DRAWPARAMS_OFF) {
++        if (rs->nparams > 32) {
++            static LONG said; if (InterlockedIncrement(&said) <= 8)
++                d3d12_log("[d3d12-root-params-64] %s: %u parameters, root arguments end at %u of %u bytes\n",
++                          who, rs->nparams, end, (unsigned)MAD_ARG_DRAWPARAMS_OFF);
++        }
++        return 1;
++    }
++    d3d12_log("[d3d12-root-params-64] %s: %u parameters need %u bytes of root arguments, more than the %u this build has; refused\n",
++              who, rs->nparams, end, (unsigned)MAD_ARG_DRAWPARAMS_OFF);
++    return 0;
++}
++
+ /* ml882: reconcile the computed layout with the converter's reflection. A
+  * mismatch here was invisible: the shader read a CBV pointer from one slot
+  * while the runtime wrote it into another, and the GPU dereferenced whatever
+diff --git a/madeira-d3d12/tests/windows/rsdeser_test.c b/madeira-d3d12/tests/windows/rsdeser_test.c
+index 5cf55e5e..1d77f49f 100644
+--- a/madeira-d3d12/tests/windows/rsdeser_test.c
++++ b/madeira-d3d12/tests/windows/rsdeser_test.c
+@@ -28,7 +28,7 @@
+ 
+ /* What the extracted regions expect from the rest of the runtime. The bounds
+  * must match the runtime's (MAD_ROOT_PARAM_MAX / MAD_ROOT_RANGE_SANE). */
+-#define MAD_ROOT_PARAM_MAX 32
++#define MAD_ROOT_PARAM_MAX 64   /* d3d12-root-params-64 */
+ #define MAD_ROOT_RANGE_SANE 8192
+ static int g_quiet;
+ static void d3d12_log(const char *fmt, ...) {
+diff --git a/tests/host/check-d3d12-root-params-64.py b/tests/host/check-d3d12-root-params-64.py
+new file mode 100755
+index 00000000..73f56835
+--- /dev/null
++++ b/tests/host/check-d3d12-root-params-64.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/env python3
++"""Host check for d3d12-root-params-64 (madeira-d3d12/src/pe/madeira_d3d12.c).
++
++Static anchors, plus the layout rule worked through in Python: the converter's
++top-level argument layout (mad_root_layout: 4 bytes per root constant, 8 per
++table or root descriptor, 8-byte aligned, then 8 for the static-sampler table)
++must end at or before MAD_ARG_DRAWPARAMS_OFF, or the root arguments would
++overwrite the draw parameters in the per-draw argument slot."""
++import re, sys
++from pathlib import Path
++root = Path(__file__).resolve().parents[2]
++src = (root / 'madeira-d3d12/src/pe/madeira_d3d12.c').read_text()
++fails = 0
++def check(c, label):
++    global fails
++    print(('PASS: ' if c else 'FAIL: ') + label); fails += (not c)
++
++m = re.search(r'#define MAD_ROOT_PARAM_MAX (\d+)', src); pmax = int(m.group(1)) if m else 0
++check(pmax == 64, 'MAD_ROOT_PARAM_MAX is 64')
++m = re.search(r'#define MAD_LOC_MAX (\d+)', src); lmax = int(m.group(1)) if m else 0
++check(lmax >= pmax + 1, 'MAD_LOC_MAX holds every root parameter plus the static-sampler table entry (%d >= %d)' % (lmax, pmax + 1))
++m = re.search(r'#define MAD_ARG_DRAWPARAMS_OFF (\d+)u', src); dp = int(m.group(1)) if m else 0
++m = re.search(r'#define MAD_ARG_SLOT_BYTES +(\d+)u', src); slot = int(m.group(1)) if m else 0
++check(dp == 512 and slot == 1088, 'argument slot unchanged (draw params at 512 of 1088)')
++check('UINT offsets[32]' not in src, 'no root-layout prototype still sized [32]')
++body = src[src.index('static int mad_root_layout_fits(const struct mad_rootsig *rs, const char *who) {'):]
++body = body[:body.index('\n}\n')]
++check('if (rs->nsamplers) end = ((end + 7) & ~7u) + 8;' in body and 'end <= MAD_ARG_DRAWPARAMS_OFF' in body,
++      'mad_root_layout_fits counts the static-sampler slot and compares with MAD_ARG_DRAWPARAMS_OFF')
++cr = src[src.index('static HRESULT device_CreateRootSignature_impl(ID3D12Device *This, UINT node,', src.index('static HRESULT STDMETHODCALLTYPE device_CreateRootSignature') ):]
++cr = cr[:cr.index('\ntruncated:')]
++check('if (!mad_root_layout_fits(r, "CreateRootSignature"))' in cr and cr.index('mad_root_layout_fits') < cr.index('rootsig_QI('),
++      'CreateRootSignature refuses a too-large layout before handing the object out')
++check('[d3d12-root-params-64]' in src, 'log tag [d3d12-root-params-64]')
++
++def layout(params, nsamplers):
++    off = 0
++    for kind, n in params:
++        if kind == 'c': off = (off + 3) & ~3; off += 4 * n
++        else: off = (off + 7) & ~7; off += 8
++    if nsamplers: off = ((off + 7) & ~7) + 8
++    return off
++def fits(params, ns): return layout(params, ns) <= dp
++def dwords(params): return sum(n if k == 'c' else (1 if k == 't' else 2) for k, n in params)
++cases = [
++    ('Cyberpunk-like 36 tables + samplers', [('t', 1)] * 36, 4, True),
++    ('64 tables, no samplers (D3D12 max)', [('t', 1)] * 64, 0, True),
++    ('64 tables + samplers (refused: 520 > 512)', [('t', 1)] * 64, 2, False),
++    ('63 tables + samplers', [('t', 1)] * 63, 2, True),
++    ('32 root CBVs (64 DWORDs) + samplers', [('d', 1)] * 32, 1, True),
++    ('64 root constants in one param', [('c', 64)], 1, True),
++]
++for name, ps, ns, want in cases:
++    check(dwords(ps) <= 64, '%s is a legal D3D12 signature (%d DWORDs)' % (name, dwords(ps)))
++    check(fits(ps, ns) == want, '%s: layout %d bytes -> %s' % (name, layout(ps, ns), 'accepted' if want else 'refused'))
++# every legal D3D12 signature with <= 63 parameters fits: worst case is all tables (8 bytes each) + samplers
++check(all(fits([('t', 1)] * n, 1) for n in range(1, 64)), 'every all-tables signature up to 63 parameters fits with static samplers')
++print('FAIL' if fails else 'PASS'); sys.exit(1 if fails else 0)
+-- 
+2.53.0
+

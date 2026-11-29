@@ -1,0 +1,5 @@
+4e18a267e0f0f5b3b7c2bf76f055b683cb6a1d8e
+Branch: claude/guest-fault-data (1 commit, made on the Wave 13 tree test/wave15 bb9851f; files: build/ntdll-unix/virtual_ios.c, build/ntdll-unix/signal_arm64_ios.c)
+Apply: git am -3 0001-Guest-access-violations-name-the-memory-the-faulting.patch
+Marker: 4e18a267e0f0f5b3b7c2bf76f055b683cb6a1d8e | Madeira.app (libntdll_unix.a) | [guest-data] c0000005 tid=
+Marker: 4e18a267e0f0f5b3b7c2bf76f055b683cb6a1d8e | Madeira.app (libntdll_unix.a) | RESERVED, NEVER COMMITTED (a commit failed or was skipped
