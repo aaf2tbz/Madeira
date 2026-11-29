@@ -1,11 +1,11 @@
-# Laptop status, 2026-11-29T22:44Z (UTC)
+# Laptop status, 2026-11-29T22:53Z (UTC)
 
-Now: Waiting for new jobs
+Now: dbgcore-optin: written + compiled, second review running
 
 Finished since last update:
-- dinput-auto-sticky RESULT (PASS WITH NOTES)
+- dbgcore stub (wine/dlls/dbgcore), build-modules entry, dbgcore = stub link-in written; compiles x86_64/arm64ec/i686/aarch64
 
 Left in the queue (1):
-- host tests 181 vs 182 (stopped: low memory)
+- dbgcore review, push fix/dbgcore-optin
 
 Blocker: none
