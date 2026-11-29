@@ -35,3 +35,9 @@ Tree: pristine 0.2.180 + batch 1 (12) + batch 2 (16, CHECK order) + batch 3 (25,
 | check-ci-llvm-cache | "a missing FEX archive must request a real build" | a build-script change in these batches (fex-ios-apply / build-fail-stop area; not pinned down) |
 | check-d3d9-texmem (new) | the laptop has no ASan runtime for its compiler | environment: PASSES without the sanitizer flags |
 check-doc-links now passes. All of these look like tests/fixtures that were not updated with the code (as with batch1-host-test-fixes), not code bugs; none was proven to be a code bug. The batch-1 six named on 19:40 pass now (batch1-host-test-fixes works).
+
+
+## Host test follow-ups (2026-11-29T05:57Z, laptop)
+Tests that go stale with these fixes in the apply-all test (old source text, or a copied-code harness missing a new field/stub). Test-only patches, `patch -p1` from the Madeira root, each exit 0 on the apply-all tree; app code unchanged:
+- scissor-mip-clamp: tests-check-draw-dedup.patch
+vdcfg / ci-llvm-cache / ctx-fp / fault-guard now check the new behaviour, so they fail on plain 0.2.180 (expected).
