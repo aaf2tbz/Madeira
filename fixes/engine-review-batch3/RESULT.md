@@ -41,3 +41,12 @@ check-doc-links now passes. All of these look like tests/fixtures that were not 
 Tests that go stale with these fixes in the apply-all test (old source text, or a copied-code harness missing a new field/stub). Test-only patches, `patch -p1` from the Madeira root, each exit 0 on the apply-all tree; app code unchanged:
 - scissor-mip-clamp: tests-check-draw-dedup.patch
 vdcfg / ci-llvm-cache / ctx-fp / fault-guard now check the new behaviour, so they fail on plain 0.2.180 (expected).
+
+
+## Host test follow-ups, part 2 (2026-11-29T05:58Z, laptop)
+Test-only patches (patch -p1 from the root), exit 0 on the apply-all tree:
+- arg-ring-grow-check: tests-check-ring-share.patch (ring_cap in the test's struct)
+- drop-log: tests-check-static-cbv.patch (stand-ins + new checks: a ring that cannot grow uses the live heap and counts skipped tables; MADEIRA_D3D12_DROP_LOG=0 does not count)
+- thread-count-per-process: tests-check-proc-socket-reuse.patch (LONG typedef; checks nb_threads == 1 at registration)
+- d3d12-resize-buffers: tests-check-swap-diag.patch (function() skips the new forward declaration; GetFullscreenState check asserts the kept output, AddRef and MADEIRA_D3D12_FS_OUTPUT). On Linux this test's ThreadSanitizer part needs `setarch $(uname -m) -R` (also on clean 0.2.180).
+check-d3d9-texmem (batch 1b d3d9-texmem-full) passes as is now that the laptop has c++.
