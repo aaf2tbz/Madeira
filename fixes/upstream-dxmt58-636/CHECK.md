@@ -1,0 +1,2 @@
+Two 183 items. (1) upstream-dxmt58-pso-archive-prompt: DXMT winemetal_unix.c, off MADEIRA_PSO_ARCHIVE_PROMPT=0; same file as the DXMT fork ports (apply after them; check-pso-archive.py must still pass). (2) upstream636-fps-stall: FPSOverlay.swift only, off MADEIRA_FPS_STALL=0; must ship WITH or AFTER fps-overlay-vulkan-presents or KosmicKrisp games read STALL.
+Source base 0.2.181 (laptop has 0.2.180: report any hunk that misses). Laptop: apply, compile/typecheck, second review, RESULT.md.
