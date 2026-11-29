@@ -1,0 +1,79 @@
+--- a/app/Madeira/SteamInstall.swift
++++ b/app/Madeira/SteamInstall.swift
+@@ -171,6 +171,44 @@
+ 
+     /// The `AppState` block of `appmanifest_<appid>.acf` when the file is
+     /// readable, bounded, and names this app.
++    /// What the install check found: the record says `recorded` bytes are installed,
++    /// the game's folder holds `found`.
++    struct InstallShortfall: Equatable {
++        let recorded: Int64
++        let found: Int64
++        var missing: Int64 { recorded - found }
++    }
++
++    /// Whether an install record says far more than the folder holds (a game copied
++    /// from a PC while Steam was updating it, an unfinished copy, files removed by
++    /// hand). Compares the record's `SizeOnDisk` with the file sizes under
++    /// `common/<installDir>`. Reports only a large gap (the folder holds under 70 % of
++    /// the recorded bytes AND at least 1 GB is missing), so ordinary differences
++    /// (compression, skipped optional depots, a few removed files) never warn.
++    /// Returns nil when the check cannot be trusted: no record or size, a folder
++    /// walk that did not finish within `maxEntries` / `maxSeconds`, or an unreadable
++    /// folder. Read-only. Switch off: `env.MADEIRA_INSTALL_CHECK = 0`.
++    nonisolated static func shortfall(appID: Int, installDir: String, steamApps: URL,
++                                      maxEntries: Int = 300_000, maxSeconds: Double = 2) -> InstallShortfall? {
++        guard let recorded = sizeOnDisk(appID: appID, steamApps: steamApps), recorded >= 2 << 30 else { return nil }
++        let folder = steamApps.appendingPathComponent("common", isDirectory: true)
++            .appendingPathComponent(installDir, isDirectory: true)
++        guard let walker = FileManager.default.enumerator(
++            at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
++            options: [], errorHandler: { _, _ in true }) else { return nil }
++        let start = Date()
++        var found: Int64 = 0, entries = 0
++        for case let url as URL in walker {
++            entries += 1
++            if entries > maxEntries || Date().timeIntervalSince(start) > maxSeconds { return nil }
++            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
++                  values.isRegularFile == true, let size = values.fileSize else { continue }
++            found += Int64(size)
++        }
++        guard entries > 0, found < recorded * 7 / 10, recorded - found >= 1 << 30 else { return nil }
++        return InstallShortfall(recorded: recorded, found: found)
++    }
++
+     private static func record(appID: Int, steamApps: URL) -> SteamValue? {
+         let url = steamApps.appendingPathComponent("appmanifest_\(appID).acf")
+         guard let data = try? Data(contentsOf: url), data.count <= 1 << 20,
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -2882,6 +2882,9 @@
+     /// Play in the library (Library.swift): checks that a session can start,
+     /// applies the entry's launch profile and runs the same full sequence as the
+     /// developer interface's buttons.
++    /// Games the install check has already warned about in this app run (launchLibraryEntry).
++    @State private var installCheckWarned: Set<Int> = []
++
+     private func launchLibraryEntry(_ entry: LibraryEntry) {
+         LogTrail.play(entry)   // madeira-log-trail: the start steps count from here
+         // madeira-bcd: a game seen for the first time starts with Madeira's recommended
+@@ -2897,6 +2900,19 @@
+                 library.error = "Steam no longer lists this game as installed. Refresh the library and try again."; return
+             }
+             LogStore.shared.log("[steam-games] play app=\(appID)")
++            // madeira-install-check: the install record says much more is installed than the
++            // folder holds (a game copied from a PC mid-update, an unfinished copy). Said once
++            // per game per app run; pressing Play again starts it. Off: env.MADEIRA_INSTALL_CHECK = 0.
++            if MadeiraConfig.flag("MADEIRA_INSTALL_CHECK"), !installCheckWarned.contains(appID),
++               let gap = SteamInstallFiles.shortfall(appID: appID, installDir: game.installDir,
++                                                     steamApps: MadeiraDock.drive.appendingPathComponent(game.library, isDirectory: true)) {
++                installCheckWarned.insert(appID)
++                let gb = { (bytes: Int64) in String(format: "%.1f", Double(bytes) / 1_000_000_000) }
++                LogStore.shared.log("[install-check] app=\(appID) record=\(gap.recorded) found=\(gap.found) missing=\(gap.missing)")
++                library.error = "\(entry.title) may be missing files. Steam's record lists \(gb(gap.recorded)) GB installed, but the game's folder holds \(gb(gap.found)) GB. "
++                    + "In the game's page, choose Repair installed files (or Steam's Verify integrity of game files), then play again. Press Play again to start it anyway."
++                return
++            }
+             // madeira-bcd: the game's own options (AVX, NVIDIA, Wine's C++ runtime, its
+             // config file) -- this path never reached BCDLaunch, so a Steam game ran without them.
+             BCDLaunch.applyLibrary(entry)

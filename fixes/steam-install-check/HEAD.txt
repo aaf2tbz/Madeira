@@ -1,0 +1,1 @@
+base: madeira-0.2.180 source (/mnt/project-files/source/madeira-0.2.180), app/Madeira/{SteamInstall.swift,ContentView.swift}
