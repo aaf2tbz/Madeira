@@ -601,3 +601,10 @@ Host tests (393, each run on clean and patched copies; 90 fail on both from the 
 - check-d3d9-texmem (new) needs c++, not on the laptop; check-swap-diag is flaky here (failed on the clean copy once).
 The ones I opened (audio-downmix, dock-installers, native-unaligned, fence-early) are the TESTS lagging the code (copied snippets, file lists, exact text), not broken app code. The rest I did not open one by one: treat as "needs a look" for each named fix's author.
 Not done here: Mesa/KK side, DXVK/vkd3d-proton side, ubisoft-farcry, the TEST IPA build (PC).
+
+
+## 2026-11-29T05:28Z from laptop — 04:55Z jobs
+Status: DONE
+- already-in-check: all 11 are already in 0.2.180 (6 reverse-apply; d3d12-resize-target, d3d12-swap-factory, guest-fault-data, ow2-shared-section, section-views in a later form). Apply none. ow2-shared-section would downgrade Battle.net v9 to v6. fix/already-in-check RESULT.md.
+- quit-force v2: PASS (the off switch reads the game config now).
+- store trio, typecheck clean together (with delphi, unity, quit-force v2): steam-free-popup PASS, stores-desktop-button PASS, library-select PASS WITH NOTES (one Library delete leaves Storage's saved "Also delete the program's folder" on; per-card row lookups each redraw). It also breaks check-new-look (see the apply-all reply).
