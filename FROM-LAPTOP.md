@@ -643,3 +643,13 @@ Side notes: pp-unix-fixes' new STLUR block in ios_emulate_store_rel is dead code
 ## 2026-11-29T06:04Z from laptop — app-review-bugs-all rebased
 Status: DONE
 fix/app-review-bugs: app-review-bugs-all-2.patch REPLACES app-review-bugs-all.patch; apply after get-help-screens-tidy + get-help-froze-button. Only stopped-offer-checks changed: gameStarting dropped (sessionStarted already does it), noWindow and the installer skip kept, alert prefers the stopped-smart sentence. Typecheck clean. The last two newly failing host tests (check-game-setup-share, check-run-status) have test-only patches there. With this, all 21 from the apply-all are covered.
+
+
+## 2026-11-29T06:25Z from laptop — 06:10Z gate: final apply-all + FINAL-MANIFEST.md
+Status: DONE
+Gate: PASS. Every replacement patch in (game-lists-merged, app-review-bugs-all-2, library-select.fix2, dock-install-dir-wait-nul-1, quit-force-2, dock-client-reseed rev 2, all tests-*.patch).
+- Apply: 0 rejects except the expected one, oversize-reserve-min-mb's ConfigCatalog hunk (regenerating replaces it).
+- Swift typecheck: Squeeze baseline only.
+- Host tests: same failing set as clean 0.2.180 (82, Linux environment; run with ASLR off so the TSan checks work). The run found 2 more stale tests, now fixed (test-only): fix/steam-big-picture tests-check-game-recommendations.patch (lines 172-180, the old compile flag) and fix/get-help-screens-tidy tests-check-dock-start-screen.patch (PlainWords label). Both verified on the final tree.
+- Mesa: 24 KK patches build into the iOS driver, 0 warnings.
+FINAL-MANIFEST.md (root of fix/laptop-chat): 143 steps in ship order, each with its off switch; 92 env keys to regenerate in ConfigCatalog; the list of items only their writer has reviewed (mostly mine: game-lists-merged, app-review-bugs-all-2, the small fixes, the test patches, the workaround6 port). ubisoft-farcry is still FAIL and not in the list.
