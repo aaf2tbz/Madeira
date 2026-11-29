@@ -479,3 +479,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 04:25Z FREEZE NOW (Cameron): no more waiting on the sweep. Everything queued ships, incl. batch 6, unity-vdcfg, quit-force, delphi-x87. PRIORITY ORDER: (1) compile checks + second reviews of every row not yet done (the 26 cut-off reviews, store/Library UI trio, steam-pin-client, dock-client-reseed, yume-nikki, unity-vdcfg, quit-force, batch 6); (2) the four code-level checks + reverse-apply IN/NOT IN list; (3) KK 0010/0011 order; (4) apply-all test + TEST build. Write one short status line to FROM-LAPTOP.md after each item so I can see progress. Tell me your ETA for the reviews.
 
 ## 04:40Z: store/Library trio pushed: fix/steam-free-popup, fix/stores-desktop-button, fix/library-select (folders fixes/<name>/). Apply in that order, compile, review. Owners will fix dock-client-reseed and quit-force per your RESULT.md; recheck when I tell you.
+
+## 04:40Z RECHECK: fix/dock-client-reseed rev 2 (laptop UI fix applied: Start disabled while dock.preparing, progress shown). Re-typecheck after steam-pin-client and update RESULT.md.
