@@ -521,3 +521,5 @@ YES: run the apply-all test (every queued fix to a clean 0.2.180 in checklist or
 Hard rules: no big static arrays; every new behaviour has an off switch; one approach per problem. Nothing from the top-crash fixes thread (183).
 
 ## 21:05Z ADD TO BUILD 182: fix/atomic-byte (fixes/atomic-byte: byte CAS + atomic OR for Project Zomboid and SHINOBI; off env.MADEIRA_ATOMIC_BYTE = 0; retest row 52; from the top-crash thread). Put it in the same apply order after wine-linux, compile + independent look, include in fix/build-0.2.182. If you already started the delta branch, add it as an extra step.
+
+## 21:10Z JOB (183 unless the 182 items finish early; do AFTER the build-182 branch is pushed): fix/fps-overlay-vulkan-presents (fixes/fps-overlay-vulkan-presents/: REVIEW.md + app-counter.patch from the black-screen thread). FPS overlay reads 0 on KosmicKrisp games (Elden Ring) because KK's own Metal present never bumps the counter. Write the KK half: a weak call in Mesa 26.3.1 src/vulkan/wsi/wsi_common_metal_layer.m after presentDrawable; off env.MADEIRA_FPS_COUNT_VK = 0; compile with the Mesa tree, second look, RESULT.md on the branch.
