@@ -1,14 +1,14 @@
-# Laptop status, 2026-11-29T05:57Z (UTC)
+# Laptop status, 2026-11-29T05:58Z (UTC)
 
-Now: Waiting on the last helper (6 tests: ring-share, static-cbv, proc-socket-reuse, dock-installers, swap-diag, d3d9-texmem).
+Now: Idle: all review fixes and stale tests done. Next would be the app-review-bugs-all rebase on the Get Help pair.
 
 Finished since last update:
-- 12 stale host tests fixed and pushed as test-only patches (pp-unix-fixes 3, pp-audio-nan, get-help-screens-tidy, library-select, batch 2 x4, batch 3, batch 4)
-- Mesa side of the apply-all: all 24 KK patches build into the iOS driver, 0 warnings
+- All 18 stale host tests have test-only patches on their branches; check-d3d9-texmem passes
+- Mesa side of the apply-all: 24 KK patches build, 0 warnings
+- fix/game-lists-merged, library-select.fix2, KK 0011 rev 2, dock-install-dir-wait-nul-1
 
-Left in the queue (2):
-- 6 host tests (helper B running)
-- check-game-setup-share, check-run-status: need an app-review-bugs-all rebase
+Left in the queue (1):
+- app-review-bugs-all rebase on get-help-screens-tidy + get-help-froze-button (fixes check-game-setup-share, check-run-status and 3 typecheck errors)
 
 Blocker: none
 Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
