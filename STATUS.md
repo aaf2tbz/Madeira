@@ -1,17 +1,18 @@
-# Laptop status (2026-11-29T05:39Z)
+# Laptop status (2026-11-29T05:41Z)
 
 ## Doing
-Building Mesa KosmicKrisp on the laptop (step 1: host shader compilers, LLVM 18).
+Fixing review findings as new patch versions (originals untouched): dock-client-reseed-2 first.
 
 ## Done
-- Installed for Mesa (user OK): LLVM/Clang 18 dev, SPIR-V tools, meson 1.12.1 (venv), libdrm-dev
-- xcrun stand-in for Linux: iOS links with xtool ld64.lld
-- Nightly apply-all test scheduled 01:17 Denver
-- Apply-all test + 04:55Z jobs (see FROM-LAPTOP.md)
+- Apply-all test + 04:55Z jobs
+- Mesa deps installed; nightly test and 15-min STATUS push set up
 
 ## Left
-- Mesa step 2: cross-build libvulkan_kosmickrisp.dylib for iOS
-- Then: Mesa/KK side of the apply-all (kk-* and pp-kk-* patches), compile check
+- Fixes: dock-client-reseed-2, library-select-2, KK 0011 underflow, dock-install-dir-wait NUL, merged game-list patch, stale host tests
+- Mesa step 1 (host compilers) running, then step 2 (iOS driver)
 
 ## Blocker
-none (the script wants LLVM 21; trying 18 first)
+none
+
+## Live
+Mesa build: [44/563] Generating src/vulkan/runtime/vk_format_info with a custom command
