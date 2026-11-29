@@ -27,3 +27,7 @@ Applied before and after remote-run-status, wcp-import (both diffs), steam-layou
 ## Host test follow-ups (2026-11-29T05:56Z, laptop)
 The apply-all test showed these tests going stale with this fix (they assert the old text or copy code without the new symbol). Test-only patches, `patch -p1` from the Madeira root, each passes (exit 0) on the apply-all tree: tests-check-jit-method.patch. App code unchanged.
 
+
+
+## Host test follow-up (2026-11-29T06:23Z, laptop)
+tests-check-dock-start-screen.patch (test-only, patch -p1 from the root): the Dock-stopped label is now PlainWords ("The game launcher stopped", old text with MADEIRA_GET_HELP_TIDY = 0); the test accepts both. Exit 0 on the final apply-all tree. Apply after this fix and before game-lists-merged (it applies on top).
