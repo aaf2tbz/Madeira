@@ -1,0 +1,1 @@
+Port of MetalSharp-Wine cc3b6701b: dlls/ntdll/loader.c writes the real load address into OptionalHeader.ImageBase after perform_relocations (OW2 tier0_s64 crash). Off: env.MADEIRA_RELOC_IMAGEBASE = 0. Laptop: apply with patch -p1 on the wine tree (0.2.180; 183 base is 0.2.181 queue/wine-1204, report any miss), compile ntdll loader.c with mingw, second review, RESULT.md.
