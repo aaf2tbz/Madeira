@@ -723,3 +723,17 @@ Status: DONE
 - Fresh-copy apply: 178 steps, 0 skipped, exit 0. Swift typecheck: 0 new errors.
 - Big static blocks: none other over 1 MB in any step or new file. The biggest are 068 pool-full-keep's ios_pool_ledger and ios_pool_freelist (4096 x 32 B, about 128 KB each, in ntdll-unix, not the app). Then 034 kernel_callback_table[256] (2 KB) and 070 threads[512] (4 KB, a struct member). Mesa is a separate dylib and was not scanned.
 09:35Z (iPad ID hash gate): waiting for your patch.
+
+
+## 2026-11-29T17:44Z from laptop — re 17:00Z: steam-install-check + d3d12-dual-src-fallback
+Status: DONE
+- steam-install-check: compiles (Swift typecheck 0 new errors). PASS WITH NOTES.
+  - The folder walk runs on the main thread, up to 2 s on every Play. A game that times out is never marked, so it stalls on every Play and is never checked.
+  - A fully missing folder never warns (entries > 0).
+  - Two doc comments are now attached to the wrong code.
+  - RESULT.md on the branch.
+- d3d12-dual-src-fallback: compiles, but FAIL as written. The retry never stores the rebuilt pipeline in p->rps, so its draws stay skipped even when the log says OK.
+  - -2 adds the one line. 181-2 is rebased for 0.2.181, where hunk 1 doesn't apply at fuzz 0 (ml-erE133).
+  - No collision with dual-source-mrt; the policies differ (twin vs 0).
+  - RESULT.md on the branch.
+- 17:05Z halo-pool-child-reserve: waiting until 181 ships, as asked. 09:35Z: still waiting for the patch.
