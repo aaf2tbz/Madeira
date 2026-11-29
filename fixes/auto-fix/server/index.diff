@@ -1,0 +1,53 @@
+--- a/index.ts	2026-11-29 21:55:51.298468576 +0000
++++ b/index.ts	2026-11-29 21:55:54.422796729 +0000
+@@ -24,7 +24,7 @@
+ import { INSTRUCTIONS, OUTPUT_SCHEMA, userMessage, type HelpAnswer } from "./prompt";
+ import { scrub } from "./scrub";
+ import { checkReport, findingsText, removeLines } from "./linecheck";
+-import { checkLines, configText, type Allowed } from "./validate";
++import { checkLines, configText, type Allowed, type ConfigLine } from "./validate";
+ import { MAX_TRIES, alreadySet, historyText, readGameConfig } from "./history";
+ import { played, previous, record, results, thumbs } from "./results";
+ import type { DiscordPost } from "./discord";
+@@ -39,7 +39,7 @@
+ import { checkRecs, clearRecs, recsFile, setRecs } from "./remoterecs";
+ import { libraryContext } from "./library";
+ import { checkRunStatus, clearRunStatus, getRunStatus, setRunStatus } from "./runstatus";
+-import { approve, candidates, pull, rememberDevice, REVIEW_PAGE, sharedFile, sign, vouch } from "./shared";
++import { approve, candidates, pull, rememberDevice, REVIEW_PAGE, sharedFile, sign, vouch, vouchLines } from "./shared";
+ import { archiveCrash, archiveHelp, archiveZip, dayOf, lastError as archLastError, type R2Like } from "./archive";
+ import { crashEvents, postCrash, KINDS, MAX_CRASH_CHARS, type CrashRequest } from "./crash";
+ 
+@@ -689,7 +689,7 @@
+ const RATE_CHIPS = ["crashed", "black screen", "too slow", "no sound", "controls", "wont start"];
+ async function handleRate(req: Request, env: Env): Promise<Response> {
+   if (req.headers.get("x-madeira-key") !== env.APP_KEY) return fail("bad", MSG.bad, 401);
+-  let b: { game?: string; steam_app?: number | string; answer?: string; problems?: unknown; ran_seconds?: number; build?: string; device?: string; config_hash?: string };
++  let b: { game?: string; steam_app?: number | string; answer?: string; problems?: unknown; ran_seconds?: number; build?: string; device?: string; config_hash?: string; install_id?: string; lines?: unknown };
+   try {
+     b = await req.json();
+   } catch {
+@@ -717,6 +717,23 @@
+     { expirationTtl: 90 * 86400 },
+   );
+   await bump(env, `rate:${now.slice(0, 7)}:${key}:${answer}`, 40 * 86400, 1);
++  // (auto-fix-learn) "worked" after a run of 60 s or more, with the game's own config lines and an install id:
++  // the lines go through the same checks as a Get Help answer (known per-game keys, safe values), then count this
++  // device once toward the shared-configs review (3 devices on 3 networks, then Cameron's approval). AUTO_FIX_LEARN="off" stops it.
++  if (answer === "worked" && ran >= 60 && (env as { AUTO_FIX_LEARN?: string }).AUTO_FIX_LEARN?.toLowerCase() !== "off"
++      && Array.isArray(b.lines) && /^[0-9A-Fa-f-]{36}$/.test(String(b.install_id ?? ""))) {
++    const parsed: ConfigLine[] = [];
++    for (const raw of b.lines.slice(0, 12)) {
++      const [k, ...v] = String(raw).split(" = ");
++      if (k && v.length) parsed.push({ key: k, value: v.join(" = "), plain: "" });
++    }
++    const checked = checkLines(parsed, game, ALLOWED as Allowed, true);
++    if (checked.kept.length) {
++      const device = (await sha256(`${env.APP_KEY}:dev:${String(b.install_id).toLowerCase()}`)).slice(0, 32);
++      await vouchLines(env.LIMITS as never, game, checked.kept.map((l) => `${l.key} = ${l.value}`), device, ip, scrub(String(b.build ?? "")).slice(0, 60))
++        .catch((e) => console.log("vouchLines error", String(e)));
++    }
++  }
+   return json({ ok: true });
+ }
+ 

@@ -1,0 +1,25 @@
+--- a/shared.ts	2026-11-29 21:55:51.298740160 +0000
++++ b/shared.ts	2026-11-29 21:55:51.317254751 +0000
+@@ -75,6 +75,22 @@
+   return true;
+ }
+ 
++// (auto-fix-learn) A "worked" rating after a clean run (POST /rate) with the game's config lines: counts this
++// device once for those lines, the same as vouch() does after Get Help's Yes. `lines` are already checked by
++// checkLines (known per-game keys only). Cameron's review page and the 3 devices / 3 networks rule still apply.
++export async function vouchLines(kv: KV, game: string, lines: string[], device: string, ip: string, appVersion: string): Promise<boolean> {
++  if (!lines.length || !device) return false;
++  const gk = gameKey(game);
++  const lh = await linesHash(lines);
++  if (await kv.get(`pulled:${gk}:${lh}`)) return false;
++  await kv.put(
++    `ok:${gk}:${lh}:${device}`,
++    JSON.stringify({ game, lines, app_version: appVersion, ip, at: new Date().toISOString().slice(0, 10) }),
++    { expirationTtl: RESULT_TTL },
++  );
++  return true;
++}
++
+ export type Candidate = {
+   game: string;
+   game_key: string;
