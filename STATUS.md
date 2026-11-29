@@ -1,27 +1,27 @@
-# Laptop status, 2026-11-29T17:35Z (UTC)
+# Laptop status, 2026-11-29T17:44Z (UTC)
 
-Now: 17:00Z: compile + 2nd review of steam-install-check and d3d12-dual-src-fallback
+Now: Idle. 17:00Z reviews done.
 
 Finished since last update:
-- 1
-- 0
-- :
-- 4
-- 0
-- Z
--  
-- p
-
-Left in the queue (72):
 - 1
 - 7
 - :
 - 0
 - 0
 - Z
+- :
 -  
-- r
-- e
-- v
+
+Left in the queue (46):
+- 1
+- 7
+- :
+- 0
+- 5
+- Z
+-  
+- a
+- f
+- t
 
 Blocker: 
