@@ -1,0 +1,7 @@
+# upstream641-winhttp-status-log (log only, Wine)
+
+Credit: TimmyTurner51 (github.com/TimmyTurner51), upstream PR https://github.com/willfaust/Madeira/pull/641 (open, not merged). Madeira GPL-3.0 code, same license as ours (rule 5 OK). Commit authorship kept: apply 01 with `git am` so the From line stays.
+Applies (checked Nov 29 against the real 0.2.181 source zip from the camhoc release, SOURCE-INFO 03:48 MST): 01 applies clean (git apply --check). The inner Wine patch, with 02-off-switch.patch applied, dry-runs clean inside wine/ (patch -p1, small offset). The PR's own host test passes after apply.
+Not compiled. Review: none yet (needs laptop second review).
+
+What: adds patches/wine-http-response-summary.patch: one [http] line per completed winhttp response (verb, host, path without query string, status). Query strings are dropped so tokens never reach the log. Off switch: 02-off-switch.patch edits that Wine patch to read env.MADEIRA_HTTP_LOG = 0 (ours). The Wine patch must be applied inside wine/ (patch -p1 in the wine tree) by the build; I could not test it against our Wine pin from the cloud. Value: Battle.net/OW2 and Halo online sign-in failures become visible in a normal log. Privacy: host + path go into game logs that Get Help and Sentry may upload; paths could hold account IDs. Reviewer: decide if that is OK. C note: the off-switch adds a static declaration after a statement (C99, fine on clang).
