@@ -1,0 +1,989 @@
+--- a/app/Madeira/BackgroundRun.swift
++++ b/app/Madeira/BackgroundRun.swift
+@@ -92,6 +92,11 @@
+     private func log(_ line: String) { LogStore.shared.log("[bg-run] " + line) }
+ 
+     private var gameRunning: Bool { wine_process_is_running() != 0 }
++    // WSD owns Linux audio; do not deactivate its shared AVAudioSession when
++    // releasing a download hold that was acquired before Linux started.
++    private var linuxGameRunning: Bool {
++        ObeliskLinuxSession.shared.isGameSession && ObeliskLinuxSession.shared.running
++    }
+ 
+     /// Called once at app start.
+     func start() {
+@@ -337,7 +342,7 @@
+             try? session.setCategory(.playback, options: MadeiraConfig.flag("MADEIRA_AUDIO_MIX") ? [.mixWithOthers] : [])
+             changedCategory = false
+         }
+-        if activatedSession, !gameRunning {
++        if activatedSession, !gameRunning, !linuxGameRunning {
+             try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+         }
+         activatedSession = false
+--- a/app/Madeira/FPSOverlay.swift
++++ b/app/Madeira/FPSOverlay.swift
+@@ -397,7 +397,7 @@
+                 fputs("[hud] tap fps-cap -> \(pillLabel(for: vsyncMode))\n", stderr)
+                 ThermalPacing.shared.userChose()
+                 madeira_set_vsync_locked(vsyncMode)
+-                ProMotionIntent.apply(mode: vsyncMode)
++                if !ObeliskLinuxSession.shared.isGameSession { ProMotionIntent.apply(mode: vsyncMode) }
+             }
+     }
+ 
+@@ -516,16 +516,16 @@
+     private func startTimers() {
+         stopTimers()
+         let now = CFAbsoluteTimeGetCurrent()
+-        let c = madeira_shown_frame_count()
++        let c = ObeliskLinuxSession.sessionShownFrames()
+         samples = [(now, c)]
+         presentCount = c
+         vsyncMode = madeira_get_vsync_locked()
+-        ProMotionIntent.apply(mode: vsyncMode)
++        if !ObeliskLinuxSession.shared.isGameSession { ProMotionIntent.apply(mode: vsyncMode) }
+ 
+         // 100ms sampling — keeps the buffer fresh
+         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+             let t = CFAbsoluteTimeGetCurrent()
+-            let cur = madeira_shown_frame_count()
++            let cur = ObeliskLinuxSession.sessionShownFrames()
+             samples.append((t, cur))
+             if samples.count > bufferCapacity { samples.removeFirst() }
+             presentCount = cur
+--- a/app/Madeira/StikJITHelper.swift
++++ b/app/Madeira/StikJITHelper.swift
+@@ -317,6 +317,9 @@
+ 
+     /// Allocate a JIT memory pool via BRK #0xf00d WITHOUT detaching the debugger.
+     /// The debugger stays attached so Wine can use BRK to prepare PE code pages.
++    /// Set by Wine Linux before its pool request: its arena needs one region.
++    static var contiguousOnly = false
++
+     static func allocatePool(poolSize requestedPoolSize: Int = 128 * 1024 * 1024) -> (rx: UnsafeMutableRawPointer, rw: UnsafeMutableRawPointer, size: Int)? {
+         var poolSize = requestedPoolSize      // ml1036: may shrink to fit, see the hole census below
+         poolFailure = nil
+@@ -564,8 +567,10 @@
+         // next allocation of this size is the debugger's.
+         var plugs: [(vm_address_t, vm_size_t)] = []
+         // madeira-bcd split pool switch (see SPLIT POOL below); the census reads it too.
+-        let splitSet = (MadeiraConfig.gameValue("pool-split") ?? MadeiraConfig.get("pool-split") ?? "")
++        // Wine Linux (ObeliskLinux.swift) maps the pool as one arena: never split it.
++        let splitSet = contiguousOnly ? "0" : (MadeiraConfig.gameValue("pool-split") ?? MadeiraConfig.get("pool-split") ?? "")
+             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
++        if contiguousOnly { LogStore.shared.log("[pool-split] Wine Linux session: one contiguous region, no split") }
+         // [pool-split-auto] Test 18 reports: ~90 of 120 shrunk pools came from games with no
+         // pool-split line; with it the same phones got 864-880MB (single run above the
+         // window is only 560-631MB, the main thread's stack sits in it). Unset now means
+--- a/app/Madeira/SettingsPages.swift
++++ b/app/Madeira/SettingsPages.swift
+@@ -204,6 +204,7 @@
+         case .epic: EpicSettingsSection(open: { sheet = $0 })
+         case .ea: EASettingsSection(open: { sheet = $0 })
+         case .runtimes:
++            if ObeliskLinuxSession.bundled { ObeliskLinuxSettingsSection() }
+             WineMonoSettingsSection()
+             if DotNet10Model.enabled { DotNet10SettingsSection() }
+             if VCRedistModel.enabled { VCRedistSettingsSection() }
+--- a/app/Madeira/GestureZones.swift
++++ b/app/Madeira/GestureZones.swift
+@@ -175,7 +175,7 @@
+     private func release(_ f: Finger) {
+         if zone.kind == .stick, zone.mouseStick != true {
+             if zone.stick.isPad { GamepadInput.shared.touch(owner: f.owner, control: zone.id, value: nil) }
+-            if let q = zone.stick.stickKeys { for vk in PadKeyboardMouse.sectorKeys(f.stickDir, q) { winios_post_key(vk, 0) } }
++            if let q = zone.stick.stickKeys { for vk in PadKeyboardMouse.sectorKeys(f.stickDir, q) { SessionInput.key(vk, 0) } }
+         }
+         if zone.kind == .stick, f.thresholdOn, let a = zone.thresholdAction { holdThreshold(a, f, down: false) }
+     }
+@@ -195,8 +195,8 @@
+             let next = PadKeyboardMouse.sector(min(1, x), min(1, y))
+             guard next != f.stickDir else { return }
+             let old = Set(PadKeyboardMouse.sectorKeys(f.stickDir, q)), new = Set(PadKeyboardMouse.sectorKeys(next, q))
+-            for vk in old.subtracting(new) { winios_post_key(vk, 0) }
+-            for vk in new.subtracting(old) { winios_post_key(vk, 1) }
++            for vk in old.subtracting(new) { SessionInput.key(vk, 0) }
++            for vk in new.subtracting(old) { SessionInput.key(vk, 1) }
+             f.stickDir = next
+         }
+     }
+@@ -337,18 +337,18 @@
+                 GamepadInput.shared.touch(owner: owner, control: control, value: nil)
+             }
+         case .key(let vk):
+-            winios_post_key(vk, 1)
+-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_post_key(vk, 0) }
++            SessionInput.key(vk, 1)
++            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.key(vk, 0) }
+         case .mouseLeft, .mouseRight:
+             let tuning = MouseTuning.current
+             let down = tuning.swapped(action == .mouseLeft ? 0x0002 : 0x0008), up = tuning.swapped(action == .mouseLeft ? 0x0004 : 0x0010)
+-            winios_pointer(0, 0, down, 0)
+-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_pointer(0, 0, up, 0) }
++            SessionInput.pointer(0, 0, down, 0)
++            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.pointer(0, 0, up, 0) }
+         case .mouseMiddle:
+-            winios_pointer(0, 0, 0x0020, 0)
+-            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { winios_pointer(0, 0, 0x0040, 0) }
++            SessionInput.pointer(0, 0, 0x0020, 0)
++            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { SessionInput.pointer(0, 0, 0x0040, 0) }
+         case .scrollUp, .scrollDown:
+-            winios_pointer(0, 0, 0x0800, action.wheelDelta)
++            SessionInput.pointer(0, 0, 0x0800, action.wheelDelta)
+         case .keyboardToggle:
+             MetalBackedView.toggleKeyboard()
+         case .none, .joystickWASD, .joystickArrows:
+--- a/app/Madeira/HardwareInput.swift
++++ b/app/Madeira/HardwareInput.swift
+@@ -1367,7 +1367,7 @@
+         if !pressed, deferredCommands.remove(vk) != nil,
+            keys.wanted(focused: keyboardFocused).contains(vk) {
+             cancelPaste()
+-            winios_post_key(vk, 1); winios_post_key(vk, 0)
++            SessionInput.key(vk, 1); SessionInput.key(vk, 0)
+         }
+         if pressed { keys.press(vk, focused: keyboardFocused) } else { keys.release(vk) }
+         if pressed, keyboardFocused, isCommand, keys.physical.isSubset(of: [0x5B, 0x5C]) {
+@@ -1391,7 +1391,7 @@
+             // Post the modifier BEFORE the other key, even though Windows VK
+             // sort order places e.g. A before LWIN.
+             let wanted = keysPosted.down.union(deferredCommands.intersection(keys.wanted(focused: keyboardFocused)))
+-            for command in keysPosted.update(wanted).down { winios_post_key(postedKey(command), 1) }
++            for command in keysPosted.update(wanted).down { SessionInput.key(postedKey(command), 1) }
+             deferredCommands.removeAll()
+         }
+         if pressed, keyboardFocused, Self.pointerLockAvailable,
+@@ -1407,8 +1407,8 @@
+ 
+     private func syncKeys() {
+         let edges = keysPosted.update(keys.wanted(focused: keyboardFocused).subtracting(deferredCommands))
+-        for vk in edges.up { winios_post_key(postedKey(vk), 0) }
+-        for vk in edges.down { winios_post_key(postedKey(vk), 1) }
++        for vk in edges.up { SessionInput.key(postedKey(vk), 0) }
++        for vk in edges.down { SessionInput.key(postedKey(vk), 1) }
+     }
+ 
+     /// Command as Control on the Wine desktop, when the setting says so (DesktopKeys). The same mapping
+@@ -1448,7 +1448,7 @@
+         guard canPaste, let stroke = pasteText.next else { cancelPaste(); return }
+         // Retry the SAME scalar under queue pressure. A whole character's
+         // down/up (and Shift, or a UTF-16 surrogate pair) is drained together.
+-        if winios_try_post_text(stroke.scalar, stroke.vk, stroke.shift ? 1 : 0, Int32(pasteInterval * 1000)) != 0 {
++        if SessionInput.text(stroke.scalar, stroke.vk, stroke.shift ? 1 : 0, Int32(pasteInterval * 1000)) != 0 {
+             pasteText.advance()
+             if pasteText.next == nil {
+                 pasteTimer?.invalidate(); pasteTimer = nil
+@@ -1458,7 +1458,7 @@
+ 
+     func cancelPaste() {
+         pasteTimer?.invalidate(); pasteTimer = nil; pasteText.cancel()
+-        winios_cancel_text()
++        SessionInput.cancelText()
+     }
+ 
+     // MARK: - mouse
+@@ -1699,7 +1699,7 @@
+         var syncCursor = false
+         if desktop, !desktopCursorSynced { desktopCursorSynced = true; syncCursor = true }
+         motionLock.unlock()
+-        winios_pointer(dx, dy, Self.moveFlag, 0)
++        SessionInput.pointer(dx, dy, Self.moveFlag, 0)
+         if desktop { followDesktopCursor(dx, dy, sync: syncCursor) }
+         bumpTicker()
+     }
+@@ -1722,7 +1722,7 @@
+             MetalBackedView.cursor = CGPoint(x: p.x, y: p.y)
+             if sync && (!Self.mouseRoutingEnabled || HardwareInput.shared.cursorShownForRoute) {
+                 // Also draws the arrow (winios_pointer draws absolute moves).
+-                winios_pointer(Int32(p.x), Int32(p.y), Self.moveFlag | Self.absoluteFlag, 0)
++                SessionInput.pointer(Int32(p.x), Int32(p.y), Self.moveFlag | Self.absoluteFlag, 0)
+             } else {
+                 winios_cursor_move(Int32(p.x), Int32(p.y))
+             }
+@@ -1748,7 +1748,7 @@
+             MetalBackedView.cursor = CGPoint(x: Int(s.x), y: Int(s.y))
+             motionLock.lock(); desktopCursorSynced = true; motionLock.unlock()
+         }
+-        winios_pointer(s.x, s.y, Self.moveFlag | Self.absoluteFlag, 0)
++        SessionInput.pointer(s.x, s.y, Self.moveFlag | Self.absoluteFlag, 0)
+         updateTracking()
+         renderCursor()
+     }
+@@ -1842,8 +1842,8 @@
+     private func syncButtons() {
+         let tuning = MouseTuning.current
+         let edges = buttonsPosted.update(Set(gameButtons.map { tuning.swapped($0) }))
+-        for b in edges.up { let e = b.event(down: false); winios_pointer(0, 0, e.flags, e.data) }
+-        for b in edges.down { let e = b.event(down: true); winios_pointer(0, 0, e.flags, e.data) }
++        for b in edges.up { let e = b.event(down: false); SessionInput.pointer(0, 0, e.flags, e.data) }
++        for b in edges.down { let e = b.event(down: true); SessionInput.pointer(0, 0, e.flags, e.data) }
+     }
+ 
+     /// Reached from the mouse queue (GCMouse scroll) and from main (UIKit,
+@@ -1880,7 +1880,7 @@
+         let notches = wheel.flushRemainder()
+         tickWheel += notches.count
+         motionLock.unlock()
+-        for n in notches { winios_pointer(0, 0, n.flags, UInt32(bitPattern: n.delta)) }
++        for n in notches { SessionInput.pointer(0, 0, n.flags, UInt32(bitPattern: n.delta)) }
+         if !notches.isEmpty { bumpTicker() }
+     }
+ 
+--- a/app/Madeira/PadKeyboardMouse.swift
++++ b/app/Madeira/PadKeyboardMouse.swift
+@@ -184,8 +184,8 @@
+         for (_, a) in pressedWith { act(a, down: false) }
+         pressedWith.removeAll()
+         held.removeAll()
+-        for vk in leftKeys { winios_post_key(vk, 0) }
+-        for vk in rightKeys { winios_post_key(vk, 0) }
++        for vk in leftKeys { SessionInput.key(vk, 0) }
++        for vk in rightKeys { SessionInput.key(vk, 0) }
+         leftKeys.removeAll(); rightKeys.removeAll()
+         leftDir = -1; rightDir = -1
+         lastSample = 0
+@@ -200,15 +200,15 @@
+     private func act(_ action: ControlAction, down: Bool) {
+         switch action {
+         case .key(let vk):
+-            winios_post_key(vk, down ? 1 : 0)
++            SessionInput.key(vk, down ? 1 : 0)
+         case .mouseLeft:
+-            winios_pointer(0, 0, down ? 0x0002 : 0x0004, 0)   // LEFTDOWN / LEFTUP
++            SessionInput.pointer(0, 0, down ? 0x0002 : 0x0004, 0)   // LEFTDOWN / LEFTUP
+         case .mouseRight:
+-            winios_pointer(0, 0, down ? 0x0008 : 0x0010, 0)   // RIGHTDOWN / RIGHTUP
++            SessionInput.pointer(0, 0, down ? 0x0008 : 0x0010, 0)   // RIGHTDOWN / RIGHTUP
+         case .mouseMiddle:
+-            winios_pointer(0, 0, down ? 0x0020 : 0x0040, 0)   // MIDDLEDOWN / MIDDLEUP
++            SessionInput.pointer(0, 0, down ? 0x0020 : 0x0040, 0)   // MIDDLEDOWN / MIDDLEUP
+         case .scrollUp, .scrollDown:
+-            if down { winios_pointer(0, 0, 0x0800, action.wheelDelta) }   // one notch a press
++            if down { SessionInput.pointer(0, 0, 0x0800, action.wheelDelta) }   // one notch a press
+         case .keyboardToggle:
+             if down { DispatchQueue.main.async { MetalBackedView.toggleKeyboard() } }
+         case .none, .joystickWASD, .joystickArrows, .pad:
+@@ -246,8 +246,8 @@
+     private static func applyStick(from: Int, to: Int, keys q: [Int32], heldKeys: inout [Int32]) -> Int {
+         guard to != from else { return from }
+         let old = Set(heldKeys), new = Set(sectorKeys(to, q))
+-        for vk in old.subtracting(new) { winios_post_key(vk, 0) }
+-        for vk in new.subtracting(old) { winios_post_key(vk, 1) }
++        for vk in old.subtracting(new) { SessionInput.key(vk, 0) }
++        for vk in new.subtracting(old) { SessionInput.key(vk, 1) }
+         heldKeys = Array(new)
+         return to
+     }
+--- a/app/Madeira/GamepadInput.swift
++++ b/app/Madeira/GamepadInput.swift
+@@ -208,6 +208,11 @@
+     /// the first Wine process read MADEIRA_HIDPAD to create the device and its
+     /// registry entries. In XInput mode it only unsets that and logs.
+     @MainActor func beginPadSession() {
++        if ObeliskLinuxSession.shared.isGameSession {
++            queue.async { [self] in hidActive = false; hidKeepsXInput = false }
++            beginPadOutput(xinput: false, hid: false, value: "linux")
++            return
++        }
+         var mode = Self.configuredPadMode()
+         let output = Self.configuredPadOutput()
+         // pad-auto: nothing chosen (or "auto"): a game that reads pads through SDL or Godot 4 gets a
+@@ -633,7 +638,7 @@
+                     controllers[j] = nil; profiles[j] = nil; joinedAt[j] = 0
+                     winios_gamepad_set_vibration(Int32(j), 0, 0)
+                     winios_gamepad_set_vibration(0, 0, 0)
+-                    winios_gamepad_set_state(Int32(j), nil)
++                    publish(Int32(j), nil)
+                     clearBattery(j)
+                     batteryNextRead[0] = 0
+                     LogStore.shared.log("[xinput] ml2172 slot=\(j) moved to slot 0: player 1 reconnected as a new controller")
+@@ -690,6 +695,20 @@
+         return UInt8((max(0, min(1, value)) * 255).rounded())
+     }
+ 
++    private var linuxOutput: ((Int32, winios_gamepad?) -> Void)?
++    @MainActor func setLinuxOutput(_ output: ((Int32, winios_gamepad?) -> Void)?) {
++        queue.async { [self] in
++            if output == nil, let old = linuxOutput { for i in 0..<4 { old(Int32(i), nil) } }
++            linuxOutput = output
++            if output != nil { hidActive = false; hidKeepsXInput = false }
++            sample()
++        }
++    }
++    private func publish(_ slot: Int32, _ state: UnsafePointer<winios_gamepad>?) {
++        if let linuxOutput { linuxOutput(slot, state?.pointee) }
++        else { winios_gamepad_set_state(slot, state) }
++    }
++
+     private func sample() {
+         for i in profiles.indices {
+             let pad = profiles[i]
+@@ -706,7 +725,7 @@
+                 if i == 0, active, let assist, gyroMouse(physical: false, touch: false) {
+                     gyroToMouse(assist, held: GyroAim.heldWithoutPad(assist.when))
+                 }
+-                winios_gamepad_set_state(Int32(i), nil)
++                publish(Int32(i), nil)
+                 clearBattery(i)
+                 if hid { winios_hidpad_set_state(nil) }
+                 continue
+@@ -780,7 +799,7 @@
+                                                      bindings: kbm, focused: HardwareInput.shared.baseFocused)
+                         hidLive = nil
+                         guard touchConnected else {
+-                            winios_gamepad_set_state(Int32(i), nil)
++                            publish(Int32(i), nil)
+                             if hid { winios_hidpad_set_state(nil) }
+                             continue
+                         }
+@@ -806,7 +825,7 @@
+                 // One controller, one API: player 1 is not also an XInput pad,
+                 // as a DualSense on Windows is not (MADEIRA_HIDPAD_XINPUT=1 keeps both).
+                 if !hidKeepsXInput {
+-                    winios_gamepad_set_state(Int32(i), nil)
++                    publish(Int32(i), nil)
+                     continue
+                 }
+             }
+@@ -826,7 +845,7 @@
+                 }
+             }
+             publishBattery(i, pad: pad)
+-            winios_gamepad_set_state(Int32(i), &state)
++            publish(Int32(i), &state)
+         }
+     }
+ 
+--- a/app/Madeira/EpicGames.swift
++++ b/app/Madeira/EpicGames.swift
+@@ -490,7 +490,20 @@
+                         .font(.caption).foregroundStyle(.secondary)
+                 }
+             }
+-            if LibraryEntry.epicAntiCheatOffProgram[app] != nil {
++            if ObeliskLinuxSession.bundled {
++                // ADR-0036: the engine is chosen per game, as Obelisk does on macOS.
++                Picker("Engine", selection: Binding(get: { entry.engine ?? "ios" },
++                                                    set: { entry.engine = $0 == "ios" ? nil : $0 })) {
++                    Text("Wine iOS").tag("ios")
++                    Text("Wine Linux").tag("linux")
++                }
++                Text(entry.runsOnWineLinux
++                     ? "Wine Linux (experimental) runs the game in a Linux environment with Easy Anti-Cheat, from its own Linux prefix. Madeira has to restart before switching engines."
++                     : "Wine iOS is Madeira's own engine.")
++                    .font(.caption).foregroundStyle(.secondary)
++                if entry.runsOnWineLinux { LinuxPrefixResetRow(key: app) }
++            }
++            if LibraryEntry.epicAntiCheatOffProgram[app] != nil, !entry.runsOnWineLinux {
+                 let noEAC = Binding(get: { entry.epicAntiCheatOff != false }, set: { entry.epicAntiCheatOff = $0 ? nil : false })
+                 Toggle("Start without Easy Anti-Cheat", isOn: noEAC).padToggle("epic-no-eac", noEAC)
+ 
+--- a/app/Madeira/EpicLibrary.swift
++++ b/app/Madeira/EpicLibrary.swift
+@@ -487,6 +487,12 @@
+     /// the account, the app and the account's name and id. Without a connection,
+     /// a game Epic marks as playable offline starts without the code.
+     func launchArguments(appName app: String) async throws -> String {
++        try await launchArgumentList(appName: app, quote: true).joined(separator: " ")
++    }
++
++    /// The same arguments, one per element. `quote` keeps the Windows command-line quoting
++    /// launchArguments has always used; the Wine Linux route passes plain argv elements.
++    func launchArgumentList(appName app: String, quote: Bool = false) async throws -> [String] {
+         guard let record = installed[app] else { throw EpicAPIError.invalid("not-installed") }
+         var code = ""
+         var ownershipFile: String?
+@@ -507,16 +513,17 @@
+             throw EpicAPIError.signedOut
+         }
+         let account = await api.account()
+-        func quoted(_ s: String) -> String { s.contains(" ") ? "\"\(s)\"" : s }
++        func quoted(_ s: String) -> String { quote && s.contains(" ") ? "\"\(s)\"" : s }
+         let name = (account?.name ?? "").replacingOccurrences(of: "\"", with: "")
+         var args: [String] = []
+-        if !record.launchCommand.isEmpty { args.append(record.launchCommand) }
+-        if let extra = record.additionalCommandLine, !extra.isEmpty { args.append(extra) }
++        func split(_ line: String) -> [String] { quote ? [line] : line.split(separator: " ").map(String.init) }
++        if !record.launchCommand.isEmpty { args += split(record.launchCommand) }
++        if let extra = record.additionalCommandLine, !extra.isEmpty { args += split(extra) }
+         args += ["-AUTH_LOGIN=unused", "-AUTH_PASSWORD=\(code)", "-AUTH_TYPE=exchangecode", "-epicapp=\(app)", "-epicenv=Prod"]
+         if let ownershipFile { args.append(quoted("-epicovt=\(ownershipFile)")) }
+         args += ["-EpicPortal", quoted("-epicusername=\(name)"), "-epicuserid=\(account?.id ?? "")", "-epiclocale=en",
+                  "-epicsandboxid=\(record.namespace)"]
+         EpicLog.event("[epic-launch] app=\(app) online=\(code.isEmpty ? 0 : 1) ovt=\(ownershipFile == nil ? 0 : 1)")
+-        return args.joined(separator: " ")
++        return args
+     }
+ }
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -436,6 +436,15 @@
+     /// which leaves out the launcher's .NET runtime: it crashed in Wine Mono once
+     /// the game had quit, so the session never ended cleanly.
+     static let epicAntiCheatOffProgram: [String: String] = ["Sugar": "RocketLeague.exe"]
++    /// The engine this game runs on (ADR-0036 in obelisk-ios): nil or "ios" is Wine iOS,
++    /// "linux" is Wine Linux (ObeliskLinux.swift: LKD + FEX + Linux Wine, wsd, DXMT native),
++    /// offered only in builds that bundle it. One engine per app run. Optional, so older files decode.
++    var engine: String?
++    var runsOnWineLinux: Bool { engine == "linux" }
++    /// Wine Linux starts the game with its anti-cheat: the program that starts Easy Anti-Cheat
++    /// (validated on iPhone by ObeliskHello, 16 Nov 2026), never epicAntiCheatOffProgram.
++    /// Other Epic games start the program Epic names.
++    static let wineLinuxEpicProgram: [String: String] = ["Sugar": "Binaries/Win64/RocketLeague_EAC.exe"]
+     /// Fastsync's per-game switches, used only while Settings › Sync engine is
+     /// Fastsync: "Fast synchronization" (nil = on; off gives this game Wine's
+     /// standard sync) and "Fast semaphore waits" (nil = off). Optional, so older
+@@ -1957,8 +1966,8 @@
+         padAssist = entry.padAssist
+         GamepadInput.shared.setPadAssist(padAssist)
+         MetalHostView.shared.isHidden = false
+-        ProMotionIntent.apply(mode: entry.effectiveFPSMode)
+-        ThermalPacing.shared.begin()
++        if entry.runsOnWineLinux { ProMotionIntent.shared.setActive(true) }
++        else { ProMotionIntent.apply(mode: entry.effectiveFPSMode); ThermalPacing.shared.begin() }
+         SessionSummary.shared.begin(title: entry.title)   // (session-summary) one line on how the session ran
+         if remember { var played = entry; played.lastPlayed = Date(); save(played) }
+         // In the log, so a Library that shows another game first can be traced (Cameron, Nov 10).
+@@ -1975,6 +1984,16 @@
+         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
+     }
+     private func poll() {
++        if activeEntry?.runsOnWineLinux == true {
++            let linux = ObeliskLinuxSession.shared
++            if launching && linux.gameReady {
++                linux.confirmFirstFrame()
++                showGameView(reason: "linux-confirmed-present")
++                sessionMessage = ""
++            }
++            else if launching && Date().timeIntervalSince(launchStarted) > 30 { launchSlow = true }
++            return
++        }
+         let dockStart = DockStartScreen.shared
+         if dockStart.active {
+             // A Dock start: the desktop's own frames (explorer, the host's console window)
+@@ -2128,6 +2147,10 @@
+     private var controlsSink: AnyCancellable?
+ 
+     func setFPS(_ mode: Int) {
++        if activeEntry?.runsOnWineLinux == true {
++            sessionMessage = "Live frame pacing is not connected to Wine Linux yet."
++            return
++        }
+         fpsMode = mode
+         ThermalPacing.shared.userChose()
+         let applied = ProMotionIntent.supportedMode(mode)
+@@ -2155,14 +2178,20 @@
+         exit(0)
+     }
+     func requestQuit() {
++        if activeEntry?.runsOnWineLinux == true {
++            quitRequested = true; quitRequestedAt = Date(); menu = false
++            ObeliskLinuxSession.shared.requestGameStop()
++            sessionMessage = L("Close requested. Waiting for Wine Linux…")
++            return
++        }
+         LibraryKeyboard.hide()
+         quitRequested = true
+         if quitRequestedAt == nil { quitRequestedAt = Date() }
+         // Ask the application to close (Alt+F4) through the normal input queue,
+         // so it can save; the surface stays up until the native session ends.
+-        winios_post_key(0x12, 1); winios_post_key(0x73, 1)
++        SessionInput.key(0x12, 1); SessionInput.key(0x73, 1)
+         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+-            winios_post_key(0x73, 0); winios_post_key(0x12, 0)
++            SessionInput.key(0x73, 0); SessionInput.key(0x12, 0)
+         }
+         sessionMessage = L("Close requested. Confirm any in-game exit dialog.")
+         menu = false
+@@ -2249,6 +2278,11 @@
+             }
+         }
+     }
++
++    func finishLinuxSession() {
++        guard activeEntry?.runsOnWineLinux == true else { return }
++        finish()
++    }
+     private func finish() {
+         if let note = RespawnGuard.finish(activeEntry) { error = note }   // respawn-guard
+         else if sawProcess, let next = steamRunRequest() { restartNotice = next }
+@@ -5189,6 +5223,7 @@
+     }
+     /// What the start is doing before the Dock reports (or for a game without Dock).
+     private var launchIdleStatus: String {
++        if model.activeEntry?.runsOnWineLinux == true { return ObeliskLinuxSession.shared.loadingDescription }
+         if let entry = model.preparing { return model.startingJIT == entry.id ? L("Enabling JIT…") : L("Getting ready…") }
+         return model.launchSlow ? L("Still starting…") : L("Starting your game…")
+     }
+@@ -5836,6 +5871,7 @@
+ /// frames (their mean frame time), the 1% high that of the fastest 1%.
+ enum FrameTimes {
+     static func read(windowMs: UInt32, max: Int = 2048) -> (intervals: [Double], sinceLast: Double) {
++        if ObeliskLinuxSession.shared.isGameSession { return ObeliskLinuxSession.shared.frameTimes(windowMs: windowMs, capacity: max) }
+         var buffer = [UInt32](repeating: 0, count: max)
+         var since: UInt32 = 0
+         let n = Int(madeira_frame_times_us(&buffer, Int32(max), windowMs, &since))
+@@ -5862,7 +5898,8 @@
+     static func current(windowMs: UInt32) -> Double? {
+         let (ms, since) = read(windowMs: windowMs, max: 512)
+         let mean = ms.isEmpty ? 0 : ms.reduce(0, +) / Double(ms.count)
+-        let value = max(mean, since > mean ? since : 0)
++        let value = max(mean, since > mean ? since : 0,
++                        ObeliskLinuxSession.shared.isGameSession ? ObeliskLinuxSession.shared.recentMaxFrameMs : 0)
+         return value > 0 ? value : nil
+     }
+ }
+@@ -6010,12 +6047,12 @@
+             result.append(Cell(id: "cpu", label: "CPU", value: cpu.map { String(format: "%.0f%%", $0.total) } ?? "–", width: 50))
+             result.append(Cell(id: "top", label: "TOP", value: cpu.map { String(format: "%.0f%%", $0.top) } ?? "–", width: 50))
+         }
+-        if model.overlayFields.contains("GPU") {
++        if model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession {
+             result.append(Cell(id: "gpu", label: "GPU", value: gpu < 0 ? "–" : String(format: "%.0f%%", gpu), width: 50))
+             result.append(Cell(id: "gpums", label: "GPU MS", value: gpu < 0 || gpuFrameMs <= 0 ? "–" : String(format: "%.1f", gpuFrameMs), width: 56))
+         }
+         if model.overlayFields.contains("RAM") { result.append(Cell(id: "ram", label: "MB", value: "\(memory)", width: 54)) }
+-        if model.overlayFields.contains("Swap & donor") {
++        if model.overlayFields.contains("Swap & donor") && !ObeliskLinuxSession.shared.isGameSession {
+             if donorPoolMB > 0 { result.append(Cell(id: "donor", label: "DONOR", value: "\(donatedMB)", width: 54)) }
+             result.append(Cell(id: "swap", label: "SWAP", value: "\(swapFileMB)", width: 54))
+         }
+@@ -6124,7 +6161,7 @@
+         .accessibilityElement(children: .ignore)
+         .accessibilityLabel(parts.joined(separator: ", "))
+             .onAppear {
+-                lastCount = madeira_shown_frame_count(); lastTime = Date(); UIDevice.current.isBatteryMonitoringEnabled = true
++                lastCount = ObeliskLinuxSession.sessionShownFrames(); lastTime = Date(); UIDevice.current.isBatteryMonitoringEnabled = true
+                 applyGPUMeter()
+             }
+             .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(0) }
+@@ -6132,7 +6169,7 @@
+             .onReceive(ticks) { now in
+                 tick += 1
+                 guard tick % max(1, Int((refresh / 0.5).rounded())) == 0 else { return }
+-                let count = madeira_shown_frame_count(); let dt = now.timeIntervalSince(lastTime)
++                let count = ObeliskLinuxSession.sessionShownFrames(); let dt = now.timeIntervalSince(lastTime)
+                 let frames = count >= lastCount ? count - lastCount : 0
+                 fps = Double(frames) / max(0.001, dt); lastCount = count; lastTime = now
+                 // Over the last ten seconds, so a stall stays in the figure for a while.
+@@ -6150,12 +6187,12 @@
+                     thermal = state
+                 }
+                 if model.overlayFields.contains("CPU") { cpu = cpuMeter.sample() }
+-                if model.overlayFields.contains("Swap & donor") {
++                if model.overlayFields.contains("Swap & donor") && !ObeliskLinuxSession.shared.isGameSession {
+                     var file: UInt64 = 0, donated: UInt64 = 0, pool: UInt64 = 0, guarded: UInt64 = 0
+                     madeira_swap_overlay_stats(&file, &donated, &pool, &guarded)
+                     swapFileMB = Int(file); donatedMB = Int(donated); donorPoolMB = Int(pool); donorGuarded = Int(guarded)
+                 }
+-                if model.overlayFields.contains("GPU") {
++                if model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession {
+                     let busy = madeira_gpu_meter_busy_seconds(), buffers = madeira_gpu_meter_cmdbufs()
+                     let used = max(0, busy - lastGPUBusy)
+                     gpu = buffers > lastGPUBuffers ? min(100, used / max(0.001, dt) * 100) : -1
+@@ -6166,7 +6203,7 @@
+     }
+     /// ml1174: command buffers get a GPU-time handler only while GPU is shown.
+     private func applyGPUMeter() {
+-        madeira_gpu_meter_enable(model.overlayFields.contains("GPU") ? 1 : 0)
++        madeira_gpu_meter_enable(model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession ? 1 : 0)
+         lastGPUBusy = madeira_gpu_meter_busy_seconds(); lastGPUBuffers = madeira_gpu_meter_cmdbufs(); gpu = -1
+     }
+     private var parts: [String] {
+@@ -6180,7 +6217,7 @@
+         if model.overlayFields.contains("CPU") {
+             result.append(cpu.map { String(format: "CPU %.0f%% (top %.0f%%)", $0.total, $0.top) } ?? "CPU —")
+         }
+-        if model.overlayFields.contains("GPU") {
++        if model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession {
+             if gpu < 0 { result.append("GPU —") }
+             else if gpuFrameMs > 0 { result.append(String(format: "GPU %.0f%% (%.1f ms)", gpu, gpuFrameMs)) }
+             else { result.append(String(format: "GPU %.0f%%", gpu)) }
+@@ -6188,7 +6225,7 @@
+         if model.overlayFields.contains("RAM") { result.append("\(memory) MB") }
+         // The memory games' code runs from; "FULL" once a DLL did not fit (JITPoolMeter).
+         if model.overlayFields.contains("JIT memory") { result.append(JITPoolMeter.text(JITPoolMeter.current) ?? "JIT —") }
+-        if model.overlayFields.contains("Swap & donor") {
++        if model.overlayFields.contains("Swap & donor") && !ObeliskLinuxSession.shared.isGameSession {
+             // RAM above is the app's own footprint; donated memory is billed to the
+             // extension's ledger, so it is shown beside it rather than added to it.
+             if donorPoolMB > 0 {
+@@ -6333,8 +6370,8 @@
+                 let vk = key
+                 if key == 0 { LibraryKeyboard.hide() }
+                 else if DesktopKeys.modifiers.contains(key) {
+-                    if self.held.contains(vk) { self.held.remove(vk); winios_post_key(vk, 0) }
+-                    else { self.held.insert(vk); winios_post_key(vk, 1) }
++                    if self.held.contains(vk) { self.held.remove(vk); SessionInput.key(vk, 0) }
++                    else { self.held.insert(vk); SessionInput.key(vk, 1) }
+                     button?.isSelected = self.held.contains(vk)
+                 } else { self.press(vk) }
+             }, for: .touchUpInside)
+@@ -6344,21 +6381,21 @@
+         NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8), row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8), row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 4), row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -4), row.heightAnchor.constraint(equalToConstant: 44)])
+         return scroll
+     }
+-    private func press(_ vk: Int32) { winios_post_key(vk, 1); winios_post_key(vk, 0) }
++    private func press(_ vk: Int32) { SessionInput.key(vk, 1); SessionInput.key(vk, 0) }
+     func insertText(_ text: String) {
+         if HardwareInput.shared.handlesTyping { return }
+         HardwareInput.shared.cancelPaste()
+         for ch in text {
+             guard let (vk, shift) = MetalBackedView.vkForChar(ch) else { continue }
+             let temporary = shift && !held.contains(0x10)
+-            if temporary { winios_post_key(0x10, 1) }; press(vk); if temporary { winios_post_key(0x10, 0) }
++            if temporary { SessionInput.key(0x10, 1) }; press(vk); if temporary { SessionInput.key(0x10, 0) }
+         }
+     }
+     func deleteBackward() {
+         if !HardwareInput.shared.handlesTyping { HardwareInput.shared.cancelPaste(); press(0x08) }
+     }
+     func releaseModifiers() {
+-        for key in held { winios_post_key(key, 0) }
++        for key in held { SessionInput.key(key, 0) }
+         held.removeAll()
+         for case let button as UIButton in accessoryRow?.arrangedSubviews ?? [] { button.isSelected = false }
+     }
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -192,6 +192,7 @@
+     /// from MADEIRA_SCREEN_W/H once; a mode change re-lays-out through
+     /// `observeModeChanges`. It is 1024x768 unless a session chose otherwise.
+     func guestSize() -> CGSize {
++        if ObeliskLinuxSession.shared.isGameSession { return ObeliskLinuxSession.shared.desktopSize }
+         Self.observeModeChanges()
+         var w: Int32 = 0, h: Int32 = 0
+         winios_screen_size(&w, &h)
+@@ -202,6 +203,7 @@
+     /// Windows screen coordinates represented by the fullscreen game layer.
+     /// A windowed game's client can be smaller than its rendered backbuffer.
+     func pointerRect() -> CGRect {
++        if ObeliskLinuxSession.shared.isGameSession { return CGRect(origin: .zero, size: guestSize()) }
+         var x: Int32 = 0, y: Int32 = 0, w: Int32 = 0, h: Int32 = 0
+         if winios_game_client_rect(&x, &y, &w, &h) != 0 {
+             return CGRect(x: Int(x), y: Int(y), width: Int(w), height: Int(h))
+@@ -221,6 +223,7 @@
+     /// presented into it (before that it is the 800x600 seed or the last
+     /// session's size, and Aspect would letterbox against the wrong shape).
+     private func drawableAspect() -> CGSize {
++        if ObeliskLinuxSession.shared.isGameSession { return ObeliskLinuxSession.shared.desktopSize }
+         guard madeira_frame_count() != Self.presentCountAtLaunch else { return .zero }
+         let d = MetalHostView.shared.metalLayer.drawableSize
+         return (d.width > 0 && d.height > 0) ? d : .zero
+@@ -249,7 +252,17 @@
+     private func applyDisplayMode(reason: String) {
+         guard let w = window else { return }
+         let r = gameRect()
+-        if !ExternalDisplay.active { MetalHostView.shared.frame = convert(r, to: w) }
++        let host = MetalHostView.shared
++        if !ExternalDisplay.active { host.frame = convert(r, to: w) }
++        if ObeliskLinuxSession.shared.isGameSession, let desktop = ObeliskLinuxSession.shared.desktopLayer() {
++            // The process-lifetime raw window host owns the presenting WSD layer.
++            // SwiftUI placeholders may disappear without detaching a new owner's layer.
++            if desktop.superlayer !== host.layer { host.layer.addSublayer(desktop) }
++            CATransaction.begin(); CATransaction.setDisableActions(true)
++            desktop.frame = host.bounds
++            desktop.contentsScale = w.screen.scale
++            CATransaction.commit()
++        }
+         // The desktop compositor lays the guest display out in the same rect,
+         // so Aspect / Fill / Stretch / Fit apply to desktop sessions as well.
+         winios_set_desktop_rect(r.minX - bounds.minX, r.minY - bounds.minY, r.width, r.height, 1)
+@@ -315,7 +328,7 @@
+         // the games' Metal layer — never over the whole phone screen.
+         let full = convert(bounds, to: w)
+         winios_set_compositor_frame(full.minX, full.minY, full.width, full.height)
+-        if !Self.layerRegistered {
++        if !Self.layerRegistered && !ObeliskLinuxSession.shared.isGameSession {
+             Self.layerRegistered = true
+             madeira_display_set_layer(host.metalLayer)
+             // DXMT writes drawableSize off the main thread; Aspect and Fill
+@@ -751,7 +764,7 @@
+ 
+     private func postSurfacePointer(_ x: Int32, _ y: Int32, _ flags: UInt32, data: UInt32 = 0) {
+         guard let event = HardwareInput.shared.surfacePointerEvent(x: x, y: y, flags: flags, data: data) else { return }
+-        winios_pointer(event.x, event.y, event.flags, event.data)
++        SessionInput.pointer(event.x, event.y, event.flags, event.data)
+     }
+ 
+     /// direct-relative-touch: a direct (non-Dock) session with "Relative" pointer mode on
+@@ -791,7 +804,7 @@
+         if HardwareInput.shared.hardwareOwnsRelativeMotion {
+             postSurfacePointer(x, y, F_MOVE | F_LDOWN | F_ABS)
+         } else {
+-            winios_post_touch_down(x, y)
++            SessionInput.touchDown(x, y)
+         }
+     }
+ 
+@@ -799,7 +812,7 @@
+         if HardwareInput.shared.hardwareOwnsRelativeMotion {
+             postSurfacePointer(x, y, F_MOVE | F_ABS)
+         } else {
+-            winios_post_touch_move(x, y)
++            SessionInput.touchMove(x, y)
+         }
+     }
+ 
+@@ -807,7 +820,7 @@
+         if HardwareInput.shared.hardwareOwnsRelativeMotion {
+             postSurfacePointer(x, y, F_LUP | F_ABS)
+         } else {
+-            winios_post_touch_up(x, y)
++            SessionInput.touchUp(x, y)
+         }
+     }
+     private func avgPoint(_ touches: [UITouch]) -> CGPoint {
+@@ -1071,12 +1084,12 @@
+                     .onChanged { _ in
+                         if !isDown {
+                             isDown = true
+-                            winios_post_key(vk, 1)
++                            SessionInput.key(vk, 1)
+                         }
+                     }
+                     .onEnded { _ in
+                         isDown = false
+-                        winios_post_key(vk, 0)
++                        SessionInput.key(vk, 0)
+                     }
+             )
+     }
+@@ -1311,8 +1324,8 @@
+     private func apply(_ next: Int) {
+         guard next != dir else { return }
+         let old = Set(keys(for: dir)), new = Set(keys(for: next))
+-        for vk in old.subtracting(new) { winios_post_key(vk, 0) }
+-        for vk in new.subtracting(old) { winios_post_key(vk, 1) }
++        for vk in old.subtracting(new) { SessionInput.key(vk, 0) }
++        for vk in new.subtracting(old) { SessionInput.key(vk, 1) }
+         dir = next
+         JoystickPadState.shared.dir = next
+     }
+@@ -1401,18 +1414,18 @@
+         HardwareInput.shared.cancelPaste()
+         for ch in text {
+             guard let (vk, shift) = MetalBackedView.vkForChar(ch) else { continue }
+-            if shift { winios_post_key(0x10, 1) }   // VK_SHIFT down
+-            winios_post_key(vk, 1)
+-            winios_post_key(vk, 0)
+-            if shift { winios_post_key(0x10, 0) }    // VK_SHIFT up
++            if shift { SessionInput.key(0x10, 1) }   // VK_SHIFT down
++            SessionInput.key(vk, 1)
++            SessionInput.key(vk, 0)
++            if shift { SessionInput.key(0x10, 0) }    // VK_SHIFT up
+         }
+     }
+ 
+     func deleteBackward() {
+         if HardwareInput.shared.handlesTyping { return }
+         HardwareInput.shared.cancelPaste()
+-        winios_post_key(0x08, 1)   // VK_BACK down
+-        winios_post_key(0x08, 0)
++        SessionInput.key(0x08, 1)   // VK_BACK down
++        SessionInput.key(0x08, 0)
+     }
+ 
+     // Traits: keep iOS from rewriting path characters.
+@@ -1533,6 +1546,8 @@
+     /// replaces both bodies below, and a running library session gets the
+     /// full-screen `sessionBody`.
+     @ObservedObject private var library = LibraryModel.shared
++    /// ADR-0036: a Wine Linux game's surface, presented over the library.
++    @ObservedObject private var obeliskLinux = ObeliskLinuxSession.shared
+     /// "Use New Interface" (actionButtons) applies at the next start.
+     @State private var showFrontendRestart = false
+ 
+@@ -1569,6 +1584,7 @@
+             }
+             .navigationTitle("Madeira")
+             .navigationBarTitleDisplayMode(.inline)
++
+             .toolbarBackground(.regularMaterial, for: .navigationBar)
+             // The library keeps a material bar only before iOS 26. From iOS 26 the
+             // system draws its soft scroll edge effect instead: content scrolls
+@@ -2658,6 +2674,10 @@
+     }
+ 
+     private func runFEXTest() {
++        guard !ObeliskLinuxSession.shared.requiresRestart else {
++            logStore.log("Restart Madeira before using the native FEX test after Linux.", level: .error)
++            return
++        }
+         logStore.log("Starting FEX-Emu integration test...")
+         jitStatus = .testing
+ 
+@@ -2883,12 +2903,25 @@
+     /// applies the entry's launch profile and runs the same full sequence as the
+     /// developer interface's buttons.
+     private func launchLibraryEntry(_ entry: LibraryEntry) {
++        guard !ObeliskLinuxSession.shared.requiresRestart else {
++            library.restartNotice = "Restart Madeira before switching from Linux to Wine iOS."
++            return
++        }
+         LogTrail.play(entry)   // madeira-log-trail: the start steps count from here
+         // madeira-bcd: a game seen for the first time starts with Madeira's recommended
+         // settings (GameRecommendationsApply.swift).
+         var entry = entry
+         let isNew = !library.entries.contains { $0.id == entry.id }
+         if GameRecommendations.prepare(&entry, new: isNew) { library.save(entry) }
++        // ADR-0036: a game set to Wine Linux takes its own route (ObeliskLinux.swift), JIT first.
++        if entry.runsOnWineLinux {
++            guard ObeliskLinuxSession.bundled else {
++                library.error = "This build of Madeira has no Wine Linux engine. Set the game back to Wine iOS."; return
++            }
++            guard jitReadyForLaunch(inLibrary: true, entry: entry.id, then: { startWineLinuxEntry(entry) }) else { return }
++            startWineLinuxEntry(entry)
++            return
++        }
+         // A Steam game starts through Madeira Dock with its own launch profile (SteamGames.swift),
+         // unless its Game details page chose "The game": then its own program starts below, like
+         // any library game (SteamDirectStart).
+@@ -2927,6 +2960,37 @@
+         startLibraryEntry(entry)
+     }
+ 
++    /// ADR-0036: an Epic game under Wine Linux. Its install folder is mounted read-only in the
++    /// guest, its own Linux prefix is used, and it starts with its anti-cheat
++    /// (LibraryEntry.wineLinuxEpicProgram). Only Epic games for now.
++    private func startWineLinuxEntry(_ entry: LibraryEntry) {
++        guard let app = entry.epicAppName, let record = EpicLibrary.shared.installed[app] else {
++            library.error = "Wine Linux starts Epic games only for now."; return
++        }
++        guard !record.requiresOwnershipToken else {
++            library.error = "This Epic game needs an ownership token, which Wine Linux does not pass yet."; return
++        }
++        let size = entry.resolution.split(separator: "x").compactMap { Int($0) }
++        var game = ObeliskLinuxGame(
++            key: app, title: entry.title,
++            folder: LibraryModel.drive.appendingPathComponent(record.folder, isDirectory: true),
++            program: LibraryEntry.wineLinuxEpicProgram[app] ?? record.launchExe,
++            arguments: [], width: size.count == 2 ? size[0] : 1280, height: size.count == 2 ? size[1] : 720,
++            arenaMB: 768)
++        if let problem = ObeliskLinuxSession.missing(for: game) { library.error = problem; return }
++        logStore.log("[obelisk-linux] play \(app) program=\(game.program)")
++        Task { @MainActor in
++            do {
++                game.arguments = try await EpicLibrary.shared.launchArgumentList(appName: app)
++            } catch {
++                library.error = "Epic sign-in arguments failed: \(error.localizedDescription)"; return
++            }
++            ObeliskLinuxSession.shared.startGame(game, entry: entry)
++            game.arguments = []
++            if !ObeliskLinuxSession.shared.running { library.error = ObeliskLinuxSession.shared.status }
++        }
++    }
++
+     /// The rest of Play, with JIT on: checks the entry's launch profile and starts it.
+     /// An Epic game first gets Epic's sign-in arguments with a fresh one-use code
+     /// (EpicLibrary.launchArguments), for this launch only. An EA game first gets its
+@@ -3057,6 +3121,11 @@
+     /// to prepare code pages. Detach happens after Wine finishes + recovery.
+     /// `profile` is a library entry whose launch profile applies to this run.
+     private func runWineFullSequence(profile: LibraryEntry? = nil) {
++        guard !ObeliskLinuxSession.shared.requiresRestart else {
++            logStore.log("Restart Madeira before switching from the Linux test to Wine iOS.", level: .error)
++            if profile != nil { LibraryModel.shared.launchFailed("Restart Madeira before switching back to Wine iOS.") }
++            return
++        }
+         guard jit_check_debugged() else {
+             logStore.log("JIT not enabled. Press 'Enable JIT' first.", level: .error)
+             unsetenv("MADEIRA_BEPINEX_DIRS")   // [bepinex-auto] a Dock start's folder list must not reach the next launch
+@@ -3857,6 +3926,10 @@
+     /// `profile` is a Steam game's library entry (its Game details page): the
+     /// session then takes that entry's display, performance and on-screen settings.
+     private func startDock(_ game: DockGame, compactPool: Bool, profile: LibraryEntry? = nil) {
++        guard !ObeliskLinuxSession.shared.requiresRestart else {
++            library.restartNotice = "Restart Madeira before switching from Linux to Wine iOS."
++            return
++        }
+         let inLibrary = library.enabled
+         guard jitReadyForLaunch(inLibrary: inLibrary, entry: profile?.id,
+                                 then: { startDock(game, compactPool: compactPool, profile: profile) }) else { return }
+@@ -5463,8 +5536,8 @@
+     private func applyStick(_ next: Int, _ q: [Int32]) {
+         guard next != stickDir else { return }
+         let old = Set(stickKeys(stickDir, q)), new = Set(stickKeys(next, q))
+-        for vk in old.subtracting(new) { winios_post_key(vk, 0) }
+-        for vk in new.subtracting(old) { winios_post_key(vk, 1) }
++        for vk in old.subtracting(new) { SessionInput.key(vk, 0) }
++        for vk in new.subtracting(old) { SessionInput.key(vk, 1) }
+         if stickDir == -1, next != -1, TouchControlsModel.shared.hapticsEnabled {
+             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+         }
+--- a/app/Madeira/DonorPool.m
++++ b/app/Madeira/DonorPool.m
+@@ -55,7 +55,45 @@
+ 
+ /// Blocks for at most ~15 s. Returns the MB registered with the tier. `purgeable` picks
+ /// madeira.cfg donor-pool-kind = purgeable (ml1152) over the ledger-tagged default.
++static long MadeiraDonorPoolCollect(long megabytes, int purgeable, int (*add)(unsigned int, unsigned long long));
+ long MadeiraDonorPoolStart(long megabytes, int purgeable) {
++    return MadeiraDonorPoolCollect(megabytes, purgeable, madeira_donor_pool_add);
++}
++
++// Wine Linux (ObeliskLinux.swift, 28 Nov 2026): the same donated regions, mapped one after the
++// other into one reserved range of this process. LKD's swap tier takes its pages first
++// (LKD_SWAP_DONOR, lkd/src/mm/window.c) and shares them into the guest's memory.
++static mach_vm_address_t linux_donor_base;
++static uint64_t linux_donor_size, linux_donor_capacity;
++static int LinuxDonorAdd(unsigned int entry, unsigned long long size) {
++    if (linux_donor_size + size > linux_donor_capacity) return -1;
++    mach_vm_address_t at = linux_donor_base + linux_donor_size;
++    kern_return_t kr = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, entry, 0, FALSE,
++                                   VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
++    if (kr != KERN_SUCCESS) { fprintf(stderr, "[linux-donor] map of a donated region failed: %d\n", kr); return -1; }
++    mach_port_deallocate(mach_task_self(), entry);   // the mapping keeps the memory
++    linux_donor_size += size;
++    return 0;
++}
++
++/// Returns the bytes mapped from `*base`, or 0. Blocks for at most ~15 s.
++unsigned long long ObeliskLinuxDonorStart(long megabytes, unsigned long long *base) {
++    *base = 0;
++    if (megabytes < 512) return 0;
++    if (!linux_donor_base) {
++        uint64_t capacity = (uint64_t)megabytes << 20;
++        mach_vm_address_t at = 0;
++        if (mach_vm_allocate(mach_task_self(), &at, capacity, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) return 0;
++        // Only address space until the regions arrive: nothing here is touched.
++        linux_donor_base = at;
++        linux_donor_capacity = capacity;
++        MadeiraDonorPoolCollect(megabytes, 0, LinuxDonorAdd);
++    }
++    *base = linux_donor_base;
++    return linux_donor_size;
++}
++
++static long MadeiraDonorPoolCollect(long megabytes, int purgeable, int (*add)(unsigned int, unsigned long long)) {
+     const uint64_t region = 512ull << 20;
+     const int64_t timeout = 10 * NSEC_PER_SEC;
+     long regions = megabytes / 512, added = 0;
+@@ -95,7 +133,7 @@
+             dispatch_semaphore_signal(reply);
+         }];
+         if (dispatch_semaphore_wait(reply, dispatch_time(DISPATCH_TIME_NOW, timeout)) || entry == MACH_PORT_NULL) break;
+-        if (madeira_donor_pool_add(entry, region) != 0) { mach_port_deallocate(mach_task_self(), entry); break; }
++        if (add(entry, region) != 0) { mach_port_deallocate(mach_task_self(), entry); break; }
+         added++;
+     }
+     // The extension exits; from then on its regions are billed to nobody.
+@@ -116,6 +154,6 @@
+     }
+     [connection invalidate];
+     fprintf(stderr, "[swap] ml1150 donor pool: %ld x 512 MB registered, extension %s\n", added, gone ? "exited" : "did NOT report exiting");
+-    if (added) MPStartPressureSource();
++    if (added && add == madeira_donor_pool_add) MPStartPressureSource();
+     return added * 512;
+ }
+--- a/app/Madeira/Madeira-Bridging-Header.h
++++ b/app/Madeira/Madeira-Bridging-Header.h
+@@ -118,3 +118,7 @@
+  * what was applied, for the [hwinput] log. */
+ void madeira_phone_pointer_setup(void);
+ const char *madeira_phone_pointer_status(void);
++
++/* DonorPool.m: donated regions mapped together for Wine Linux's swap tier (LKD_SWAP_DONOR).
++ * Returns the bytes mapped at *base, or 0. Blocks up to ~15 s. */
++unsigned long long ObeliskLinuxDonorStart(long megabytes, unsigned long long *base);

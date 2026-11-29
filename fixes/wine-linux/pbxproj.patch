@@ -1,0 +1,154 @@
+--- a/app/Madeira.xcodeproj/project.pbxproj
++++ b/app/Madeira.xcodeproj/project.pbxproj
+@@ -7,6 +7,12 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		A100F006 /* LinuxSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F006 /* LinuxSwap.swift */; };
++		A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F0F1 /* LinuxRuntimeInstaller.swift */; };
++		A100F005 /* LinuxLaunchProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F005 /* LinuxLaunchProgress.swift */; };
++		A100F004 /* SessionInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F004 /* SessionInput.swift */; };
++		A100F003 /* ObeliskLinuxDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F003 /* ObeliskLinuxDisplay.swift */; };
++		A100F001 /* ObeliskLinux.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F001 /* ObeliskLinux.swift */; };
+ 		A1000E07 /* EpicCloudSaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E07 /* EpicCloudSaves.swift */; };
+ 		A1000E06 /* EpicCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E06 /* EpicCloud.swift */; };
+ 		A1000520 /* MadeiraDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000520 /* MadeiraDock.swift */; };
+@@ -317,6 +323,12 @@
+ /* End PBXCopyFilesBuildPhase section */
+ 
+ /* Begin PBXFileReference section */
++		A200F006 /* LinuxSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxSwap.swift; sourceTree = "<group>"; };
++		A200F0F1 /* LinuxRuntimeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxRuntimeInstaller.swift; sourceTree = "<group>"; };
++		A200F005 /* LinuxLaunchProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxLaunchProgress.swift; sourceTree = "<group>"; };
++		A200F004 /* SessionInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionInput.swift; sourceTree = "<group>"; };
++		A200F003 /* ObeliskLinuxDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinuxDisplay.swift; sourceTree = "<group>"; };
++		A200F001 /* ObeliskLinux.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinux.swift; sourceTree = "<group>"; };
+ 		A2000E07 /* EpicCloudSaves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftEpic/EpicCloudSaves.swift"; sourceTree = "<group>"; };
+ 		A2000E06 /* EpicCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EpicCloud.swift"; sourceTree = "<group>"; };
+ 		A2000520 /* MadeiraDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MadeiraDock.swift"; sourceTree = "<group>"; };
+@@ -735,6 +747,12 @@
+ 				A2000713 /* CabinetReader.c */,
+ 				A2000714 /* CabinetReader.h */,
+ 				A20007A1 /* SettingsPages.swift */,
++				A200F001 /* ObeliskLinux.swift */,
++				A200F006 /* LinuxSwap.swift */,
++				A200F0F1 /* LinuxRuntimeInstaller.swift */,
++				A200F005 /* LinuxLaunchProgress.swift */,
++				A200F004 /* SessionInput.swift */,
++				A200F003 /* ObeliskLinuxDisplay.swift */,
+ 				A2000602 /* SteamDownloadBackground.swift */,
+ 				A2F00C0A /* DesktopKeys.swift */,
+ 				A2008B01 /* BackgroundRun.swift */,
+@@ -1010,6 +1028,7 @@
+ 				A3000001 /* Frameworks */,
+ 				A3000003 /* Resources */,
+ 				A30000E2 /* Bundle Wine Mono */,
++				A300F001 /* Bundle optional Obelisk core */,
+ 				B3000003 /* Embed JIT Helper */,
+ 				B3000007 /* Embed StikJIT */,
+ 				A30000D1 /* Sign bundled dylibs */,
+@@ -1132,6 +1151,19 @@
+ /* End PBXResourcesBuildPhase section */
+ 
+ /* Begin PBXShellScriptBuildPhase section */
++		A300F001 /* Bundle optional Obelisk core */ = {
++			isa = PBXShellScriptBuildPhase;
++			alwaysOutOfDate = 1;
++			buildActionMask = 2147483647;
++			files = ();
++			inputPaths = ();
++			outputPaths = ();
++			name = "Bundle optional Obelisk core";
++			runOnlyForDeploymentPostprocessing = 0;
++			shellPath = /bin/sh;
++			shellScript = "set -e\nbash \"$SRCROOT/../tools/obelisk/bundle-core.sh\"\n";
++		};
++
+ 		A30000D1 /* Sign bundled dylibs */ = {
+ 			isa = PBXShellScriptBuildPhase;
+ 			alwaysOutOfDate = 1;
+@@ -1240,6 +1272,12 @@
+ 				A1000712 /* VCRedist.swift in Sources */,
+ 				A1000713 /* CabinetReader.c in Sources */,
+ 				A10007A1 /* SettingsPages.swift in Sources */,
++				A100F001 /* ObeliskLinux.swift in Sources */,
++				A100F006 /* LinuxSwap.swift in Sources */,
++				A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */,
++				A100F005 /* LinuxLaunchProgress.swift in Sources */,
++				A100F004 /* SessionInput.swift in Sources */,
++				A100F003 /* ObeliskLinuxDisplay.swift in Sources */,
+ 				A1000602 /* SteamDownloadBackground.swift in Sources */,
+ 				A1F00C0A /* DesktopKeys.swift in Sources */,
+ 				A1008B01 /* BackgroundRun.swift in Sources */,
+@@ -1479,7 +1517,7 @@
+ 				CODE_SIGN_ENTITLEMENTS = Madeira/Madeira.entitlements;
+ 				CODE_SIGN_IDENTITY = "Apple Development";
+ 				CODE_SIGN_STYLE = Automatic;
+-				CURRENT_PROJECT_VERSION = 5;
++				CURRENT_PROJECT_VERSION = 180;
+ 				DEVELOPMENT_TEAM = V8NU3FX3TL;
+ 				GENERATE_INFOPLIST_FILE = NO;
+ 				HEADER_SEARCH_PATHS = (
+@@ -1511,7 +1549,7 @@
+ 					"$(SRCROOT)/../FEX/build-ios/External/SoftFloat-3e",
+ 					"$(SRCROOT)/Madeira",
+ 				);
+-				MARKETING_VERSION = 0.2.0;
++				MARKETING_VERSION = 0.2.180;
+ 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER)";
+ 				PRODUCT_NAME = "$(TARGET_NAME)";
+ 				PROVISIONING_PROFILE_SPECIFIER = "";
+@@ -1531,7 +1569,7 @@
+ 				"OTHER_LDFLAGS[sdk=iphoneos*]" = ("$(inherited)", "$(MADEIRA_VULKAN_LDFLAGS)");
+ 				CODE_SIGN_ENTITLEMENTS = Madeira/Madeira.entitlements;
+ 				CODE_SIGN_STYLE = Automatic;
+-				CURRENT_PROJECT_VERSION = 5;
++				CURRENT_PROJECT_VERSION = 180;
+ 				DEVELOPMENT_TEAM = V8NU3FX3TL;
+ 				GENERATE_INFOPLIST_FILE = NO;
+ 				HEADER_SEARCH_PATHS = (
+@@ -1563,7 +1601,7 @@
+ 					"$(SRCROOT)/../FEX/build-ios/External/SoftFloat-3e",
+ 					"$(SRCROOT)/Madeira",
+ 				);
+-				MARKETING_VERSION = 0.2.0;
++				MARKETING_VERSION = 0.2.180;
+ 				PRODUCT_BUNDLE_IDENTIFIER = "$(MADEIRA_BUNDLE_IDENTIFIER)";
+ 				PRODUCT_NAME = "$(TARGET_NAME)";
+ 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+@@ -1581,7 +1619,7 @@
+ 				APPLICATION_EXTENSION_API_ONLY = YES;
+ 				CODE_SIGN_IDENTITY = "Apple Development";
+ 				CODE_SIGN_STYLE = Automatic;
+-				CURRENT_PROJECT_VERSION = 5;
++				CURRENT_PROJECT_VERSION = 180;
+ 				DEVELOPMENT_TEAM = V8NU3FX3TL;
+ 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
+ 				GENERATE_INFOPLIST_FILE = NO;
+@@ -1591,7 +1629,7 @@
+ 					"$(inherited)",
+ 					"@executable_path/../../Frameworks",
+ 				);
+-				MARKETING_VERSION = 0.2.0;
++				MARKETING_VERSION = 0.2.180;
+ 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+ 					"$(inherited)",
+ 					"-framework",
+@@ -1612,7 +1650,7 @@
+ 			buildSettings = {
+ 				APPLICATION_EXTENSION_API_ONLY = YES;
+ 				CODE_SIGN_STYLE = Automatic;
+-				CURRENT_PROJECT_VERSION = 5;
++				CURRENT_PROJECT_VERSION = 180;
+ 				DEVELOPMENT_TEAM = V8NU3FX3TL;
+ 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
+ 				GENERATE_INFOPLIST_FILE = NO;
+@@ -1622,7 +1660,7 @@
+ 					"$(inherited)",
+ 					"@executable_path/../../Frameworks",
+ 				);
+-				MARKETING_VERSION = 0.2.0;
++				MARKETING_VERSION = 0.2.180;
+ 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+ 					"$(inherited)",
+ 					"-framework",
