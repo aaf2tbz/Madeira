@@ -22,3 +22,8 @@ Applied before and after remote-run-status, wcp-import (both diffs), steam-layou
 - Applies with `patch -p1`; check-get-help.py passes; Localizable.xcstrings is valid JSON; whole-app Swift typecheck (with froze-button on top) has no new errors.
 - Rev 2 only adds the longer "what happened" choice list (behind PlainWords.on, otherwise the old 8) and its translations.
 - Review unchanged: PASS WITH NOTES (the 120 s own-exit rule above still applies).
+
+
+## Host test follow-ups (2026-11-29T05:56Z, laptop)
+The apply-all test showed these tests going stale with this fix (they assert the old text or copy code without the new symbol). Test-only patches, `patch -p1` from the Madeira root, each passes (exit 0) on the apply-all tree: tests-check-jit-method.patch. App code unchanged.
+
