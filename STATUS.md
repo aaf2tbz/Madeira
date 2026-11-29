@@ -13,6 +13,4 @@ Fixing review findings as new patch versions (originals untouched): dock-client-
 
 ## Blocker
 none
-
-## Live
-Mesa build: [44/563] Generating src/vulkan/runtime/vk_format_info with a custom command
+Live: Mesa build [366/563] Compiling C object src/compiler/nir/libnir.a.p/nir_schedule.c.o
