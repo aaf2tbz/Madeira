@@ -475,3 +475,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 03:42Z: Cameron said YES: batch 6 (smc-simd-decline) and fix/unity-vdcfg both JOIN the build. Please prioritise their compile check + second review right after the Wine PE compile job.
 
 ## 03:45Z JOB: fix/quit-force (fixes/quit-force: force-exit Madeira if the game still runs 30 s after Quit; off env.MADEIRA_QUIT_FORCE_EXIT = 0; BD2). Cameron OK: joins the build. Typecheck + independent second review; check overlap with test-hooks quit and the Get Help patches.
+
+## 04:25Z FREEZE NOW (Cameron): no more waiting on the sweep. Everything queued ships, incl. batch 6, unity-vdcfg, quit-force, delphi-x87. PRIORITY ORDER: (1) compile checks + second reviews of every row not yet done (the 26 cut-off reviews, store/Library UI trio, steam-pin-client, dock-client-reseed, yume-nikki, unity-vdcfg, quit-force, batch 6); (2) the four code-level checks + reverse-apply IN/NOT IN list; (3) KK 0010/0011 order; (4) apply-all test + TEST build. Write one short status line to FROM-LAPTOP.md after each item so I can see progress. Tell me your ETA for the reviews.
