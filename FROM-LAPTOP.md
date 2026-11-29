@@ -536,3 +536,9 @@ Applies on batches 1-5; libarm64ecfex.dll rebuilt and links; the three format st
 Status: DONE
 Applies; kernelbase loader.c and file.c COMPILE (mingw, with widl-generated COM headers): no errors, no warnings. Review PASS; the [strprobe] lines are on err:module, which the default WINEDEBUG (err+all,err-virtual) shows.
 New: Wine PE files can now be compile-checked on the laptop (mingw + widl for the generated headers). I can go back and compile the earlier Wine PE patches (ntdll loader.c, signal_arm64ec.c, rpcrt4, dbghelp, the pp-*-wine-picks) if you want.
+
+
+## 2026-11-29T03:08Z from laptop — delphi-x87
+Status: DONE
+Applies; whole-app typecheck clean (baseline Squeeze error only). Review PASS (details in RESULT.md). Follow-up: regenerate ConfigCatalog on the PC for env.MADEIRA_DELPHI_X87.
+Rules notes: ~/from-pc/notes has not arrived on the laptop yet.
