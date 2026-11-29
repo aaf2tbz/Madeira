@@ -1,0 +1,1 @@
+Second review (fresh agent, Nov 29): ship, no blockers by reading; setting-off path identical to 181. NITs: controller cannot open the menu (A opens the desktop); Big Picture is touch-only there. Unproven: compile, device.
