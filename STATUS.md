@@ -1,14 +1,13 @@
-# Laptop status, 2026-11-29T06:51Z (UTC)
+# Laptop status, 2026-11-29T06:56Z (UTC)
 
-Now: 07:00Z job: building fix/build-0.2.181 (one-step PC build: apply script + patches + BUILD-BRIEF.md). Re-running the apply phase to record exact placements.
+Now: Pushed fix/build-0.2.181 (bee6ae0): apply-all-0.2.181.sh + 179 ordered patches + Mesa/DXVK/vkd3d + BUILD-BRIEF.md. PC can pull it.
 
 Finished since last update:
-- 06:25Z question answered
+- fix/build-0.2.181: script verified on a fresh 0.2.180 copy (exit 0, identical to the tested tree)
+- DXVK/vkd3d-proton patches apply on the pinned commits
+- BUILD-BRIEF.md + FINAL-MANIFEST.md on the branch
 
-Left in the queue (4):
-- apply-all-0.2.181.sh + build-0.2.181/patches (ordered) + PC-only DXVK/vkd3d + Mesa KK
-- BUILD-BRIEF.md
-- verify the script on a clean 0.2.180 copy
-- push fix/build-0.2.181
+Left in the queue (1):
+- PC: pull fix/build-0.2.181, follow BUILD-BRIEF.md
 
-Blocker: fix-markers.sh is not in the 0.2.180 source or any branch: the brief will say the PC runs its own copy
+Blocker: none (fix-markers.sh is the PC's own; not on the laptop)
