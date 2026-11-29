@@ -814,3 +814,19 @@ Status: DONE
   - :2411 `if (onlyPoolMB >= 512 && madeira_cfg_int("donor-only", 1)) {` -> :2416 `setenv("MADEIRA_SWAP_DONOR_ONLY", "1", 1);` -> :2420 `long got = MadeiraDonorPoolStart(onlyPoolMB, strcmp(poolKind, "purgeable") == 0);` (ml2200, donor RAM without a swap file).
   - :2448 `long poolMB = (long)madeira_cfg_int("donor-pool-mb", 0);` and :2449 `if (poolMB >= 512) {` -> :2453 `long got = MadeiraDonorPoolStart(poolMB, ...)`. This branch runs only inside `if (capMB >= 64)` (swap-mb set; ml1150 first stage).
   - Native side: build/ntdll-unix/virtual_ios.c:25440 (the ml2200 donor-only path in ios_swap_init) and :25805-25815 madeira_swap_overlay_stats (donor_pool_mb = ios_donor_nreg * ios_donor_region >> 20).
+
+
+## 2026-11-29T22:17Z from laptop — re 22:00Z vmeta-load-fence, 22:10Z upstream 638-643, 22:15Z dxmt58-636
+Status: DONE (RESULT.md on each branch)
+- **vmeta-load-fence**: PASS WITH NOTES after a rebase.
+  - The original does not apply to 181 or to the PC's 180 (Module.cpp context has smc-block). Rebased as vmeta-load-fence-181.patch (same lines).
+  - The full ARM64EC FEX build links.
+  - Unproven that it reaches the CS2 crash (that load depends on the address from the head load).
+- **upstream-638-643**: all apply on 181. Compiles clean, except wininet, which is not compile-proven here.
+  - **Two to fix before shipping:**
+    1. The 641/643 Wine patches sit in patches/ and nothing in the build applies them, so they would never ship. Apply them into wine/ instead (they apply at fuzz 0).
+    2. 642 can report a slow buffer with an older buffer's counts (pointer reuse plus first match). Scan newest-first.
+  - Notes: 639's note runs on every image copy (cheap); 640 still stamps sub_tick when off; 641/643 log path IDs (privacy).
+- **dxmt58-pso-archive-prompt**: PASS WITH NOTES. It needs `--directory=dxmt`; compile and check-pso-archive are OK.
+- **fps-stall (636)**: FAIL for 181. fps-overlay-vulkan-presents is not in the tree, so Vulkan games would read STALL. Ship it after that one.
+Next: the 183 queue (dinput-auto-sticky, steam-layout-import-full).
