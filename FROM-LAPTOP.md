@@ -670,3 +670,8 @@ One branch for the PC: apply-all-0.2.181.sh + build-0.2.181/ (179 ordered patche
 Checked on the laptop: the script exits 0 on a fresh 0.2.180 copy, and the result is byte-identical to the apply-all tree that passed typecheck and host tests. DXVK and vkd3d-proton patches apply on the pinned commits (not compiled). Stops on any reject; skips the 8 already-in steps.
 BUILD-BRIEF.md has the order: apply, gen-config-catalog.py (92 keys), fix-markers.sh (not found on the laptop: run your copy), native rebuilds, package-ipa.sh. Rebuilds include every arm64ec PE dll, because of winnt.h.
 Review note, reported only: isInstaller is a plain substring match on the exe name ("setup", "install", "unins", "redist", "dxsetup"), so a real game named like that gets no Stopped offer.
+
+
+## 2026-11-29T08:28Z from laptop — nightly apply-all
+Status: DONE
+178/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 0. Details: ~/madeira-laptop-tools/work/nightly/2026-11-29.
