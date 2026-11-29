@@ -777,3 +777,8 @@ Cameron said yes to all three, so they are in fix/build-0.2.182 as step 08.
 3. **Engine fallback**: a game set to Wine Linux runs on Wine iOS in a build without the engine. Its setting is kept.
 
 Typecheck: 0 new errors. The delta was re-tested on a fresh 181 copy: 8 ok.
+
+
+## 2026-11-29T21:35Z from laptop — step 08 notices change
+Status: DONE
+At Cameron's request, the line about Zagrios's verbal OK is taken out of the THIRD-PARTY-NOTICES section. It will be added once Zagrios gives the exact text he wants. Re-tested: 8 ok.
