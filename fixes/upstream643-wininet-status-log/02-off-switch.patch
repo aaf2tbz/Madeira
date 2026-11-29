@@ -1,0 +1,29 @@
+diff --git a/patches/wine-wininet-response-summary.patch b/patches/wine-wininet-response-summary.patch
+index beddeb4..f0b96f5 100644
+--- a/patches/wine-wininet-response-summary.patch
++++ b/patches/wine-wininet-response-summary.patch
+@@ -2,7 +2,7 @@ diff --git a/dlls/wininet/http.c b/dlls/wininet/http.c
+ index eb486d8e..164753be 100644
+ --- a/dlls/wininet/http.c
+ +++ b/dlls/wininet/http.c
+-@@ -6097,6 +6097,37 @@ static DWORD HTTP_GetResponseHeaders(http_request_t *request, INT *len)
++@@ -6097,6 +6097,46 @@ static DWORD HTTP_GetResponseHeaders(http_request_t *request, INT *len)
+          }
+      } while (codeHundred);
+  
+@@ -14,6 +14,15 @@ index eb486d8e..164753be 100644
+ +     * loads wininet.dll and resolves gameservices.fh6.forzamotorsport.net while
+ +     * producing zero winhttp responses. Query strings are dropped so OAuth/XSTS
+ +     * tokens can never land in the log. */
+++    /* camhoc off switch: env.MADEIRA_HTTP_LOG = 0 */
+++    static int http_log_on = -1;
+++    if (http_log_on < 0)
+++    {
+++        char v[4];
+++        DWORD n = GetEnvironmentVariableA( "MADEIRA_HTTP_LOG", v, sizeof(v) );
+++        http_log_on = !(n && v[0] == '0');
+++    }
+++    if (http_log_on)
+ +    {
+ +        static LONG http_resp_total;
+ +        char host_a[128] = "", path_a[160] = "", verb_a[16] = "";
