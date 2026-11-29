@@ -473,3 +473,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 03:35Z JOB: fix/unity-vdcfg (fixes/unity-vdcfg: auto VDCFG_PATH for Unity games, off env.MADEIRA_UNITY_VDCFG = 0; BD2 white-screen fix). Apply to 0.2.180, Swift typecheck, independent second review; check overlap with vdcfg-path-default (engine batch 2).
 
 ## 03:42Z: Cameron said YES: batch 6 (smc-simd-decline) and fix/unity-vdcfg both JOIN the build. Please prioritise their compile check + second review right after the Wine PE compile job.
+
+## 03:45Z JOB: fix/quit-force (fixes/quit-force: force-exit Madeira if the game still runs 30 s after Quit; off env.MADEIRA_QUIT_FORCE_EXIT = 0; BD2). Cameron OK: joins the build. Typecheck + independent second review; check overlap with test-hooks quit and the Get Help patches.
