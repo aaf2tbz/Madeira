@@ -1,0 +1,59 @@
+diff -u a/Madeira/ConfigCatalog.generated.swift b/Madeira/ConfigCatalog.generated.swift
+--- a/Madeira/ConfigCatalog.generated.swift	2026-11-29 21:17:52.738902973 +0000
++++ b/Madeira/ConfigCatalog.generated.swift	2026-11-29 21:17:52.758002624 +0000
+@@ -802,6 +802,7 @@
+         ConfigOption(key: "env.MADEIRA_X64_CHILD_NO_WINDOW", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "reserved. The owner fallback covers the boot gap in which the window is already bound but the new process's TEB is not published yet, so ios_jit_current_peb() cannot resolve the PEB. `owner` is the owning process's own boot thread, so th...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_IMAGE_NOCOPY", title: "Pure-x64 images without a JIT-pool copy", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: an x64-only image (not ARM64EC hybrid, not a Wine builtin) in a 64-bit process is not copied into the JIT pool; the emulator runs its code from the loaded image, as 32-bit programs already do, and its executable protections are applied without EXEC. Frees the pool for hybrid DLL copies and code buffers. Hybrid images keep their copy. Set it in the game's own file; restart the session after changing it.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_IMAGE_NOCOPY_AUTO", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "pool held 416 MB, so the copy failed ([jit-pool] EXHAUSTED, c0000017) on the first launch; Madeira then added env.MADEIRA_X64_IMAGE_NOCOPY = 1 and the next launch ran. Same images, same pool, no copy needed. So when a pure-x64 image alon...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_STRIP_LAUNCHER_NOCOPY", title: "Keep Cyberpunk's launcher from the NOCOPY crash", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "Default on. Cyberpunk 2077 only: a config with the list's pool lines and env.MADEIRA_X64_IMAGE_NOCOPY = 1 has that one line removed (the launcher faults in PocoFoundation.dll with it). 0 leaves the config alone.", choices: [], sources: ["app/Madeira/GameRecommendationsApply.swift"]),
+         ConfigOption(key: "env.MADEIRA_X64_NOACCESS_TRACE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "and Wine's own table agrees (\"vprot prev/this/next=20/20/20\" = COMMITTED only, i.e. PAGE_NOACCESS). At map time [x64-image] applied r-- to that range, and no [exec-req]/[unexec] line shows the change, so something set it to no-access lat...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_RWX_PLAIN", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "Unset: a 64-bit program's anonymous RWX memory is plain read/write to the host once Unity's mono-2.0-bdwgc.dll is mapped. 1: in every 64-bit process. 0: never (stores go through the JIT pool's alias).", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X64_RWX_PLAIN_REREAD", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "madeira [x64-rwx-reread]: the Madeira app exports each game's env lines before its session starts, but this unix image lives as long as the app, so reading MADEIRA_X64_RWX_PLAIN once (the old code) kept the FIRST game's value for every l...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+diff -u a/Madeira/GameRecommendationsApply.swift b/Madeira/GameRecommendationsApply.swift
+--- a/Madeira/GameRecommendationsApply.swift	2026-11-29 21:17:52.738218027 +0000
++++ b/Madeira/GameRecommendationsApply.swift	2026-11-29 21:17:52.755498490 +0000
+@@ -86,6 +86,7 @@
+     /// changed, so the caller saves the entry.
+     @discardableResult
+     static func prepare(_ entry: inout LibraryEntry, new: Bool = false) -> Bool {
++        stripLauncherNoCopy(windowsPath: entry.windowsPath, title: entry.title, rec: recommendation(for: entry))
+         if let found = due(entry.windowsPath, recommendation(for: entry), ownLines: entry.config, title: entry.title),
+            put(found.rec, to: entry.windowsPath, found.kind, title: entry.title, switches: new), found.kind == .firstSight {
+             // A game already in the library keeps its own fields and switches (resolution,
+@@ -107,6 +108,36 @@
+         return true
+     }
+ 
++    /// [cyberpunk-strip-nocopy] Cyberpunk 2077's launcher (redprelauncher.exe) faults in PocoFoundation.dll
++    /// (0xc0000005, read of 0x4) when its config carries `env.MADEIRA_X64_IMAGE_NOCOPY = 1` next to the pool lines
++    /// (0.2.181 iPad16,8 log 14:12; 0.2.180 retests of Nov 28 the same). JITPoolAuto adds that line to any game whose
++    /// JIT pool ran out, so a Cyberpunk config can still hold it from before list v2 (which has no NOCOPY and sets
++    /// env.MADEIRA_JIT_POOL_AUTO = 0). For the Cyberpunk list only, and only when the config has the v2 pool lines
++    /// (`pool-low = 1`), this removes that one line and sets MADEIRA_JIT_POOL_AUTO = 0 when the game has no value
++    /// for it, so the auto-fixer does not write it back. Off (madeira.cfg): env.MADEIRA_STRIP_LAUNCHER_NOCOPY = 0.
++    /// A NOCOPY line the player wrote on purpose is removed too: set the switch to 0 to keep it.
++    static func stripLauncherNoCopy(windowsPath: String, title: String, rec: GameRecommendation?) {
++        guard rec?.id == "cyberpunk-2077", MadeiraConfig.flag("MADEIRA_STRIP_LAUNCHER_NOCOPY") else { return }
++        let file = GameProfile(windowsPath: windowsPath)
++        let text = file.text
++        let values = GameProfile.parse(text)
++        guard values["pool-low"] == "1", values["env.MADEIRA_X64_IMAGE_NOCOPY"] == "1" else { return }
++        var lines = text.components(separatedBy: "\n").filter {
++            $0.replacingOccurrences(of: " ", with: "") != "env.MADEIRA_X64_IMAGE_NOCOPY=1"
++        }
++        if values["env.MADEIRA_JIT_POOL_AUTO"] == nil {
++            while lines.last == "" { lines.removeLast() }
++            lines.append("env.MADEIRA_JIT_POOL_AUTO = 0")
++        }
++        let out = lines.joined(separator: "\n")
++        file.text = out
++        guard file.text.contains("MADEIRA_X64_IMAGE_NOCOPY") == false else {
++            LogStore.shared.log("[strip-nocopy] \(title): could not rewrite its config", level: .error)
++            return
++        }
++        LogStore.shared.log("[strip-nocopy] \(title): removed env.MADEIRA_X64_IMAGE_NOCOPY = 1 (it crashes the launcher with the pool lines); off: env.MADEIRA_STRIP_LAUNCHER_NOCOPY = 0")
++    }
++
+     /// Game details › Reset to Recommended. Returns what was written; nil when the
+     /// game has no recommendation and its config was emptied.
+     @discardableResult
