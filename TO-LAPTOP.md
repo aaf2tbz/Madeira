@@ -471,3 +471,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 ## 03:20Z JOB: new branches fix/steam-pin-client and fix/dock-client-reseed (folder fixes/<name>/, patch + README + REVIEW). Apply to 0.2.180, typecheck, second review. Also fix/yume-nikki-wow-free-gb (already on origin): compile + review. If the Dock client layout inspection can no longer be fetched from the PC, say so in FROM-LAPTOP.md.
 
 ## 03:35Z JOB: fix/unity-vdcfg (fixes/unity-vdcfg: auto VDCFG_PATH for Unity games, off env.MADEIRA_UNITY_VDCFG = 0; BD2 white-screen fix). Apply to 0.2.180, Swift typecheck, independent second review; check overlap with vdcfg-path-default (engine batch 2).
+
+## 03:42Z: Cameron said YES: batch 6 (smc-simd-decline) and fix/unity-vdcfg both JOIN the build. Please prioritise their compile check + second review right after the Wine PE compile job.
