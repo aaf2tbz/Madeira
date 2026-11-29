@@ -1,12 +1,14 @@
-# Laptop status, 2026-11-29T06:36Z (UTC)
+# Laptop status, 2026-11-29T06:51Z (UTC)
 
-Now: Idle. Answered 06:25Z (how the IPA gets built) in FROM-LAPTOP.md.
+Now: 07:00Z job: building fix/build-0.2.181 (one-step PC build: apply script + patches + BUILD-BRIEF.md). Re-running the apply phase to record exact placements.
 
 Finished since last update:
-- 06:25Z answer: the build needs macOS + Xcode (CI runs-on xcode-27); ad-hoc codesign, SideStore re-signs
+- 06:25Z question answered
 
-Left in the queue (1):
-- Hourly check; nightly apply-all 01:17
+Left in the queue (4):
+- apply-all-0.2.181.sh + build-0.2.181/patches (ordered) + PC-only DXVK/vkd3d + Mesa KK
+- BUILD-BRIEF.md
+- verify the script on a clean 0.2.180 copy
+- push fix/build-0.2.181
 
-Blocker: none
-Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
+Blocker: fix-markers.sh is not in the 0.2.180 source or any branch: the brief will say the PC runs its own copy
