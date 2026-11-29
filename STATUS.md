@@ -1,15 +1,15 @@
-# Laptop status, 2026-11-29T21:21Z (UTC)
+# Laptop status, 2026-11-29T21:22Z (UTC)
 
-Now: Build 182: host tests 181 vs 182 running; then push fix/build-0.2.182
+Now: Idle: build 182 delta pushed
 
 Finished since last update:
-- 1 halo-pool-child-reserve pushed (review PASS WITH NOTES, __bss +0)
-- 2 steam-install-check-2 written (review PASS WITH NOTES)
-- 3 all 7 steps apply at fuzz 0 on 181; Swift typecheck 0 new errors; ntdll-unix, d3d12, FEX ARM64EC, DonorPool compile clean; 7 independent reviews PASS WITH NOTES
-- apply-delta-0.2.182.sh tested on a fresh 181 copy: 7 ok
+- fix/build-0.2.182 pushed
+- fix/halo-pool-child-reserve pushed
+- steam-install-check-2 on its branch
+- 7 reviews PASS WITH NOTES
 
 Left in the queue (2):
-- host tests
-- push fix/build-0.2.182 + reply
+- host tests 181 vs 182 (stopped: low memory) — re-run when asked
+- wine-linux decisions: feed URL, notices, stuck engine setting
 
-Blocker: none (wine-linux feed URL + notices need your decision; see brief)
+Blocker: none
