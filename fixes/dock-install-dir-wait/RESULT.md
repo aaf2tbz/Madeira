@@ -17,3 +17,7 @@ The line above about the module not being built is now out of date.
 - madeira-dock `tools/build.sh` with llvm-mingw 20260421 (Linux): x86-64 and i386 build cleanly with -Werror, patch included.
 - `tools/check.sh` unit tests pass with `gcc -D_GNU_SOURCE`. Without that define they fail to compile on Linux (`strnlen` undeclared in friends_format.c).
 - Not run on Windows or a device; the launch.c:315 concern still stands.
+
+
+## Laptop fix (2026-11-29T05:44Z): dock-install-dir-wait-nul-1.patch
+New small patch on 0.2.180 (the wait itself is already in 0.2.180): NUL-ends actual_utf8 before the mismatch fprintf, so a query that filled all 32768 bytes cannot make %s read past the buffer. patch -p1 --dry-run OK on 0.2.180; madeira-dock/src/launch.c syntax-checks with x86_64 mingw clang, 0 warnings before and after.
