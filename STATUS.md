@@ -1,19 +1,19 @@
-# Laptop status, 2026-11-29T05:45Z (UTC)
+# Laptop status, 2026-11-29T05:50Z (UTC)
 
-Now: Typechecking library-select.fix2 + dock-client-reseed rev 2; Mesa iOS driver build (step 2) running.
+Now: Fixing the stale host tests from the apply-all (test-side follow-ups per fix).
 
 Finished since last update:
-- library-select.fix2.patch pushed (Storage setting no longer stays on)
-- KK 0011 rev 2 pushed (uint64 underflow fixed)
-- dock-install-dir-wait-nul-1.patch pushed (compiles, 0 warnings)
-- Mesa step 1 done: host shader compilers built with LLVM 18
+- library-select.fix2 (typecheck clean)
+- KK 0011 rev 2 (built into the iOS driver)
+- dock-install-dir-wait-nul-1 (compiles)
+- fix/game-lists-merged (game-list test passes, 80/109)
+- dock-client-reseed rev 2 reviewed: PASS
+- Mesa KosmicKrisp builds for iOS on the laptop
 
-Left in the queue (5):
-- Typecheck result for the two Swift fixes
-- Mesa step 2: iOS driver, then compile KK 0011 rev 2
-- Merged game-list patch (5 lists collide in the test)
-- Stale host tests (21) for their authors
-- STATUS every 15 min / after each job
+Left in the queue (3):
+- Stale host tests: about 17 across batch 1-4, pp-unix-fixes, pp-audio-nan, get-help-screens-tidy, library-select, app-review-bugs
+- Mesa side of the apply-all (kk-*, pp-kk-*) now that KK builds
+- app-review-bugs-all rebase on the Get Help pair
 
 Blocker: none
-Live: Mesa build [423/563] Compiling C object src/vulkan/runtime/libvulkan_lite_runtime.a.p/meson-generated_.._vk_physical_device_propert
+Live: Mesa build [563/563] Linking target src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
