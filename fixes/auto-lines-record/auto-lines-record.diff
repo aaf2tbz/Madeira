@@ -1,0 +1,48 @@
+--- a/Madeira/LibraryBCD.swift	2026-11-29 21:37:59.622884655 +0000
++++ b/Madeira/LibraryBCD.swift	2026-11-29 21:49:20.162818311 +0000
+@@ -323,6 +323,23 @@
+             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; automatic settings are off (MADEIRA_JIT_POOL_AUTO=0)")
+             return false
+         }
++        // (auto-lines-record) Write through Get Help's shared writer as auto-tune rule "jit-pool-auto", so the record
++        // knows these two lines are Madeira's (Reset to clean state and an AutoTune takeOut can take them out, and Get Help
++        // can see who added them). env.MADEIRA_JIT_POOL_AUTO_RECORD = 0: the old direct write below, no record.
++        if MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_RECORD") {
++            let add = missing(GameProfile(windowsPath: windowsPath).text).map {
++                GetHelpCore.ConfigLine(key: $0.key, value: $0.value, plain: "")
++            }
++            guard !add.isEmpty else {
++                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
++                return false
++            }
++            if case .added = GetHelp.apply(add, windowsPath: windowsPath, title: title, source: .autoTune("jit-pool-auto")) {
++                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; recorded \(add.map(\.key).joined(separator: ", ")) in its config for the next start")
++                return true
++            }
++            return false
++        }
+         let file = GameProfile(windowsPath: windowsPath)
+         let text = file.text
+         guard let out = added(to: text) else {
+--- a/Madeira/GameRecommendationsApply.swift	2026-11-29 21:49:20.140914554 +0000
++++ b/Madeira/GameRecommendationsApply.swift	2026-11-29 21:49:20.163048206 +0000
+@@ -174,7 +174,8 @@
+ 
+     private static func isAddedHeader(_ row: String) -> Bool {
+         let r = row.trimmingCharacters(in: .whitespaces)
+-        return r.hasPrefix("# Get Help added these") || r.hasPrefix("# Added by Madeira:")
++        // (auto-lines-record) The record's auto-tune header is Madeira's tail too, like "# Added by Madeira:".
++        return r.hasPrefix("# Get Help added these") || r.hasPrefix("# Added by Madeira:") || r.hasPrefix(GetHelpCore.autoTuneHeaderPrefix)
+     }
+ 
+     private static func due(_ windowsPath: String, _ found: GameRecommendation?, ownLines: String?,
+--- a/Madeira/ConfigCatalog.generated.swift	2026-11-29 21:37:59.625951417 +0000
++++ b/Madeira/ConfigCatalog.generated.swift	2026-11-29 21:49:20.165793495 +0000
+@@ -677,6 +677,7 @@
+         ConfigOption(key: "env.MADEIRA_IMG_PROTECT_PROBE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "MinHook/Detours, anti-cheat, Steam emulators) calls NtProtectVirtualMemory to make the code writable, then writes it. A 32-bit Black Ops II log (Sentry 7849899093) wrote two ntdll syscall stubs right after such a call and the page was st...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_JIT_ATTACH_CHECK", title: "", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "0 treats JIT as ready whenever CS_DEBUGGED is set, as before, without asking whether a debugger is attached.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "env.MADEIRA_JIT_IMAGE_RETIRE", title: "", kind: .text, defaultValue: "", category: "Memory & JIT pool", note: "new module runs the old module's translated code. Tombstone every pool mapping that overlaps the unmapped range before the VA can be reused, so the next image mapped there gets a fresh copy. The pool bytes themselves stay in the process ...", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_JIT_POOL_AUTO_RECORD", title: "Keep a record of the lines the JIT pool fixer adds", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "Default on. The lines env.MADEIRA_JIT_POOL_AUTO adds (pool-split, env.MADEIRA_X64_IMAGE_NOCOPY) are written through the shared Get Help writer as auto-tune rule jit-pool-auto, under a \"# Auto-tune added these\" header, so Reset to clean state can take them out and Get Help can see who added them. 0: written directly with no record, as before.", choices: [], sources: ["app/Madeira/LibraryBCD.swift"]),
+         ConfigOption(key: "env.MADEIRA_JIT_POOL_AUTO", title: "Bigger JIT pool for a game that ran out", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "Default on. A library game whose session logs [jit-pool] EXHAUSTED gets pool-split = 1 and env.MADEIRA_X64_IMAGE_NOCOPY = 1 added to its own config (a key it already sets, to any value, stays as it is), and the alert after the session asks for Madeira to be reopened, since the pool is set up once per app run. 0: nothing is added. Read when the pool runs out.", choices: [], sources: ["app/Madeira/LibraryBCD.swift"]),
+         ConfigOption(key: "env.MADEIRA_JIT_POOL_NOTICE_NOW", title: "Say at once when a game ran out of JIT memory", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "Default on. When a library game's start runs out of JIT pool ([jit-pool] EXHAUSTED) while the starting screen is up, the screen says Not enough memory at once and offers Close Madeira; the next app run starts the game by itself. 0: the start waits for Steam's code 45 and the alert comes after the session, as before.", choices: [], sources: ["app/Madeira/Library.swift"]),
+         ConfigOption(key: "env.MADEIRA_JIT_SMALL_NOTICE", title: "Banner when the JIT pool came out smaller", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: once a game is up, a banner says JIT memory is small this time whenever iPadOS gave the pool less than asked (nearly every start without pool-split, and most games are fine). A start that really runs out says Not enough memory either way.", choices: [], sources: ["app/Madeira/Library.swift"]),
