@@ -539,3 +539,5 @@ Hard rules: no big static arrays; every new behaviour has an off switch; one app
 ## 22:20Z JOB: fix/wine-reloc-imagebase (CHECK.md): compile (mingw ntdll loader.c) + second review. OW2 tier0_s64.
 
 ## 22:25Z JOB: fix/183-hang-bytes-cloud (CHECK.md): typecheck + second review of both.
+
+## 22:50Z 183 BATCH (after the 182 delta branch; none of these is in 182): newly pushed branches fix/<name>, each with folder fixes/<name>/: mem-split, auto-fix, auto-lines-record, cyberpunk-strip-nocopy, upstream636-fps-stall, upstream-dxmt58-pso-archive-prompt, upstream638-perf-window-test, upstream639-pool-img-top, upstream640-replay-split-spread, upstream641-winhttp-status-log, upstream642-slow-cmdbuf-log, upstream643-wininet-status-log, dbgcore-optin, gethelp-remove-lines, drg-dx11-recommended, bo3-needle-scan, menu-button-log, big-map, ffxv-compile-restart. Also fix/dinput-auto-sticky now exists on origin (PC pushed 85c09c43; same as -183). Compile + second look each; log-only ones can be batched. Report in FROM-LAPTOP.md with PASS/FAIL per name.
