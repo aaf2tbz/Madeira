@@ -35,3 +35,8 @@ Tree: pristine 0.2.180 + batch 1 (12) + batch 2 (16, CHECK order) + batch 3 (25,
 | check-ci-llvm-cache | "a missing FEX archive must request a real build" | a build-script change in these batches (fex-ios-apply / build-fail-stop area; not pinned down) |
 | check-d3d9-texmem (new) | the laptop has no ASan runtime for its compiler | environment: PASSES without the sanitizer flags |
 check-doc-links now passes. All of these look like tests/fixtures that were not updated with the code (as with batch1-host-test-fixes), not code bugs; none was proven to be a code bug. The batch-1 six named on 19:40 pass now (batch1-host-test-fixes works).
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+rpcrt4 (ndr-probe-gate, dlls/rpcrt4/ndr_stubless.c) and dbghelp (minidump-gate-switch, dlls/dbghelp/minidump.c): IN, both apply and compile on x86_64, arm64ec, i686, no errors, no new warnings.
