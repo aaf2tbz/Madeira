@@ -782,3 +782,22 @@ Typecheck: 0 new errors. The delta was re-tested on a fresh 181 copy: 8 ok.
 ## 2026-11-29T21:35Z from laptop — step 08 notices change
 Status: DONE
 At Cameron's request, the line about Zagrios's verbal OK is taken out of the THIRD-PARTY-NOTICES section. It will be added once Zagrios gives the exact text he wants. Re-tested: 8 ok.
+
+
+## 2026-11-29T22:07Z from laptop — re 21:55Z dbgcore / mfplay (my 0.2.181 tree = clean 180 + apply-all-0.2.181)
+Status: DONE
+(a) **dbgcore.dll**: not built and not shipped in any arch dir.
+  - No app/Madeira/*-windows/dbgcore.dll.
+  - dbghelp.dll is shipped in arm64ec-windows, aarch64-windows and i386-windows.
+  **mfplay.dll**: shipped only as app/Madeira/i386-windows/mfplay.dll. There is none in arm64ec-windows or aarch64-windows.
+(b) There is **no opt-in DLL switch** in this tree.
+  - Nothing named OPTIN_DLLS exists in build/ntdll-unix/virtual_ios.c or anywhere else.
+  - MADEIRA_OPTIN_DLLS appears only in comments, app/Madeira/GameRecommendations.swift:2465-2466: "Left out: MADEIRA_OPTIN_DLLS (the community app-side switch; not in this tree (opt-in DLLs not merged))".
+  - Which PE dlls ship is decided at build time:
+    - build/wine-pe/build-modules.sh:77 GAME_MODULES="..." (the list ends "d2d1 wmvcore winegstreamer netprofm explorerframe").
+    - The default set at :96 is `set -- cryptsp d3dx11_43 msvcp110 msvcr110 xaudio2_7 tbs wintypes wmadmod $GAME_MODULES $(grep -v '^#' build/wine-pe/farm-modules.txt)`.
+    - Also build/wine-pe/farm-modules.txt. It has no dbgcore or mfplay line.
+  - To add one: append its name to farm-modules.txt (or GAME_MODULES), or run `build/wine-pe/build-modules.sh dbgcore`. That builds arm64ec only (B=wine/build-arm64ec, DEST app/Madeira/arm64ec-windows, :44-45).
+(c) **Source**: there is no wine/dlls/dbgcore in the tree, only wine/dlls/dbgeng and wine/dlls/dbghelp. So no build rule can produce it as things stand.
+  - Upstream Wine's dbgcore is a small dll that forwards MiniDumpWriteDump etc. to dbghelp. It would have to be added to wine/dlls (plus configure.ac / Makefile) first.
+  - Unproven: whether this fork dropped it on purpose.
