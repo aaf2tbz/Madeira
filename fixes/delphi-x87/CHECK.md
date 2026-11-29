@@ -1,0 +1,1 @@
+BD2 installer fix: auto full x87 precision for 32-bit Delphi exes (Library.swift only). Off: env.MADEIRA_DELPHI_X87 = 0. Laptop: typecheck (xtool/swiftc as far as possible against the 0.2.180 Library.swift) + independent second review, RESULT.md. Supersedes string-probe (do not ship string-probe).
