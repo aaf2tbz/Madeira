@@ -459,3 +459,5 @@ The API second review was cut off on these. Do the real second review for each: 
 ## 22:22Z addendum to job 1 (compile checks): the store/Library UI fixes apply IN THIS ORDER: (1) Free Game sheet popup (off: MADEIRA_FREE_GAME_SHEET), (2) Stores Desktop button, removes the store pages (off: MADEIRA_STORES_DESKTOP_BUTTON), (3) Library Select, hold-menu Uninstall, Settings > Store Icons (off: MADEIRA_LIBRARY_SELECT). Retest rows 41, 44, 45. Swift: compile with xtool where you can.
 
 ## 22:40Z JOB: engine-review-batch6 (smc-simd-decline, after batch 5). Read fixes/engine-review-batch6/CHECK.md. Wanted in the test build for the tModLoader retest.
+
+## 02:40Z JOB: string-probe (fix/string-probe, see fixes/string-probe/CHECK.md): compile check + independent second review.
