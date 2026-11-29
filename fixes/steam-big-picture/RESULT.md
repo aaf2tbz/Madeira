@@ -24,3 +24,7 @@ Earlier lines saying Swift was not typechecked are now out of date.
 - tests/host/check-game-recommendations.py now FAILS: lines 172-180 assert the OLD compile-time switch (`#if MADEIRA_BIG_PICTURE_UI ... static let bigPictureShown = false`) and "no runtime switch brings it back". The patch replaces that with a UserDefaults toggle (bigPictureKey "bigPictureShown", default false, Settings > Appearance > "Steam Big Picture"). Update the test with the patch (assert the default is off and the toggle exists).
 ## Review: PASS WITH NOTE
 Default off, one toggle, read through @AppStorage in the 3 views; LibraryEntry.bigPictureShown reads the same key. Only the stale test above.
+
+
+## Host test follow-up (2026-11-29T06:23Z, laptop)
+tests-check-game-recommendations.patch (test-only, patch -p1 from the root): lines 172-180 asserted the old MADEIRA_BIG_PICTURE_UI compile flag; now they check the one UserDefaults toggle (off by default) that hides the card. Exit 0 on the final apply-all tree. Apply after this fix and before game-lists-merged (it applies on top).

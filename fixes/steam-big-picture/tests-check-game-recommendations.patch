@@ -1,0 +1,27 @@
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -169,15 +169,17 @@
+ assert 'MadeiraConfig.flag("MADEIRA_BIG_PICTURE_PIN", fallback: true)' in library \
+     and 'fm.fileExists(atPath: "\\(folder.unix)/bin/cef/cef.win7/steamwebhelper.exe")' in library \
+     and '(pinned ? " -nobootstrapperupdate -skipinitialbootstrap" : "")' in library
+-# Big Picture is compiled out of every build without the MADEIRA_BIG_PICTURE_UI condition (no IPA build sets it).
+-# One UI (Nov 10): the Big Picture button lived on the old library's toolbar, inside the condition, and
+-# went with it; nothing in the app offers Big Picture now. Its launch code is still compiled.
++# steam-big-picture (ml2260): Big Picture is no longer compiled out (MADEIRA_BIG_PICTURE_UI is gone). One toggle,
++# Settings > Appearance > "Steam Big Picture", stored under UserDefaults "bigPictureShown", OFF by default; it shows
++# both the Stores-tab button and the library card. No madeira.cfg switch.
+ assert 'Label("Big Picture"' not in library and 'Label("Big Picture"' not in (app / 'NewLook.swift').read_text(), \
+-    'no Big Picture button in the app'
+-assert '#if MADEIRA_BIG_PICTURE_UI\n    static let bigPictureShown = true\n#else\n    static let bigPictureShown = false\n#endif' in library \
+-    and 'MADEIRA_BIG_PICTURE"' not in library \
++    'no Big Picture label on the old toolbars'
++assert 'static let bigPictureKey = "bigPictureShown"' in library \
++    and 'UserDefaults.standard.object(forKey: bigPictureKey) as? Bool ?? false' in library \
++    and 'var listedInLibrary: Bool { bigPicture != true || Self.bigPictureShown }' in library \
++    and '#if MADEIRA_BIG_PICTURE_UI' not in library and 'MADEIRA_BIG_PICTURE"' not in library \
+     and 'entry.desktop != true && entry.listedInLibrary' in (app / 'NewLook.swift').read_text(), \
+-    'without MADEIRA_BIG_PICTURE_UI no Big Picture card is listed, and no runtime switch brings it back'
++    'Big Picture: one UserDefaults toggle, off by default, hides the card; no compile flag or madeira.cfg switch'
+ 
+ # madeira-bcd's defaults where upstream's differ: every game madeira-bcd ran had them,
+ # so every game's own list ends with them. The standard list reaches every other game
