@@ -35,7 +35,6 @@ Applied in this order on a clean 0.2.180 (PC copy). `n` = patch files in the ste
 | 22 | subnautica2-engine-ini | 2 | ok 2 | env.MADEIRA_UE_INI_SEED = 0` (or remove the line) in the game's own config: nothing is written, exactly as before. No global effect: the line exists o |
 | 23 | dual-network-download | 1 | ok 1 | env.MADEIRA_DUAL_NETWORK_DOWNLOAD = 0 |
 | 24 | vcrt-x64-key | 1 | already-in 1 | already in 0.2.180 (env.MADEIRA_VCRT_X64_KEY = 0) |
-| 25 | pool-reserve | 1 | ok 1 | switch(es) read by the patch: MADEIRA_POOL_RESERVE (values: see README) |
 | 26 | test-hooks | 1 | ok 1 | unchanged. Runs only when bundle id = app.andromeda203.garnet9008 AND `env.MADEIRA_IPAD_TEST_HOOKS = 1` in madeira.cfg (default off). Every other buil |
 | 27 | gmod-sandbox-reparse | 1 | already-in 1 | leave the line out (default) or `env.MADEIRA_PLAIN_DIR_LINKS = 0`. |
 | 28 | fo4-alias-table-1024 | 1 | already-in 1 | env.MADEIRA_ALIAS_TABLE_MAX = 256` in the game's own config restores the old cap exactly (values 1..1024 accepted; anything else ignored). With it set |
@@ -158,9 +157,10 @@ Applied in this order on a clean 0.2.180 (PC copy). `n` = patch files in the ste
 Not in the main tree run (separate sources):
 - Mesa / KosmicKrisp, in this order (all 24 build into libvulkan_kosmickrisp.dylib on the laptop, 0 warnings): kk-archive-cap 0010, kk-upstream-backports 0010 + 0011 rev 2 (-2.patch, replaces 0011), kk-position-float4, kk-metal-shift-miscompile 0012-0015 (singles), pp-kk-msl40, pp-kk-workaround6 0019 (laptop port), kk-playport-pack rev 2 0001-0014.
 - DXVK / vkd3d-proton (source not in this tree, not test-applied here): pp-gfx-fixes dxvk 0003-0009 and vkd3d-proton 0006, vkd3d-kk-null-and-raw-view 0006-0007.
+- REMOVED 10:40Z: pool-reserve (1440 MB static block; its off path frees it at startup and leaves a hole in the app image: iPad smoke crash).
 - Left out on purpose: jumbo-fit-pow2, cyberpunk-direct-start, bg3-cxx-unlink-guard, fork-setprogname (dropped / already in), string-probe (superseded), fh6-smc-block v1 and fex-playport-split-mono (replaced in batch 4), hadron-wine-picks (inert), ubisoft-farcry (own apply.sh), the 7 single game-list patches (replaced by game-lists-merged).
 
-## ConfigCatalog: regenerate (on the PC/Mac, not Linux) — 92 env keys read by these patches are not in ConfigCatalog.generated.swift
+## ConfigCatalog: regenerate (on the PC/Mac, not Linux) — 91 env keys read by these patches are not in ConfigCatalog.generated.swift
 - MADEIRA_ALIAS_REPLACE_ORDER (engine-review-batch3:va-census-fixes)
 - MADEIRA_BADGE_AFTER_STOP (app-review-bugs)
 - MADEIRA_BOOT_THREAD_END (engine-review-batch3:boot-thread-end)
@@ -220,7 +220,6 @@ Not in the main tree run (separate sources):
 - MADEIRA_ONBOARDING_TRANSLATE (app-review-bugs)
 - MADEIRA_POOL_FULL_KEEP (engine-review-batch2:pool-full-keep)
 - MADEIRA_POOL_GRACE_SKIP_LOCKED (engine-review-batch1:pool-grace-no-sleep-locked)
-- MADEIRA_POOL_RESERVE (pool-reserve)
 - MADEIRA_PP_OFF (pp-audio-nan, pp-fork-wine-picks, pp-unix-fixes)
 - MADEIRA_QUIT_FORCE_EXIT (quit-force)
 - MADEIRA_RELOC_BOUNDS (engine-review-batch3:reloc-bounds)

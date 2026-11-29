@@ -21,7 +21,6 @@
 021	021-subnautica2-engine-ini--subnautica2-engine-ini.patch	.	6	subnautica2-engine-ini
 022	022-subnautica2-engine-ini--tests-check-dock-installers.patch	.	1	subnautica2-engine-ini
 023	023-dual-network-download--dual-network.patch	app	1	dual-network-download
-024	024-pool-reserve--pool-reserve.patch	.	1	pool-reserve
 025	025-test-hooks--test-hooks.patch	.	1	test-hooks
 026	026-pp-unix-fixes--pp-unix-fixes.patch	.	1	pp-unix-fixes
 027	027-pp-unix-fixes--tests-check-native-unaligned.patch	.	1	pp-unix-fixes

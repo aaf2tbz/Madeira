@@ -1,0 +1,1 @@
+pool-reserve	024-pool-reserve--pool-reserve.patch	REMOVED from 0.2.181 (10:40Z): 1440 MB static block; "off" vm_deallocates it at startup, leaving a hole inside the app image (iPad smoke crash)
