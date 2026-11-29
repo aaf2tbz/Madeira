@@ -9,3 +9,7 @@ Review: PASS WITH NOTES
 - Off: env.MADEIRA_LIBRARY_SELECT = 0 or env.MADEIRA_STORAGE_DELETE = 0.
 - Note 1: ask() sets model.alsoFiles = true, and alsoFiles is saved to UserDefaults (madeira.storage.alsoFiles). One Library delete turns on Settings > Storage's "Also delete the program's folder" for good. Suggest a local flag for this path, or restore the old value after the confirm.
 - Note 2: StorageModel.libraryRow runs for every card on every redraw (the bar, the mark, the tap) with linear store lookups; fine for normal libraries, could stutter with hundreds of games.
+
+
+## Laptop fix (2026-11-29T05:44Z): library-select.fix2.patch
+Apply AFTER library-select.diff (patch -p1 from the Madeira root). Fixes note 1: a Library delete no longer leaves Storage's saved "Also delete the program's folder" on. LibrarySelect keeps the value it had before the Library delete and puts it back when the removal ends (storage.running true -> false, after deleteNow has read it) or when the sheet is cancelled. Same ordering the existing onDismiss already relies on (Delete dismisses, then deleteNow on the next main-queue turn sets running before onDismiss). Typecheck: see below.
