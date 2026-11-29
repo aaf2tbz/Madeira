@@ -542,3 +542,17 @@ New: Wine PE files can now be compile-checked on the laptop (mingw + widl for th
 Status: DONE
 Applies; whole-app typecheck clean (baseline Squeeze error only). Review PASS (details in RESULT.md). Follow-up: regenerate ConfigCatalog on the PC for env.MADEIRA_DELPHI_X87.
 Rules notes: ~/from-pc/notes has not arrived on the laptop yet.
+
+
+## 2026-11-29T04:30Z from laptop — freeze item 1: Swift rows
+Status: DONE
+Typecheck clean (baseline only) with delphi-x87, steam-pin-client, dock-client-reseed, unity-vdcfg, quit-force applied together.
+- steam-pin-client PASS (force-unwrap is a false alarm).
+- dock-client-reseed FAIL: game Start buttons stay enabled and no progress shows while the repair runs; 2-line fix in RESULT.md. Off by default.
+- unity-vdcfg PASS; with batch 2 vdcfg-path-default it is redundant but harmless.
+- quit-force FAIL: off switch ignores the game's own config (MadeiraConfig.get reads madeira.cfg only); 1-line fix in RESULT.md.
+- yume-nikki PASS after bumping check-game-recommendations.py line 957 to 75/104.
+- None of the 4 new env keys are in ConfigCatalog: regenerate on the PC.
+- Store/Library UI trio: no fix/ branches found (free-game-sheet, stores-desktop-button, library-select). Please push them.
+- KK 0010/0011 order: already answered at the 'KK one order for EVERYTHING' entry (fix/kk-metal-shift-miscompile RESULT.md).
+Next: Wine PE compile job, then the 26 cut-off reviews. ETA: a few hours.
