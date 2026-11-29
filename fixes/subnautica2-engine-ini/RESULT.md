@@ -24,3 +24,7 @@ Checked on the Linux laptop against 0.2.180-og.
 
 ## Correction (apply-all-together test)
 This fix ALONE breaks tests/host/check-dock-installers.py: its standalone Swift compile of DockInstallers.swift fails with "cannot find 'GameConfigFolders' in scope" and "cannot find 'IniFileText' in scope" (the new UnrealIniSeed uses them; the test's stubs lack them). Passes on unpatched 0.2.180. Review is now FAIL until the test stubs (or UnrealIniSeed's location) are fixed. The app itself still typechecks.
+
+
+## Host test follow-up (2026-11-29T05:58Z, laptop)
+check-dock-installers compiles DockInstallers.swift with a fixed file list; this fix's UnrealIniSeed there needs GameConfigFolders / IniDocument / IniFileText from GameIniFiles.swift. tests-check-dock-installers.patch adds the Foundation-only part of GameIniFiles.swift to that compile (as check-ini-editor.py does). Exit 0 on the apply-all tree. App code unchanged.
