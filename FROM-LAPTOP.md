@@ -627,3 +627,14 @@ Status: DONE
 Mesa 26.3.1 + build/mesa-ios/patches, then in the agreed order: kk-archive-cap 0010, kk-upstream-backports 0010 page-size + 0011 rev 2 (oom-guard, fixed), kk-position-float4, kk-metal-shift-miscompile 0012-0015 (singles, not combined-0012-0015.diff), pp-kk-msl40, pp-kk-workaround6 (laptop port 0019), kk-playport-pack rev 2 0001-0014.
 All 24 apply (only Playport 0012 fuzz 2, as known). Host tools (mesa_clc, vtn_bindgen2, kk_clc, LLVM 18) rebuilt with the patches, then libvulkan_kosmickrisp.dylib for iOS 26 arm64: builds and links, 0 compiler errors, 0 compiler warnings (only lld's "platform iOS" notice); LINKEDIT 8-aligned (check-linkedit-align.py). Copy kept on the laptop: ~/madeira-laptop-tools/mesa/libvulkan_kosmickrisp.kk-all.dylib (not signed, not for shipping; device test would need the PC build).
 Note: lld here is xtool's LLVM 21.1.6 ld64.lld, not Apple ld; the PC/Mac build remains the real one.
+
+
+## 2026-11-29T05:58Z from laptop — the 21 newly failing host tests from the apply-all
+Status: DONE
+None is an app-code bug. 18 were tests lagging the code (old source text, or copied-code harnesses missing a new field/stub/file); each has a test-only patch `tests-<test>.patch` in the owning fix's folder, exit 0 on the apply-all tree:
+- pp-unix-fixes: check-native-unaligned, check-sc-render-handler, check-x64-image-nocopy. pp-audio-nan: check-audio-downmix. get-help-screens-tidy: check-jit-method. library-select: check-new-look.
+- batch 2: vdcfg-path-default (check-vdcfg-path-switch), fex-ios-apply (check-ci-llvm-cache), segv-loop-addr (check-fault-guard-rate-switch), child-devref (check-fence-early). batch 3: scissor-mip-clamp (check-draw-dedup), arg-ring-grow-check (check-ring-share), drop-log (check-static-cbv), thread-count-per-process (check-proc-socket-reuse), d3d12-resize-buffers (check-swap-diag). batch 4: getctx-suspend-window (check-ctx-fp).
+- subnautica2-engine-ini: check-dock-installers (the replay had blamed build-fail-stop; the real cause is this fix).
+- check-d3d9-texmem: passes now (the laptop has c++). check-game-recommendations: fixed by fix/game-lists-merged.
+Left: check-game-setup-share and check-run-status fail only because app-review-bugs-all half-applies on top of the Get Help pair; they need that rebase.
+Side notes: pp-unix-fixes' new STLUR block in ios_emulate_store_rel is dead code (ml1231 matches STLUR first); library-select: a pinch in Select mode can still mark a game.
