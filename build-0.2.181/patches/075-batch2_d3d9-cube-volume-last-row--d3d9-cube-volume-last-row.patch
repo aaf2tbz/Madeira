@@ -1,0 +1,81 @@
+diff -ru a/dxmt/src/d3d9/d3d9_device.cpp b/dxmt/src/d3d9/d3d9_device.cpp
+--- a/dxmt/src/d3d9/d3d9_device.cpp	2026-11-28 18:28:17.355723479 +0000
++++ b/dxmt/src/d3d9/d3d9_device.cpp	2026-11-28 18:28:49.948173333 +0000
+@@ -64,6 +64,23 @@
+ 
+ namespace dxmt {
+ 
++// ml-erE054: MADEIRA_D9_SUBRECT_LAST_ROW, read once. "1" or unset = the cube
++// and volume sub-rect uploads pass their real row length, as the 2D paths do;
++// "0" = the old full-pitch read of the last row. The volume LockBox unlock
++// (d3d9_volume_texture.cpp) reads the same key.
++uint32_t
++d9SubRectRowBytes(uint32_t row_bytes) {
++  static const bool on = [] {
++    const std::string v = env::getEnvVar("MADEIRA_D9_SUBRECT_LAST_ROW");
++    if (v == "0")
++      return false;
++    if (v == "1")
++      return true;
++    return true; // default: new behaviour
++  }();
++  return on ? row_bytes : 0u;
++}
++
+ // Size parity between MTLD3D9Device's calling-thread shadow and the
+ // encode-thread D9EncodingState. The state struct lives in its own
+ // header to keep the include surface small; these asserts catch any
+@@ -4631,8 +4648,11 @@
+       // slice=0 for 3D textures; depth lives in the Origin/Size triplet,
+       // not in the array dimension. slice_pitch threads the source's
+       // per-depth-slice stride so every slice is staged, not just the first.
++      // ml-erE054: the box owns only its own row length after the last row of
++      // its last slice (see stageTextureUpload), as the 2D path passes.
+       stageTextureUpload(
+-          dst_tex, dst->dxmtTexture(), dst_level, 0, origin, size, src_ptr, src_pitch, /*compressed=*/false, slice_pitch
++          dst_tex, dst->dxmtTexture(), dst_level, 0, origin, size, src_ptr, src_pitch, /*compressed=*/false, slice_pitch,
++          d9SubRectRowBytes(D3DFormatRowPitch(src->d3dFormat(), size.width))
+       );
+       if (dst_mirror) {
+         // The destination mirror is laid out at the destination's own pitch,
+@@ -4823,7 +4843,12 @@
+         // slice=face: cube faces are array slices on a MTLTextureCube;
+         // stageTextureUpload's slice parameter routes the blit to the
+         // correct face plane.
+-        stageTextureUpload(dst_tex, dst->dxmtTexture(), dst_level, face, origin, size, src_ptr, src_pitch, compressed);
++        // ml-erE054: the dirty rect owns only its own row length after its last
++        // row (see stageTextureUpload), as the 2D path passes.
++        stageTextureUpload(
++            dst_tex, dst->dxmtTexture(), dst_level, face, origin, size, src_ptr, src_pitch, compressed,
++            /*src_slice_pitch=*/0, d9SubRectRowBytes(D3DFormatRowPitch(src->d3dFormat(), size.width))
++        );
+         // Keep the DYNAMIC destination mirror in lockstep (same sub-rect: src and
+         // dst share format and per-level dimensions here).
+         if (dst_mirror) {
+diff -ru a/dxmt/src/d3d9/d3d9_volume_texture.cpp b/dxmt/src/d3d9/d3d9_volume_texture.cpp
+--- a/dxmt/src/d3d9/d3d9_volume_texture.cpp	2026-11-28 18:28:17.360945119 +0000
++++ b/dxmt/src/d3d9/d3d9_volume_texture.cpp	2026-11-28 18:28:58.686632918 +0000
+@@ -11,6 +11,10 @@
+ 
+ namespace dxmt {
+ 
++// ml-erE054: defined in d3d9_device.cpp (the once-read MADEIRA_D9_SUBRECT_LAST_ROW
++// switch): row_bytes, or 0 (full-pitch rows, the old read) when the key is "0".
++uint32_t d9SubRectRowBytes(uint32_t row_bytes);
++
+ MTLD3D9VolumeTexture::MTLD3D9VolumeTexture(
+     MTLD3D9Device *device, UINT width, UINT height, UINT depth, UINT levels, DWORD usage, D3DFORMAT format,
+     D3DPOOL pool, Rc<dxmt::Texture> texture
+@@ -449,8 +453,11 @@
+   // Source slices are spaced by the full mip's slice pitch (row_pitch x the
+   // mip's block-row count), which exceeds the staged box height for a sub-box upload.
+   uint32_t src_slice_pitch = row_pitch * D3DFormatRowCount(m_format, d.Height);
++  // ml-erE054: the locked box owns only its own row length after the last row
++  // of its last slice (see stageTextureUpload), as the 2D surface unlock passes.
+   m_device->stageTextureUpload(
+-      tex, m_texture, level, /*slice=*/0, origin, size, src, row_pitch, /*compressed=*/false, src_slice_pitch
++      tex, m_texture, level, /*slice=*/0, origin, size, src, row_pitch, /*compressed=*/false, src_slice_pitch,
++      d9SubRectRowBytes(D3DFormatRowPitch(m_format, size.width))
+   );
+   unmapMirror();
+ }

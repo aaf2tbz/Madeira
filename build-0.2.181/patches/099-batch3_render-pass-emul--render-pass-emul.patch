@@ -1,0 +1,143 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:58:37.715160181 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:02:20.271658047 +0000
+@@ -1977,6 +1977,10 @@
+      * the last latch per parameter (its table and cdata offset + 1) */
+     struct mad_rootsig *rec_rs[2]; UINT64 rec_tab[2][MAD_ROOT_PARAM_MAX]; struct mad_heap *rec_heap;
+     UINT64 lat_va[2][MAD_ROOT_PARAM_MAX]; unsigned lat_data[2][MAD_ROOT_PARAM_MAX];
++    /* ml-erE063: the open render pass (BeginRenderPass): its flags and its colour
++     * resolves, copied, done at EndRenderPass */
++    struct { ID3D12Resource *src, *dst; UINT ssub, dsub; DXGI_FORMAT fmt; } rp_res[16];
++    unsigned rp_nres; UINT rp_flags; int rp_open;
+ };
+ 
+ static struct mad_cmd *mad_list_push(struct mad_list *l, enum mad_ck kind) {
+@@ -2057,6 +2061,7 @@
+     l->ncdata = 0;
+     l->rec_rs[0] = l->rec_rs[1] = NULL; l->rec_heap = NULL;   /* madeira-bcd static-cbv */
+     memset(l->rec_tab, 0, sizeof l->rec_tab); memset(l->lat_va, 0, sizeof l->lat_va); memset(l->lat_data, 0, sizeof l->lat_data);
++    l->rp_nres = 0; l->rp_flags = 0; l->rp_open = 0;   /* ml-erE063 */
+     mad_list_rings_rewind(l);   /* ml1061: only reuses chunks the GPU has finished with */
+     return S_OK;
+ }
+@@ -20623,6 +20628,111 @@
+     c->u.tt.dst = d; c->u.tt.src = s;
+ }
+ 
++/* ml-erE063: render passes. The list answers GraphicsCommandList4 and OPTIONS5
++ * reports RenderPassesTier 0, which tells the application the runtime emulates
++ * them; BeginRenderPass / EndRenderPass were the generated stubs, so a game using
++ * them bound no targets and got no clears or resolves. Emulated with the calls
++ * this list already has: BeginRenderPass = OMSetRenderTargets (the descriptors
++ * whose beginning access binds them, in order) plus ClearRenderTargetView /
++ * ClearDepthStencilView for CLEAR (not on a RESUMING pass); EndRenderPass =
++ * ResolveSubresource for each colour RESOLVE (not on a SUSPENDING pass). DISCARD
++ * is treated as PRESERVE. Not done, named in the log: depth / stencil resolves,
++ * resolve modes other than AVERAGE, and resolves into a part of the destination
++ * (DstX / DstY / SrcRect origin not 0).
++ * env.MADEIRA_D3D12_RENDER_PASS = 0 keeps the stubs, as before. */
++static int mad_rp_emul_on(void) {
++    static int on = -1;
++    if (on < 0) {
++        char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RENDER_PASS", e, sizeof e);   /* 1/unset: render passes emulated; 0: the stubs, as before */
++        on = (ne == 1 && e[0] == '0') ? 0 : 1;
++    }
++    return on;
++}
++/* Does a beginning access bind the view? DISCARD 0, PRESERVE 1, CLEAR 2 and
++ * PRESERVE_LOCAL_RENDER 4 do; NO_ACCESS 3 and PRESERVE_LOCAL_UAV 6 do not;
++ * PRESERVE_LOCAL_SRV 5 only for a depth / stencil plane bound read-only
++ * (BIND_READ_ONLY_DEPTH 0x8 / BIND_READ_ONLY_STENCIL 0x10). */
++static int mad_rp_binds(UINT type, UINT flags, UINT ro_flag) {
++    return type <= 2 || type == 4 || (type == 5 && (flags & ro_flag));
++}
++static void mad_rp_note_resolve(struct mad_list *l, const D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS *rp) {
++    static LONG said;
++    UINT k;
++    if (!rp->pSrcResource || !rp->pDstResource || !rp->pSubresourceParameters) return;
++    if (rp->ResolveMode != D3D12_RESOLVE_MODE_AVERAGE) {
++        if (InterlockedIncrement(&said) <= 4)
++            d3d12_log("[madeira-d3d12] ml-erE063 render pass: resolve mode %u is not done (only AVERAGE)\n", (unsigned)rp->ResolveMode);
++        return;
++    }
++    for (k = 0; k < rp->SubresourceCount; k++) {
++        const D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS *sp = &rp->pSubresourceParameters[k];
++        if (sp->DstX || sp->DstY || sp->SrcRect.left || sp->SrcRect.top || l->rp_nres >= 16) {
++            if (InterlockedIncrement(&said) <= 4)
++                d3d12_log("[madeira-d3d12] ml-erE063 render pass: a resolve is not done (%s)\n",
++                          l->rp_nres >= 16 ? "more than 16 in one pass" : "into a part of the destination");
++            continue;
++        }
++        l->rp_res[l->rp_nres].src = rp->pSrcResource; l->rp_res[l->rp_nres].dst = rp->pDstResource;
++        l->rp_res[l->rp_nres].ssub = sp->SrcSubresource; l->rp_res[l->rp_nres].dsub = sp->DstSubresource;
++        l->rp_res[l->rp_nres].fmt = rp->Format;
++        l->rp_nres++;
++    }
++}
++static void STDMETHODCALLTYPE list_BeginRenderPass(ID3D12GraphicsCommandList *This, UINT n,
++        const D3D12_RENDER_PASS_RENDER_TARGET_DESC *rts, const D3D12_RENDER_PASS_DEPTH_STENCIL_DESC *ds, D3D12_RENDER_PASS_FLAGS flags) {
++    struct mad_list *l = (struct mad_list *)This;
++    D3D12_CPU_DESCRIPTOR_HANDLE h[8];
++    UINT i, nb = 0, f = (UINT)flags;
++    int bind_ds = 0;
++    static LONG said, said_ds;
++    if (!mad_rp_emul_on()) {
++        stub_ID3D12GraphicsCommandList7_BeginRenderPass((ID3D12GraphicsCommandList7 *)This, n, rts, ds, flags);
++        return;
++    }
++    if (l->closed) return;
++    l->rp_nres = 0; l->rp_flags = f; l->rp_open = 1;
++    for (i = 0; i < n && rts; i++) {
++        if (mad_rp_binds((UINT)rts[i].BeginningAccess.Type, f, 0) && nb < 8) h[nb++] = rts[i].cpuDescriptor;
++        if (rts[i].EndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE) mad_rp_note_resolve(l, &rts[i].EndingAccess.Resolve);
++    }
++    if (ds && ds->cpuDescriptor.ptr) {
++        bind_ds = mad_rp_binds((UINT)ds->DepthBeginningAccess.Type, f, 0x8) || mad_rp_binds((UINT)ds->StencilBeginningAccess.Type, f, 0x10);
++        if ((ds->DepthEndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE ||
++             ds->StencilEndingAccess.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE) && InterlockedIncrement(&said_ds) <= 4)
++            d3d12_log("[madeira-d3d12] ml-erE063 render pass: a depth / stencil resolve is not done\n");
++    }
++    list_OMSetRenderTargets(This, nb, nb ? h : NULL, FALSE, bind_ds ? &ds->cpuDescriptor : NULL);
++    if (!(f & D3D12_RENDER_PASS_FLAG_RESUMING_PASS)) {
++        for (i = 0; i < n && rts; i++)
++            if (rts[i].BeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR && rts[i].cpuDescriptor.ptr)
++                list_ClearRenderTargetView(This, rts[i].cpuDescriptor, rts[i].BeginningAccess.Clear.ClearValue.Color, 0, NULL);
++        if (ds && ds->cpuDescriptor.ptr) {
++            UINT cf = 0;
++            if (ds->DepthBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) cf |= D3D12_CLEAR_FLAG_DEPTH;
++            if (ds->StencilBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) cf |= D3D12_CLEAR_FLAG_STENCIL;
++            if (cf)
++                list_ClearDepthStencilView(This, ds->cpuDescriptor, (D3D12_CLEAR_FLAGS)cf,
++                                           (cf & D3D12_CLEAR_FLAG_DEPTH) ? ds->DepthBeginningAccess.Clear.ClearValue.DepthStencil.Depth : 0.0f,
++                                           (cf & D3D12_CLEAR_FLAG_STENCIL) ? ds->StencilBeginningAccess.Clear.ClearValue.DepthStencil.Stencil : 0,
++                                           0, NULL);
++        }
++    }
++    if (InterlockedIncrement(&said) <= 4)
++        d3d12_log("[madeira-d3d12] ml-erE063 BeginRenderPass emulated: %u targets (%u bound), depth %s, flags %#x, %u colour resolves\n",
++                  n, nb, bind_ds ? "bound" : "none", f, l->rp_nres);
++}
++static void STDMETHODCALLTYPE list_EndRenderPass(ID3D12GraphicsCommandList *This) {
++    struct mad_list *l = (struct mad_list *)This;
++    unsigned k;
++    if (!mad_rp_emul_on()) { stub_ID3D12GraphicsCommandList7_EndRenderPass((ID3D12GraphicsCommandList7 *)This); return; }
++    if (!l->rp_open) return;
++    l->rp_open = 0;
++    if (!(l->rp_flags & D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS))   /* a suspended pass resolves where it ends for good */
++        for (k = 0; k < l->rp_nres; k++)
++            list_ResolveSubresource(This, l->rp_res[k].dst, l->rp_res[k].dsub, l->rp_res[k].src, l->rp_res[k].ssub, l->rp_res[k].fmt);
++    l->rp_nres = 0;
++}
++
+ static void STDMETHODCALLTYPE list_CopyResource(ID3D12GraphicsCommandList *This, ID3D12Resource *dst, ID3D12Resource *src) {
+     struct mad_resource *d = (struct mad_resource *)dst, *s = (struct mad_resource *)src;
+     if (!d || !s) return;
+@@ -21510,6 +21620,8 @@
+     g_list_vtbl.IASetIndexBuffer        = (void *)list_IASetIndexBuffer;
+     g_list_vtbl.DrawIndexedInstanced    = (void *)list_DrawIndexedInstanced;
+     g_list_vtbl.ClearDepthStencilView   = (void *)list_ClearDepthStencilView;
++    g_list_vtbl.BeginRenderPass         = (void *)list_BeginRenderPass;   /* ml-erE063 */
++    g_list_vtbl.EndRenderPass           = (void *)list_EndRenderPass;
+ 
+     madeira_fill_ID3D12RootSignature(&g_rootsig_vtbl);
+     g_rootsig_vtbl.GetDevice = rootsig_GetDevice;

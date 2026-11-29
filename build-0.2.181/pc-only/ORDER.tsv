@@ -1,0 +1,10 @@
+dxvk	0003-pp-dxvk-no-shared-handle-for-an-image-or-fence-the-devi.patch	pp-gfx-fixes
+dxvk	0004-pp-dxvk-open-a-D3DKMT-adapter-for-a-device-that-can-sha.patch	pp-gfx-fixes
+dxvk	0005-pp-d3d11-log-shared-textures-the-requests-for-their-han.patch	pp-gfx-fixes
+dxvk	0006-pp-d3d11-share-a-texture-made-unshared-when-its-handle-.patch	pp-gfx-fixes
+dxvk	0007-pp-dxvk-descriptor-cost-diagnostics.patch	pp-gfx-fixes
+dxvk	0008-pp-dxvk-PLAYPORT_DXVK_MEMORY-1-logs-dxvk-mem-live-memor.patch	pp-gfx-fixes
+dxvk	0009-pp-dxvk-drain-pending-frees-before-a-heap-passes-its-bu.patch	pp-gfx-fixes
+vkd3d-proton	0006-kosmickrisp-bda-64k-align.patch	pp-gfx-fixes
+vkd3d-proton	0007-vkd3d-Write-null-descriptors-of-a-type-each-mutable-.patch	vkd3d-kk-null-and-raw-view
+vkd3d-proton	0008-vkd3d-Clamp-the-typed-companion-of-a-raw-buffer-view.patch	vkd3d-kk-null-and-raw-view

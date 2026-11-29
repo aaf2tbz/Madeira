@@ -1,0 +1,86 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:29.143125840 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:59:24.693782375 +0000
+@@ -2233,6 +2233,7 @@
+     UINT64 vis_prev;            /* ml1088: the visibility slot the open encoder was last told to count into, ~0 = disabled */
+     obj_handle_t enc_vis_buf;   /* ml1088: the slot chunk attached to the open encoder (a pass attribute) */
+     unsigned pass_draws;        /* ml1098: draws encoded into the open render pass */
++    UINT8 bip_cls, bip_att;     /* ml-erE058: a barrier left this pass open after draws (class + 1; it names an attachment) */
+     /* ml1134: fence-chain = 6 */
+     int f6_sync_needed;         /* a ResourceBarrier (or the list start) since the last sync point */
+     int f6_list_start;          /* the next sync also waits for the device fence (other queue, earlier batch) */
+@@ -2536,6 +2537,44 @@
+     }
+     e->f7_reason |= 1;
+ }
++/* ml-erE058 (diagnostic only): a ResourceBarrier between two draws of one render
++ * pass orders nothing, because the pass stays open (barrier-render = 0) and Metal
++ * does not order one encoder's draws against each other's UAV writes. A real fix
++ * needs the pass split at such barriers (MoltenVK restarts the Metal render pass),
++ * which costs a store and a reload of the attachments on a tile-based GPU, so it
++ * is not made here. This marks a non-read-to-read barrier that leaves a pass
++ * with draws open; the next draw names it if it lands in that same pass.
++ * env.MADEIRA_D3D12_BARRIER_IN_PASS_LOG = 0 turns the lines off. */
++static int mad_bip_log_on(void) {
++    static int v = -1;
++    if (v < 0) {
++        char s[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_BARRIER_IN_PASS_LOG", s, sizeof s);   /* 1/unset: name barriers that a render pass's later draws ignore; 0: no lines, as before */
++        v = (n == 1 && s[0] == '0') ? 0 : 1;
++    }
++    return v;
++}
++static void exec_bip_mark(struct mad_exec *e, const struct mad_cmd *c) {
++    unsigned k, j, cls = c->u.barrier.cls_noref == BC_NONE ? BC_RAR : c->u.barrier.cls_noref;
++    int att = 0;
++    if (!e->renc || !e->pass_draws || !mad_bip_log_on()) return;
++    for (k = 0; k < c->u.barrier.n && k < 8; k++) {
++        if (c->u.barrier.cls[k] > cls) cls = c->u.barrier.cls[k];
++        for (j = 0; j < e->enc_nrt && j < 8; j++) if (e->enc_rt[j] && e->enc_rt[j] == c->u.barrier.res[k]) att = 1;
++        if (e->enc_depth && e->enc_depth == c->u.barrier.res[k]) att = 1;
++    }
++    if (cls == BC_RAR || cls > BC_ALL) return;   /* reads after reads: nothing to order */
++    if (cls + 1 > e->bip_cls) e->bip_cls = (UINT8)(cls + 1);
++    if (att) e->bip_att = 1;
++}
++static void exec_bip_report(const struct mad_exec *e, unsigned cls, int att) {
++    static const char *const nm[] = { "read-to-read", "after attachment writes", "after copy writes", "after UAV writes", "full" };
++    static volatile LONG n;
++    LONG k = InterlockedIncrement(&n);
++    if (k <= 32 || k % 1000 == 0)
++        d3d12_log("[madeira-d3d12] ml-erE058 ResourceBarrier (%s%s) between draws of one render pass R#%u (%u draws before it): "
++                  "the pass stayed open, so it orders nothing there (%ld so far; madeira.cfg barrier-render = 1 closes the pass)\n",
++                  cls <= BC_ALL ? nm[cls] : "?", att ? ", names an attachment of this pass" : "", e->renc_seq, e->pass_draws, (long)k);
++}
+ static void exec_fence_render(struct mad_exec *e, obj_handle_t enc, int update) {
+     struct wmtcmd_render_fence_op f;
+     obj_handle_t fence;
+@@ -4606,7 +4645,12 @@
+     UINT i, w = 0, h = 0;
+     unsigned k;
+     int attachless = 0;
+-    if (exec_same_targets(e)) { InterlockedIncrement(&g_pass_reused); e->rp_from = e->cur + 1; return 1; }
++    unsigned bip = e->bip_cls; int bip_att = e->bip_att;   /* ml-erE058 */
++    e->bip_cls = 0; e->bip_att = 0;
++    if (exec_same_targets(e)) {
++        if (bip) exec_bip_report(e, bip - 1, bip_att);   /* ml-erE058: the next draw is in the same pass as the ones before the barrier */
++        InterlockedIncrement(&g_pass_reused); e->rp_from = e->cur + 1; return 1;
++    }
+     if (e->renc) InterlockedIncrement(&g_pass_end_rts);
+     e->f7_next_rts = 1;   /* ml1137: the pass being closed hands over to the targets bound now */
+     exec_end(e);
+@@ -10415,6 +10459,7 @@
+                     if (!e.f6_enc_synced) InterlockedIncrement(&g_f6_rclose);   /* costs a store + reload of its attachments */
+                     exec_end(&e);
+                 }
++                exec_bip_mark(&e, c);   /* ml-erE058: only if the pass is still open */
+                 break;
+             }
+             if (e.mode == 3) {   /* ml1116: only if a transitioned resource was written since the last wait */
+@@ -10424,6 +10469,7 @@
+                 if (hit) e.fence_needed = 1;
+             } else e.fence_needed = 1;   /* ml1111 */
+             if (e.cenc || e.benc || (g_barrier_render && e.renc)) { if (e.renc) InterlockedIncrement(&g_barrier_renc_closed); exec_end(&e); }
++            exec_bip_mark(&e, c);   /* ml-erE058: only if the pass is still open */
+             break;
+         case MC_QUERY_BEGIN: exec_query_begin(&e, c); break;     /* ml1088 */
+         case MC_QUERY_END: exec_query_end(&e, c); break;

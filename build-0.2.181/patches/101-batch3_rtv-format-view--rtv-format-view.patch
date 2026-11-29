@@ -1,0 +1,132 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:58:37.691818475 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:11:34.306669422 +0000
+@@ -1413,7 +1413,11 @@
+  * converter's headers, and the three fields are the whole contract. Taken from
+  * IRDescriptorTableEntry and its Set* helpers in the converter's runtime
+  * header, which is also where the encodings below come from. */
+-struct mad_rtvp { UINT16 level, slice, layers, plane; };
++/* ml-erE062: pf = the RTV's Metal format when it differs from the texture's (an sRGB RTV
++ * of a UNORM texture), else 0. It shares level's 16 bits (level 6 bits: D3D12 has at most
++ * 15 mips; pf 10 bits: Metal formats end at 555), so the struct stays 8 bytes and the
++ * RTV/DSV descriptor stride (sizeof(struct mad_rtv)) stays 16. */
++struct mad_rtvp { UINT16 level : 6, pf : 10; UINT16 slice, layers, plane; };
+ struct mad_rtv { struct mad_resource *res; struct mad_rtvp p; };
+ struct mad_descriptor {
+     UINT64 gpu_va;          /* sampler resource id, or a buffer address */
+@@ -1457,7 +1461,7 @@
+ }
+ static void mad_view_all(struct mad_resource *r, struct mad_rtvp *p, UINT first, UINT count, int is3d);
+ static struct mad_rtvp mad_slot_view(SIZE_T handle) {
+-    struct mad_rtvp z = { 0, 0, 1, 0 };
++    struct mad_rtvp z = { 0, 0, 0, 1, 0 };   /* ml-erE062: level, pf, slice, layers, plane */
+     return handle ? ((struct mad_rtv *)handle)->p : z;
+ }
+ 
+@@ -3589,7 +3593,7 @@
+ }
+ 
+ static int mad_rtvp_eq(const struct mad_rtvp *a, const struct mad_rtvp *b) {
+-    return a->level == b->level && a->slice == b->slice && a->layers == b->layers && a->plane == b->plane;
++    return a->level == b->level && a->slice == b->slice && a->layers == b->layers && a->plane == b->plane && a->pf == b->pf;   /* ml-erE062: + pf */
+ }
+ static int exec_pending_index(struct mad_exec *e, struct mad_resource *r, const struct mad_rtvp *v) {
+     unsigned i;
+@@ -3602,6 +3606,23 @@
+     if (r->tex_type == WMTTextureType3D) { a->slice = 0; a->depth_plane = v->plane; }
+     else { a->slice = v->slice; a->depth_plane = 0; }
+ }
++/* ml-erE062: the texture a colour attachment draws into. The resource's own, or,
++ * when the RTV named another format (v->pf, see CreateRenderTargetView), a cached
++ * view of the whole texture in that format: the pipeline's colour format comes
++ * from RTVFormats, so the attachment has to match it. All levels and slices stay
++ * in the view, so mad_attach_view's level / slice / plane address it unchanged. */
++static UINT64 mad_texture_view_id(struct mad_device *d, struct mad_resource *r, enum WMTTextureType want,
++                                  UINT lvl0, UINT nlvl, UINT sl0, UINT nsl, enum WMTPixelFormat pf, UINT swz);
++static obj_handle_t mad_rtv_texture(struct mad_device *d, struct mad_resource *r, const struct mad_rtvp *v) {
++    obj_handle_t tex = r->texture; UINT64 id; unsigned k;
++    if (!v->pf || v->pf == (UINT)r->tex_pf || !d) return tex;
++    id = mad_texture_view_id(d, r, r->tex_type, 0, r->tex_mips, 0, r->tex_layers, (enum WMTPixelFormat)v->pf, MAD_SWZ_IDENTITY);
++    if (!id || id == r->gpu_resource_id) return tex;   /* no view: the texture itself, as before */
++    EnterCriticalSection(&d->view_lock);
++    for (k = 0; k < r->nxview; k++) if (r->xview[k].id == id) { tex = r->xview[k].tex; break; }
++    LeaveCriticalSection(&d->view_lock);
++    return tex;
++}
+ static void exec_drop_pending(struct mad_exec *e, int i) {
+     if (i < 0) return;
+     e->pend[i] = e->pend[--e->npend];
+@@ -4168,7 +4189,7 @@
+             rpi.stencil.clear_stencil = e->pend[i].stencil;
+         }
+     } else {
+-        rpi.colors[0].texture = e->pend[i].res->texture;
++        rpi.colors[0].texture = mad_rtv_texture(e->q->device, e->pend[i].res, &e->pend[i].v);   /* ml-erE062 */
+         mad_attach_view(&rpi.colors[0], e->pend[i].res, &e->pend[i].v);
+         rpi.colors[0].load_action = WMTLoadActionClear; rpi.colors[0].store_action = WMTStoreActionStore;
+         rpi.colors[0].clear_color.r = e->pend[i].rgba[0]; rpi.colors[0].clear_color.g = e->pend[i].rgba[1];
+@@ -4644,7 +4665,7 @@
+         int p;
+         if (!r || !r->texture) continue;
+         p = exec_pending_index(e, r, &e->rtp[i]);
+-        rpi.colors[i].texture = r->texture;
++        rpi.colors[i].texture = mad_rtv_texture(e->q->device, r, &e->rtp[i]);   /* ml-erE062 */
+         mad_attach_view(&rpi.colors[i], r, &e->rtp[i]);   /* ml925 */
+         if (e->rtp[i].layers > 1 && e->rtp[i].layers > rpi.render_target_array_length) rpi.render_target_array_length = e->rtp[i].layers;
+         rpi.colors[i].load_action = p >= 0 ? WMTLoadActionClear : WMTLoadActionLoad;
+@@ -16409,7 +16430,7 @@
+     static unsigned said;
+     (void)This;
+     if (!v) return;
+-    v->res = r; v->p.level = 0; v->p.slice = 0; v->p.plane = 0; v->p.layers = 1;
++    v->res = r; v->p.level = 0; v->p.slice = 0; v->p.plane = 0; v->p.layers = 1; v->p.pf = 0;   /* ml-erE062 */
+     if (!r) return;
+     if (!desc) { mad_view_all(r, &v->p, 0, (UINT)-1, 0); }
+     else switch (desc->ViewDimension) {   /* ml925 */
+@@ -16432,6 +16453,15 @@
+     if (is3d) p->plane = (UINT16)first; else p->slice = (UINT16)first;
+     p->layers = (UINT16)count;
+ }
++/* ml-erE062: env.MADEIRA_D3D12_RTV_FORMAT = 0 ignores the RTV's format, as before. Read once. */
++static int mad_rtv_format_on(void) {
++    static int on = -1;
++    if (on < 0) {
++        char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RTV_FORMAT", e, sizeof e);   /* 1/unset: an RTV draws in its own format; 0: in the texture's, as before */
++        on = (ne == 1 && e[0] == '0') ? 0 : 1;
++    }
++    return on;
++}
+ static void STDMETHODCALLTYPE device_CreateRenderTargetView(ID3D12Device *This,
+         ID3D12Resource *res, const D3D12_RENDER_TARGET_VIEW_DESC *desc,
+         D3D12_CPU_DESCRIPTOR_HANDLE h) {
+@@ -16439,7 +16469,7 @@
+     static unsigned said;
+     (void)This;
+     if (!v) return;
+-    v->res = r; v->p.level = 0; v->p.slice = 0; v->p.plane = 0; v->p.layers = 1;
++    v->res = r; v->p.level = 0; v->p.slice = 0; v->p.plane = 0; v->p.layers = 1; v->p.pf = 0;   /* ml-erE062 */
+     if (!r) return;
+     if (!desc) { mad_view_all(r, &v->p, 0, (UINT)-1, r->tex_type == WMTTextureType3D); }
+     else switch (desc->ViewDimension) {   /* ml925 */
+@@ -16451,6 +16481,21 @@
+     case D3D12_RTV_DIMENSION_TEXTURE3D: v->p.level = (UINT16)desc->Texture3D.MipSlice; mad_view_all(r, &v->p, desc->Texture3D.FirstWSlice, desc->Texture3D.WSize, 1); break;
+     default: break;
+     }
++    /* ml-erE062: the view's format. It was never read, so an sRGB RTV of a UNORM or
++     * TYPELESS texture (flip-model back buffers) drew into the texture's own format
++     * under a pipeline built for the sRGB one. Only formats of the same size
++     * (mad_pf_bytes) are viewed; anything else stays as before. */
++    if (desc && desc->Format != DXGI_FORMAT_UNKNOWN && r->texture && !r->is_depth && mad_rtv_format_on()) {
++        enum WMTPixelFormat pf = 0; int vd = 0;
++        if (mad_map_texture_format(desc->Format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, &pf, &vd) && !vd && pf != r->tex_pf &&
++            mad_pf_bytes((UINT)pf) && mad_pf_bytes((UINT)pf) == mad_pf_bytes((UINT)r->tex_pf)) {
++            static LONG said_fmt;
++            v->p.pf = (UINT16)pf;
++            if (InterlockedIncrement(&said_fmt) <= 8)
++                d3d12_log("[madeira-d3d12] ml-erE062 RTV of %s %ux%u: format %u, drawn through a pf%u view of the pf%u texture\n",
++                          r->name ? r->name : "?", r->width, r->height, (unsigned)desc->Format, (unsigned)pf, (unsigned)r->tex_pf);
++        }
++    }
+     if (v->p.layers > 1 && said++ < 6)
+         d3d12_log("[madeira-d3d12] layered RTV: %s %ux%u t%u level %u first %u layers %u\n", r->name, r->width, r->height, (unsigned)r->tex_type,
+                   v->p.level, r->tex_type == WMTTextureType3D ? v->p.plane : v->p.slice, v->p.layers);

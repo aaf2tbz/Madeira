@@ -1,0 +1,35 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:29.150104746 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:54:54.161904816 +0000
+@@ -1967,6 +1967,7 @@
+      * so a single buffer rewritten per draw would race the previous draw. */
+     volatile LONG inflight;   /* ml1120: submission-worker jobs still holding this list; Reset waits for 0 */
+     obj_handle_t *rings; void **ring_cpu; UINT64 *ring_gpu; unsigned nrings; unsigned ring_used;
++    unsigned ring_cap;   /* ml-erE060: entries the three arrays above hold */
+     struct mad_queue *ring_q; UINT64 ring_batch;   /* ml1061: the batch that last read these chunks */
+     /* ml1008: ring_gpu is each chunk's GPU address. The DXBC backend's constant
+      * buffers are POINTERS in a table, so root constants consumed as a CBV need a
+@@ -4883,10 +4884,20 @@
+ }
+ static int mad_list_ring_grow(struct mad_exec *e) {
+     struct mad_list *l = e->l; struct mad_ringchunk c;
++    unsigned c0 = l->ring_cap, c1 = c0, c2 = c0;
+     if (!mad_ring_chunk_get(e->q->device, &c)) return 0;
+-    l->rings = realloc(l->rings, (l->nrings + 1) * sizeof *l->rings);
+-    l->ring_cpu = realloc(l->ring_cpu, (l->nrings + 1) * sizeof *l->ring_cpu);
+-    l->ring_gpu = realloc(l->ring_gpu, (l->nrings + 1) * sizeof *l->ring_gpu);
++    /* ml-erE060: three unchecked reallocs wrote through NULL (and lost the old
++     * blocks) when one failed. mad_grow keeps the old block on failure and grows
++     * by doubling; the chunk is released, and every caller already handles 0. */
++    if (!mad_grow((void **)&l->rings, &c0, l->nrings + 1, sizeof *l->rings) ||
++        !mad_grow((void **)&l->ring_cpu, &c1, l->nrings + 1, sizeof *l->ring_cpu) ||
++        !mad_grow((void **)&l->ring_gpu, &c2, l->nrings + 1, sizeof *l->ring_gpu)) {
++        static volatile LONG said;
++        if (InterlockedIncrement(&said) <= 8) d3d12_log("[madeira-d3d12] ml-erE060 argument ring: out of memory growing a list's chunk table (%u chunks); handled as when no chunk can be had\n", l->nrings);
++        NSObject_release(c.buf); InterlockedDecrement(&g_ring_chunks);
++        return 0;
++    }
++    l->ring_cap = c0;   /* all three grew from the same capacity to the same one */
+     l->rings[l->nrings] = c.buf; l->ring_cpu[l->nrings] = c.cpu; l->ring_gpu[l->nrings] = c.gpu; l->nrings++;
+     return 1;
+ }

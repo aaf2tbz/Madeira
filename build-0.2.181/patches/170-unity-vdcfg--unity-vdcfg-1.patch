@@ -1,0 +1,53 @@
+--- a/app/Madeira/Library.swift	2026-11-29 03:29:06.429121144 +0000
++++ b/app/Madeira/Library.swift	2026-11-29 03:29:06.479835839 +0000
+@@ -900,6 +900,23 @@
+         }
+     }
+ 
++    /// unity-vdcfg: a Unity player (UnityPlayer.dll beside the program) asks QueryDisplayConfig for the
++    /// monitor; without env.MADEIRA_VDCFG_PATH = 1 the virtual monitor has no path, Unity finds no
++    /// monitor and makes a 1x1 window, so the game shows a white screen with sound (Brown Dust II:
++    /// RenderTexture.Create failed ... width & height must be larger than 0, window 9x35; fixed on the
++    /// iPad with that one line). Exported only when nothing chose it: madeira.cfg's own line, a
++    /// game's own line and env.MADEIRA_UNITY_VDCFG = 0 (madeira.cfg) all win.
++    private func unityNeedsVdcfgPath() -> Bool {
++        guard !isBatch, servicesScript == nil,
++              MadeiraConfig.get("env.MADEIRA_UNITY_VDCFG") != "0",
++              MadeiraConfig.get("env.MADEIRA_VDCFG_PATH") == nil,
++              let url = Self.hostURL(ofWindowsPath: launchWindowsPath) else { return false }
++        let player = url.deletingLastPathComponent().appendingPathComponent("UnityPlayer.dll")
++        guard FileManager.default.fileExists(atPath: player.path) else { return false }
++        LogStore.shared.log("[unity-vdcfg] \(url.lastPathComponent) is a Unity player: env.MADEIRA_VDCFG_PATH = 1 for it (env.MADEIRA_UNITY_VDCFG = 0 turns this off)")
++        return true
++    }
++
+     /// Runs on the launch worker, before the JIT pool is taken.
+     func applyEnvironment() {
+         configureLaunch()
+@@ -913,6 +930,8 @@
+         case .full: setenv("FEX_X87REDUCEDPRECISION", "0", 1)
+         case .automatic: unsetenv("FEX_X87REDUCEDPRECISION")   // madeira.cfg's line, if any, comes later (WineProcessBridge per_launch)
+         }
++        // unity-vdcfg: set or unset, so one game's choice never stays for the next session.
++        if unityNeedsVdcfgPath() { setenv("MADEIRA_VDCFG_PATH", "1", 1) } else { unsetenv("MADEIRA_VDCFG_PATH") }
+         // Exported only when chosen: unset keeps the engine's own default (and any
+         // madeira.cfg setting), as before these choices existed.
+         // Unset otherwise, so a previous game's choice (a launch that died before the
+--- a/app/Madeira/WineProcessBridge.m	2026-11-29 03:29:06.431654843 +0000
++++ b/app/Madeira/WineProcessBridge.m	2026-11-29 03:29:06.483439443 +0000
+@@ -2483,6 +2483,7 @@
+                     "MADEIRA_DESKTOP",          /* the game's Directly / In the Wine desktop choice */
+                     "MADEIRA_FASTSYNC", "MADEIRA_FASTSYNC_SEM", "MADEIRA_CPU_COUNT", "DXMT_D9_ANISO_LIMIT",
+                     "FEX_X87REDUCEDPRECISION",   /* ml1184: the game's "Reduced-precision x87" */
++                    "MADEIRA_VDCFG_PATH",        /* unity-vdcfg: set from the launch for a Unity player */
+                     "MADEIRA_DINPUT_PAD",        /* ml1240: the game's "XInput and DirectInput" */
+                     "MADEIRA_FEX_AVX",           /* ml1184: the game's "AVX and AVX2" */
+                     "MADEIRA_FRAMEGEN",          /* ml1184: the game's "Frame generation" */
+@@ -3344,6 +3345,7 @@
+         unsetenv("MADEIRA_FASTSYNC"); unsetenv("MADEIRA_FASTSYNC_SEM");
+         unsetenv("MADEIRA_CPU_COUNT"); unsetenv("DXMT_D9_ANISO_LIMIT");
+         unsetenv("FEX_X87REDUCEDPRECISION");   /* ml1184 */
++        unsetenv("MADEIRA_VDCFG_PATH");        /* unity-vdcfg */
+         unsetenv("MADEIRA_DINPUT_PAD");        /* ml1240 */
+         madeira_bepinex_restore();             /* [bepinex-auto] WINEDLLOVERRIDES as it was before this launch */
+         unsetenv("MADEIRA_BEPINEX_AUTO");      /* a game's own off line must not reach the next game */

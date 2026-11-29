@@ -1,0 +1,104 @@
+diff -ru a/tests/host/check-image-reload.py b/tests/host/check-image-reload.py
+--- a/tests/host/check-image-reload.py	2026-11-28 18:42:11.527668117 +0000
++++ b/tests/host/check-image-reload.py	2026-11-28 18:42:11.530080646 +0000
+@@ -73,7 +73,7 @@
+                  r'image_alloc \+ tramp_prealloc, ios_jit_current_peb\(\) \)\)', alloc), \
+     'in place only inside this process\'s own ledger record'
+ assert 'offset = (size_t)((char *)reload_jit - (char *)jit_rx_base);' in alloc
+-assert alloc.index('reload_jit = NULL;') < alloc.index('offset = ios_pool_alloc_range_tagged(')
++assert alloc.index('reload_jit = NULL;') < alloc.index('offset = ios_pool_alloc_range_vm(')
+ assert 'if (!reload_jit && offset != (size_t)-1 && data_delta)' in alloc, 'no second data-align shift'
+ 
+ # --- behaviour ----------------------------------------------------------------
+diff -ru a/tests/host/check-jit-mappings-2048.py b/tests/host/check-jit-mappings-2048.py
+--- a/tests/host/check-jit-mappings-2048.py	2026-11-28 18:42:11.527700484 +0000
++++ b/tests/host/check-jit-mappings-2048.py	2026-11-28 18:42:11.530116141 +0000
+@@ -67,7 +67,7 @@
+                  r'errno = ENOMEM;\s*return -1;\s*\}', body), 'refusal shape'
+ site = native.index('if (!ios_jit_mapping_has_room( image_base, image_size ))')
+ assert native.index('if (!ios_image_view_readable( image_base, image_size ))', site - 3000) < site
+-for later in ('offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);',
++for later in ('offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);',
+               'memcpy((char *)jit_rw_base + offset, image_base, image_size);',
+               'ios_jit_add_mapping(image_base, (char *)jit_rx_base + offset, image_size);'):
+     assert native.index(later, site) > site, later
+diff -ru a/tests/host/check-monitor-cadence.py b/tests/host/check-monitor-cadence.py
+--- a/tests/host/check-monitor-cadence.py	2026-11-28 18:42:11.527716724 +0000
++++ b/tests/host/check-monitor-cadence.py	2026-11-28 18:42:11.530134188 +0000
+@@ -27,6 +27,7 @@
+     return body[:body.index('\n}\n') + 3]
+ 
+ sweep = function(virt, 'static unsigned ios_warmer_sweep_cycles( void )')
++lean = function(virt, 'static int ios_lean_diag_virtual( void )')   # diag-quiet-defaults: the sweep asks it
+ name = function(srv, 'static void ios_xp_name_native( pthread_t pt, uint64_t tid )')
+ warmer = function(virt, 'static void *ios_pool_warmer_thread( void *arg )')
+ 
+@@ -44,7 +45,8 @@
+ {
+     va_list ap; va_start( ap, fmt ); vsnprintf( last, sizeof(last), fmt, ap ); va_end( ap ); lines++;
+ }
+-''' + sweep + name + r'''
++unsigned long long ios_last_footprint_mb;   /* 0: below the 2400 MB lean threshold */
++''' + lean + sweep + name + r'''
+ int main( int argc, char **argv )
+ {
+     unsigned want = (unsigned)atoi( argv[1] ), c, walks = 0, inventories = 0;
+diff -ru a/tests/host/check-pool-low-images.py b/tests/host/check-pool-low-images.py
+--- a/tests/host/check-pool-low-images.py	2026-11-28 18:42:11.527731284 +0000
++++ b/tests/host/check-pool-low-images.py	2026-11-28 18:42:11.530152708 +0000
+@@ -29,8 +29,10 @@
+     'static int ios_pool_best_fit(',
+     'static int ios_pool_keep_big(',
+     'static int ios_pool_free_put(',
++    'static __thread int ios_pool_under_vmutex;',   # pool-grace-no-sleep-locked: + ios_pool_grace_steps
+     'static size_t ios_pool_alloc_range_ex(',
+     'static size_t ios_pool_alloc_range_tagged(',
++    'static size_t ios_pool_alloc_range_vm(',   # pool-grace-no-sleep-locked: the image site calls it
+     'static size_t ios_pool_low_image_range(',
+     'static int ios_pool_ledger_holds(',
+     'static int ios_tail_carve_scan(',
+@@ -42,10 +44,10 @@
+ image_copy = source[source.index('size_t image_alloc = (image_size + page_size - 1)'):]
+ image_copy = image_copy[:image_copy.index('/* Copy ENTIRE PE image')]
+ assert image_copy.count('ios_pool_low_image_range( alloc_size )') == 1
+-allocation = ('offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);\n'
++allocation = ('offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag); /* ml-er5 */\n'
+               '                if (offset == (size_t)-1) offset = ios_pool_low_image_range( alloc_size );\n'
+               '                if (offset == (size_t)-1 && ios_pool_recycle_code_range( alloc_size ))\n'
+-              '                    offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);')
++              '                    offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag); /* ml-er5 */')
+ assert allocation in image_copy, 'the overflow runs only after normal image allocation fails'
+ assert source.count('ios_pool_low_image_range( alloc_size )') == 1, 'anonymous RWX must retain its old path'
+ assert source.count('ios_pool_recycle_code_range( alloc_size )') == 1, 'only the image failure path may transfer code ranges'
+diff -ru a/tests/host/check-pool-placement.py b/tests/host/check-pool-placement.py
+--- a/tests/host/check-pool-placement.py	2026-11-28 18:42:11.527754210 +0000
++++ b/tests/host/check-pool-placement.py	2026-11-28 18:42:11.530177353 +0000
+@@ -37,6 +37,7 @@
+     'static int ios_pool_low_take(',
+     'static int ios_pool_best_fit(',
+     'static int ios_pool_keep_big(',
++    'static __thread int ios_pool_under_vmutex;',   # pool-grace-no-sleep-locked: + ios_pool_grace_steps
+ ))
+ allocator = function('static size_t ios_pool_alloc_range_ex(')
+ tagged = function('static size_t ios_pool_alloc_range_tagged(')
+diff -ru a/tests/host/check-pool-tail-for-head.py b/tests/host/check-pool-tail-for-head.py
+--- a/tests/host/check-pool-tail-for-head.py	2026-11-28 18:42:11.527773431 +0000
++++ b/tests/host/check-pool-tail-for-head.py	2026-11-28 18:42:11.530200556 +0000
+@@ -63,13 +63,13 @@
+     assert need in src, need
+ 
+ # --- the two failure sites + the census -------------------------------------------
+-anon = src[src.index('size_t offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);'):]
++anon = src[src.index('size_t offset = ios_pool_alloc_range_vm(alloc_size, jit_pool_size - ios_jit_tail_reserved, 0);'):]
+ anon = anon[:anon.index('mprotect( base, size, PROT_READ );')]
+-assert anon.count('ios_pool_tail_for_head( alloc_size, "anon RWX" )') == 1 and anon.count('ios_pool_alloc_range(alloc_size') == 2
++assert anon.count('ios_pool_tail_for_head( alloc_size, "anon RWX" )') == 1 and anon.count('ios_pool_alloc_range_vm(alloc_size') == 2
+ assert anon.index('ios_tail_carve_census_once( "anon RWX", alloc_size )') < anon.index('ios_pool_tail_for_head(') < anon.index('EXHAUSTED (anon RWX)')
+-img_at = src.index('ios_pool_recycle_code_range( alloc_size ))\n                    offset = ios_pool_alloc_range_tagged')
++img_at = src.index('ios_pool_recycle_code_range( alloc_size ))\n                    offset = ios_pool_alloc_range_vm')
+ img = src[img_at:src.index('EXHAUSTED (image')]
+-assert img.count('ios_pool_tail_for_head( alloc_size, "image" )') == 1 and img.count('ios_pool_alloc_range_tagged(alloc_size') == 2
++assert img.count('ios_pool_tail_for_head( alloc_size, "image" )') == 1 and img.count('ios_pool_alloc_range_vm(alloc_size') == 2
+ assert img.index('ios_tail_carve_census_once( "image", alloc_size )') < img.index('ios_pool_tail_for_head(')
+ assert 'if (offset == (size_t)-1)\n                {\n                    /* pool-tail-for-head' in img
+ for need in ('__sync_lock_test_and_set( &done, 1 )', 'live=%u', 'free=%u', 'retired by an exited process', 'largest_free'):

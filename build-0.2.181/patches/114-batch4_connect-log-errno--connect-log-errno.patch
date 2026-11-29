@@ -1,0 +1,22 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 19:25:22.224676998 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 19:25:34.479638288 +0000
+@@ -5977,7 +5977,8 @@
+         else if (lstat( SOCKETNAME, &st ) == -1) /* check for an already existing socket */
+         {
+ #ifdef WINE_IOS
+-            wine_log_write("[Wine connect] socket lstat failed: %{public}s", strerror(errno));
++            /* ml-erE317: %s, not os_log's %{public}s: wine_log_write is vsnprintf (:60-66) */
++            wine_log_write("[Wine connect] socket lstat failed: %s", strerror(errno));
+ #endif
+             if (errno != ENOENT) fatal_perror( "lstat %s/%s", server_dir, SOCKETNAME );
+             start_server( TRACE_ON(server) );
+@@ -6018,7 +6019,7 @@
+             return s;
+         }
+ #ifdef WINE_IOS
+-        wine_log_write("[Wine connect] connect failed: %{public}s", strerror(errno));
++        wine_log_write("[Wine connect] connect failed: %s", strerror(errno));   /* ml-erE317 */
+ #endif
+         close( s );
+     }

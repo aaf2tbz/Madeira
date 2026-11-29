@@ -1,0 +1,258 @@
+diff -ru a/dxmt/src/d3d11/d3d11_context_impl.cpp b/dxmt/src/d3d11/d3d11_context_impl.cpp
+--- a/dxmt/src/d3d11/d3d11_context_impl.cpp	2026-11-28 18:36:53.146017995 +0000
++++ b/dxmt/src/d3d11/d3d11_context_impl.cpp	2026-11-28 18:36:53.147928946 +0000
+@@ -6057,7 +6057,7 @@
+       info.requires_synchronous_initialization = true;
+       scaler_entry.scaler = new TemporalScaler(ctx_->device->GetMTLDevice(), info);
+       if (pDesc->MotionVectorInDisplayRes) {
+-        WMTTextureInfo tex_info;
++        WMTTextureInfo tex_info = {};
+         tex_info.width = scaler_entry.input_width;
+         tex_info.height = scaler_entry.input_height;
+         tex_info.depth = 1;
+diff -ru a/dxmt/src/d3d11/d3d11_resource_staging.cpp b/dxmt/src/d3d11/d3d11_resource_staging.cpp
+--- a/dxmt/src/d3d11/d3d11_resource_staging.cpp	2026-11-28 18:36:53.129151119 +0000
++++ b/dxmt/src/d3d11/d3d11_resource_staging.cpp	2026-11-28 18:36:53.130918556 +0000
+@@ -122,7 +122,7 @@
+                                      typename tag::COM_IMPL **ppTexture) {
+   auto metal = pDevice->GetMTLDevice();
+   typename tag::DESC1 finalDesc;
+-  WMTTextureInfo texDesc; // unused
++  WMTTextureInfo texDesc = {}; // unused
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &texDesc))) {
+     return E_INVALIDARG;
+   }
+diff -ru a/dxmt/src/d3d11/d3d11_texture_device.cpp b/dxmt/src/d3d11/d3d11_texture_device.cpp
+--- a/dxmt/src/d3d11/d3d11_texture_device.cpp	2026-11-28 18:36:53.137569834 +0000
++++ b/dxmt/src/d3d11/d3d11_texture_device.cpp	2026-11-28 18:36:53.139416527 +0000
+@@ -646,7 +646,7 @@
+                                     const typename tag::DESC1 *pDesc,
+                                     const D3D11_SUBRESOURCE_DATA *pInitialData,
+                                     typename tag::COM_IMPL **ppTexture) {
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   typename tag::DESC1 finalDesc;
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+     return E_INVALIDARG;
+@@ -897,7 +897,7 @@
+     MTLD3D11Device *pDevice, const typename tag::DESC1 *pDescUnchecked, mach_port_t MachPort,
+     D3DKMT_HANDLE hSharedKeyedMutex, REFIID riid, void **ppTexture
+ ) {
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   typename tag::DESC1 finalDesc;
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDescUnchecked, &finalDesc, &info)))
+     return E_INVALIDARG;
+diff -ru a/dxmt/src/d3d11/d3d11_texture_dynamic.cpp b/dxmt/src/d3d11/d3d11_texture_dynamic.cpp
+--- a/dxmt/src/d3d11/d3d11_texture_dynamic.cpp	2026-11-28 18:36:53.155532037 +0000
++++ b/dxmt/src/d3d11/d3d11_texture_dynamic.cpp	2026-11-28 18:36:53.157150710 +0000
+@@ -116,7 +116,7 @@
+                                     const typename tag::DESC1 *pDesc,
+                                     const D3D11_SUBRESOURCE_DATA *pInitialData,
+                                     typename tag::COM_IMPL **ppTexture) {
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   typename tag::DESC1 finalDesc;
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+     return E_INVALIDARG;
+diff -ru a/dxmt/src/d3d11/d3d11_texture_linear.cpp b/dxmt/src/d3d11/d3d11_texture_linear.cpp
+--- a/dxmt/src/d3d11/d3d11_texture_linear.cpp	2026-11-28 18:36:53.163515255 +0000
++++ b/dxmt/src/d3d11/d3d11_texture_linear.cpp	2026-11-28 18:36:53.165105048 +0000
+@@ -196,7 +196,7 @@
+   if (format.PixelFormat == WMTPixelFormatInvalid) {
+     return E_FAIL;
+   }
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   D3D11_TEXTURE2D_DESC1 finalDesc;
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+     return E_INVALIDARG;
+@@ -233,7 +233,7 @@
+   if (format.PixelFormat == WMTPixelFormatInvalid) {
+     return E_FAIL;
+   }
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   D3D11_TEXTURE1D_DESC finalDesc;
+   if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+     return E_INVALIDARG;
+diff -ru a/dxmt/src/d3d12/d3d12_command_allocator.cpp b/dxmt/src/d3d12/d3d12_command_allocator.cpp
+--- a/dxmt/src/d3d12/d3d12_command_allocator.cpp	2026-11-28 18:36:53.111389531 +0000
++++ b/dxmt/src/d3d12/d3d12_command_allocator.cpp	2026-11-28 18:36:53.113113393 +0000
+@@ -64,7 +64,7 @@
+     return E_OUTOFMEMORY;
+   gpu_heap_offset_ = 0;
+ 
+-  WMTBufferInfo buffer_info;
++  WMTBufferInfo buffer_info = {};
+   buffer_info.memory.set(gpu_heap_);
+   buffer_info.length = kGPUHeapSize;
+   buffer_info.options = WMTResourceHazardTrackingModeUntracked;
+diff -ru a/dxmt/src/d3d12/d3d12_device.cpp b/dxmt/src/d3d12/d3d12_device.cpp
+--- a/dxmt/src/d3d12/d3d12_device.cpp	2026-11-28 18:36:53.102110219 +0000
++++ b/dxmt/src/d3d12/d3d12_device.cpp	2026-11-28 18:36:53.104213397 +0000
+@@ -1174,7 +1174,7 @@
+         auto size_and_align = GetMTLDevice().heapBufferSizeAndAlign(desc->Width, {});
+         resource_info.SizeInBytes = size_and_align.size;
+       } else {
+-        WMTTextureInfo texture_info;
++        WMTTextureInfo texture_info = {};
+         if (FAILED(PopulateWMTTextureInfo(GetMTLDevice(), texture_info, *desc))) {
+           DEBUG("GetResourceAllocationInfo: invalid texture descriptor\n");
+           goto invalid;
+diff -ru a/dxmt/src/d3d12/d3d12_texture.cpp b/dxmt/src/d3d12/d3d12_texture.cpp
+--- a/dxmt/src/d3d12/d3d12_texture.cpp	2026-11-28 18:36:53.119918908 +0000
++++ b/dxmt/src/d3d12/d3d12_texture.cpp	2026-11-28 18:36:53.120704445 +0000
+@@ -198,7 +198,7 @@
+       break;
+     }
+ 
+-    WMTTextureInfo texture_info;
++    WMTTextureInfo texture_info = {};
+     HRESULT hr = PopulateWMTTextureInfo(device_->GetMTLDevice(), texture_info, desc_);
+     if (FAILED(hr))
+       return hr;
+diff -ru a/dxmt/src/dxmt/dxmt_buffer.cpp b/dxmt/src/dxmt/dxmt_buffer.cpp
+--- a/dxmt/src/dxmt/dxmt_buffer.cpp	2026-11-28 18:36:53.031120558 +0000
++++ b/dxmt/src/dxmt/dxmt_buffer.cpp	2026-11-28 18:36:53.032851156 +0000
+@@ -158,7 +158,7 @@
+     assert(texel_size);
+     assert(!(allocation->suballocation_size_ & (texel_size - 1)));
+     auto total_length = allocation->suballocation_size_ * allocation->suballocation_count_;
+-    WMTTextureInfo info;
++    WMTTextureInfo info = {};
+     info.type = WMTTextureTypeTextureBuffer;
+     info.width = total_length / (uint64_t)texel_size;
+     info.height = 1;
+@@ -246,7 +246,7 @@
+   if (!flags.test(BufferAllocationFlag::CpuInvisible))
+     flags.set(BufferAllocationFlag::CpuPlaced);
+ #endif
+-  WMTBufferInfo info;
++  WMTBufferInfo info = {};
+   info.memory.set(0);
+   info.length = length_;
+   info.options = options;
+@@ -270,7 +270,7 @@
+   if (flags.test(BufferAllocationFlag::GpuManaged)) {
+     options |= WMTResourceStorageModeManaged;
+   }
+-  WMTBufferInfo info;
++  WMTBufferInfo info = {};
+   info.memory.set(0);
+   info.length = length_;
+   info.options = options;
+diff -ru a/dxmt/src/dxmt/dxmt_buffer.hpp b/dxmt/src/dxmt/dxmt_buffer.hpp
+--- a/dxmt/src/dxmt/dxmt_buffer.hpp	2026-11-28 18:36:53.048519808 +0000
++++ b/dxmt/src/dxmt/dxmt_buffer.hpp	2026-11-28 18:36:53.049757437 +0000
+@@ -173,7 +173,7 @@
+   BufferAllocation(BufferAllocation &&) = delete;
+ 
+   WMT::Reference<WMT::Buffer> obj_;
+-  WMTBufferInfo info_;
++  WMTBufferInfo info_ = {};
+   uint32_t version_ = 0;
+   Flags<BufferAllocationFlag> flags_;
+   small_vector<std::unique_ptr<BufferView>, 1> cached_view_;
+diff -ru a/dxmt/src/dxmt/dxmt_context.hpp b/dxmt/src/dxmt/dxmt_context.hpp
+--- a/dxmt/src/dxmt/dxmt_context.hpp	2026-11-28 18:36:53.074907651 +0000
++++ b/dxmt/src/dxmt/dxmt_context.hpp	2026-11-28 18:36:53.076447743 +0000
+@@ -1044,7 +1044,7 @@
+   WMTSamplerInfo dummy_sampler_info_;
+   WMT::Reference<WMT::Buffer> dummy_cbuffer_;
+   void *dummy_cbuffer_host_;
+-  WMTBufferInfo dummy_cbuffer_info_;
++  WMTBufferInfo dummy_cbuffer_info_ = {};
+ 
+   EncoderData encoder_head = {EncoderType::Null, nullptr, ~0ull};
+   EncoderData *encoder_last = &encoder_head;
+diff -ru a/dxmt/src/dxmt/dxmt_occlusion_query.hpp b/dxmt/src/dxmt/dxmt_occlusion_query.hpp
+--- a/dxmt/src/dxmt/dxmt_occlusion_query.hpp	2026-11-28 18:36:53.023012996 +0000
++++ b/dxmt/src/dxmt/dxmt_occlusion_query.hpp	2026-11-28 18:36:53.024651927 +0000
+@@ -215,7 +215,7 @@
+   uint64_t seq_id;
+   uint64_t num_results;
+   std::vector<Rc<VisibilityResultQuery>> queries;
+-  WMTBufferInfo visibility_result_heap_info;
++  WMTBufferInfo visibility_result_heap_info = {};
+   WMT::Reference<WMT::Buffer> visibility_result_heap;
+ };
+ 
+diff -ru a/dxmt/src/dxmt/dxmt_presenter.cpp b/dxmt/src/dxmt/dxmt_presenter.cpp
+--- a/dxmt/src/dxmt/dxmt_presenter.cpp	2026-11-28 18:36:53.056939260 +0000
++++ b/dxmt/src/dxmt/dxmt_presenter.cpp	2026-11-28 18:36:53.059101401 +0000
+@@ -21,7 +21,7 @@
+   layer_props_.framebuffer_only = false; // how strangely setting it true results in worse performance
+   layer_props_.contents_scale = layer_props_.contents_scale * scale_factor;
+ 
+-  WMTTextureInfo texture_info;
++  WMTTextureInfo texture_info = {};
+   texture_info.type = WMTTextureType2D;
+   texture_info.pixel_format = WMTPixelFormatRGBA32Float;
+   texture_info.usage = WMTTextureUsageShaderRead;
+diff -ru a/dxmt/src/dxmt/dxmt_resource_initializer.cpp b/dxmt/src/dxmt/dxmt_resource_initializer.cpp
+--- a/dxmt/src/dxmt/dxmt_resource_initializer.cpp	2026-11-28 18:36:53.083967477 +0000
++++ b/dxmt/src/dxmt/dxmt_resource_initializer.cpp	2026-11-28 18:36:53.085588740 +0000
+@@ -849,7 +849,7 @@
+       while (length < size)
+         length <<= 1;
+     }
+-    WMTBufferInfo buffer_info;
++    WMTBufferInfo buffer_info = {};
+     buffer_info.gpu_address = 0;
+     buffer_info.length = length;
+     buffer_info.memory.set(nullptr);
+diff -ru a/dxmt/src/dxmt/dxmt_ring_bump_allocator.hpp b/dxmt/src/dxmt/dxmt_ring_bump_allocator.hpp
+--- a/dxmt/src/dxmt/dxmt_ring_bump_allocator.hpp	2026-11-28 18:36:53.092683912 +0000
++++ b/dxmt/src/dxmt/dxmt_ring_bump_allocator.hpp	2026-11-28 18:36:53.092704443 +0000
+@@ -267,7 +267,7 @@
+ 
+ private:
+   WMT::Device device_;
+-  WMTBufferInfo buffer_info_;
++  WMTBufferInfo buffer_info_ = {};
+ };
+ 
+ class StagingBufferBlockAllocator {
+@@ -352,7 +352,7 @@
+     placed = true;
+ #endif
+     block.mapped_address = placed ? malloc(block_size) : nullptr;
+-    WMTBufferInfo info;
++    WMTBufferInfo info = {};
+     info.options = buffer_info_;
+     info.memory.set(block.mapped_address);
+     info.length = block_size;
+diff -ru a/dxmt/src/dxmt/dxmt_texture.cpp b/dxmt/src/dxmt/dxmt_texture.cpp
+--- a/dxmt/src/dxmt/dxmt_texture.cpp	2026-11-28 18:36:53.040245958 +0000
++++ b/dxmt/src/dxmt/dxmt_texture.cpp	2026-11-28 18:36:53.041893861 +0000
+@@ -209,7 +209,7 @@
+   }
+   info.options = options;
+   if (bytes_per_image_) {
+-    WMTBufferInfo buffer_info;
++    WMTBufferInfo buffer_info = {};
+     buffer_info.length = bytes_per_image_;
+     buffer_info.options = options;
+     buffer_info.memory.set(nullptr);
+@@ -253,7 +253,7 @@
+ Rc<TextureAllocation>
+ Texture::import(mach_port_t mach_port) {
+   Flags<TextureAllocationFlag> flags;
+-  WMTTextureInfo info;
++  WMTTextureInfo info = {};
+   info.mach_port = mach_port;
+   auto texture = device_.newSharedTexture(info);
+   // now allocation's info is populated
+diff -ru a/dxmt/src/dxmt/dxmt_texture.hpp b/dxmt/src/dxmt/dxmt_texture.hpp
+--- a/dxmt/src/dxmt/dxmt_texture.hpp	2026-11-28 18:36:53.066498430 +0000
++++ b/dxmt/src/dxmt/dxmt_texture.hpp	2026-11-28 18:36:53.068056368 +0000
+@@ -379,7 +379,7 @@
+ private:
+   void prepareAllocationViews(TextureAllocation* allocation);
+ 
+-  WMTTextureInfo info_;
++  WMTTextureInfo info_ = {};
+   uint32_t mip_bias_ = 0;          /* ml745, see mipBias() */
+   std::atomic<uint32_t> lost_levels_{0}; /* ml1252, see lostLevels() */
+   std::atomic<uint32_t> level_gen_[16] = {}; /* ml1256, see levelGen() */

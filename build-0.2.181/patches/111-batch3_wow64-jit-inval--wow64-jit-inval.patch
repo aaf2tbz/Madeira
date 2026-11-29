@@ -1,0 +1,32 @@
+diff -r -U2 a/FEX/Source/Windows/WOW64/Module.cpp b/FEX/Source/Windows/WOW64/Module.cpp
+--- a/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:53:52.639137090 +0000
++++ b/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:54:38.615076742 +0000
+@@ -106,4 +106,7 @@
+ extern "C" uint32_t IosTebTsdOffset;
+ #endif
++// ml-erE013: jit-inval for the WOW64 module. FEXCore's switch (Core.cpp, 0 = old behaviour); this module
++// sets it in BTCpuProcessInit and InvalidateGuestCodeRange reads it for the NoFilter half.
++extern "C" uint32_t FEX_MadeiraJitInvalCheck;
+ 
+ /* MADEIRA ml800: report-then-die for BTCpuProcessInit.
+@@ -1050,5 +1053,6 @@
+ 
+   void InvalidateGuestCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) override {
+-    InvalidationTracker->InvalidateAlignedInterval(GuestWindow::ToHost(Start), Length, false);
++    // ml-erE013: with MADEIRA_WOW_JIT_INVAL=1, a removal FEXCore asked for is never filtered (as ARM64EC).
++    InvalidationTracker->InvalidateAlignedInterval(GuestWindow::ToHost(Start), Length, false, FEX_MadeiraJitInvalCheck != 0);
+   }
+ 
+@@ -1496,4 +1500,12 @@
+ 
+   CPUFeatures.emplace(*CTX);
++  {
++    // ml-erE013: the ARM64EC jit-inval pair (no code check on an instruction that failed to decode, and an
++    // unfiltered removal when FEXCore asks for one) for 32-bit code. Default OFF for the first test:
++    // MADEIRA_WOW_JIT_INVAL=1 turns it on; unset or "0" keeps the old behaviour. Set before guest code runs.
++    const char* JitInval = getenv("MADEIRA_WOW_JIT_INVAL");
++    FEX_MadeiraJitInvalCheck = (JitInval && JitInval[0] == '1' && JitInval[1] == '\0') ? 1 : 0;
++    LogMan::Msg::EFmt("[jit-inval] ml-erE013 xtajit {}", FEX_MadeiraJitInvalCheck ? "on (MADEIRA_WOW_JIT_INVAL=1)" : "off");
++  }
+ 
+   // Allocate the syscall/unixcall trampolines in the lower 2GB of the address space

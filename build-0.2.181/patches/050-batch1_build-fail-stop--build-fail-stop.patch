@@ -1,0 +1,166 @@
+diff -ru a/build/dxmt-ios/build.sh b/build/dxmt-ios/build.sh
+--- a/build/dxmt-ios/build.sh	2026-11-28 18:01:37.288634202 +0000
++++ b/build/dxmt-ios/build.sh	2026-11-28 18:03:29.223332876 +0000
+@@ -18,6 +18,13 @@
+ OUT_LIB="$BUILD_DIR/libdxmt_unix.a"
+ 
+ mkdir -p "$OBJ_DIR"
++# ml-er1: the archives take every obj/*.o, so a full build starts from an empty
++# obj/ (no object of a removed source, or of the D3D12 service when it is not
++# built, is archived again). MADEIRA_ONLY=<name> recompiles one object on top
++# of the previous build's objects, so it keeps them.
++if [ -z "${MADEIRA_ONLY:-}" ]; then
++    rm -f "$OBJ_DIR"/*.o "$OBJ_DIR"/*.err
++fi
+ 
+ COMMON_FLAGS="-arch arm64 -isysroot $SDK -miphoneos-version-min=18.0 -fblocks -O2"
+ INCLUDES="-I$DXMT_ROOT/include -I$DXMT_ROOT/libs -I$DXMT_SRC/winemetal -I$DXMT_SRC/airconv"
+@@ -355,16 +362,35 @@
+ 
+ echo ""
+ echo "=== Archiving libdxmt_unix.a ==="
++# ml-er1: `ar rcs` into an existing archive keeps members it is not given; a
++# fresh archive does not. The old member list drives the in-place path below.
++OLD_MEMBERS=""
++if [ -f "$OUT_LIB" ]; then OLD_MEMBERS=$(xcrun -sdk iphoneos ar t "$OUT_LIB" | grep '\.o$' || true); fi
++rm -f "$OUT_LIB"
+ xcrun -sdk iphoneos ar rcs "$OUT_LIB" "$OBJ_DIR"/*.o
+ echo "Built: $OUT_LIB ($(wc -c < "$OUT_LIB" | tr -d ' ') bytes)"
+ 
+ # The app links libdxmt_combined.a (this unix side merged with the LLVM archives
+ # airconv needs), NOT libdxmt_unix.a. Refreshing only the latter is how a change
+ # here reaches nothing: the app would keep linking the previous objects and the
+-# build would look clean. Replace our members in place and re-index.
++# build would look clean.
++# ml-er1: when the LLVM archives are here, build it fresh every time (as for a
++# first build), so no old member survives. Without them, update it in place as
++# before, but first delete our members that this build no longer has.
+ COMBINED="$BUILD_DIR/libdxmt_combined.a"
+-if [ -f "$COMBINED" ]; then
+-    echo "=== Refreshing libdxmt_combined.a ==="
++LLVM_ARCHIVES=("$LLVM_BUILD"/lib/libLLVM*.a)
++if [ -f "$COMBINED" ] && [ -f "${LLVM_ARCHIVES[0]}" ]; then
++    echo "=== Rebuilding libdxmt_combined.a ==="
++    rm -f "$COMBINED"
++    xcrun -sdk iphoneos libtool -static -o "$COMBINED" "$OUT_LIB" "${LLVM_ARCHIVES[@]}"
++    echo "Rebuilt: $COMBINED ($(wc -c < "$COMBINED" | tr -d ' ') bytes)"
++    APP_COPY="$REPO_ROOT/app/Madeira/libdxmt_combined.a"
++    if [ -f "$APP_COPY" ]; then cp "$COMBINED" "$APP_COPY"; echo "Staged: $APP_COPY"; fi
++elif [ -f "$COMBINED" ]; then
++    echo "=== Refreshing libdxmt_combined.a (no LLVM archives here) ==="
++    for m in $OLD_MEMBERS; do
++        [ -f "$OBJ_DIR/$m" ] || xcrun -sdk iphoneos ar d "$COMBINED" "$m" 2>/dev/null || true
++    done
+     xcrun -sdk iphoneos ar r "$COMBINED" "$OBJ_DIR"/*.o
+     xcrun -sdk iphoneos ranlib "$COMBINED"
+     echo "Refreshed: $COMBINED ($(wc -c < "$COMBINED" | tr -d ' ') bytes)"
+@@ -372,7 +398,6 @@
+     if [ -f "$APP_COPY" ]; then cp "$COMBINED" "$APP_COPY"; echo "Staged: $APP_COPY"; fi
+ else
+     echo "=== Creating libdxmt_combined.a ==="
+-    LLVM_ARCHIVES=("$LLVM_BUILD"/lib/libLLVM*.a)
+     [ -f "${LLVM_ARCHIVES[0]}" ] || { echo "ERROR: build the iOS LLVM libraries first"; exit 1; }
+     xcrun -sdk iphoneos libtool -static -o "$COMBINED" "$OUT_LIB" "${LLVM_ARCHIVES[@]}"
+     cp "$COMBINED" "$REPO_ROOT/app/Madeira/libdxmt_combined.a"
+diff -ru a/build/ntdll-unix/build.sh b/build/ntdll-unix/build.sh
+--- a/build/ntdll-unix/build.sh	2026-11-28 18:01:37.285797202 +0000
++++ b/build/ntdll-unix/build.sh	2026-11-28 18:03:16.444882428 +0000
+@@ -10,6 +10,10 @@
+ APP_LIB="$REPO_ROOT/app/Madeira/libntdll_unix.a"
+ 
+ mkdir -p "$OBJ_DIR"
++# ml-er1: start from an empty obj/. Every object the archive below lists is
++# compiled again in this run, so an old one can no longer stand in for a file
++# that failed, and a fresh archive drops members of sources that are gone.
++rm -f "$OBJ_DIR"/*.o "$OBJ_DIR"/*.err "$OBJ_DIR/libntdll_unix.a"
+ 
+ # Optional Vulkan route; do not change the normal native build.
+ VULKAN_FLAGS=()
+@@ -315,6 +319,12 @@
+ if [ -n "$FAILED_FILES" ]; then
+     echo "Failed:$FAILED_FILES"
+ fi
++# ml-er1: a failed file must stop the build, not ship without its object.
++if [ $FAILED -gt 0 ]; then
++    echo ""
++    echo "(not linking — errors in $OBJ_DIR/<name>.err)"
++    exit 1
++fi
+ 
+ echo ""
+ echo "=== Building libntdll_unix.a ==="
+diff -ru a/build/win32u-unix/build.sh b/build/win32u-unix/build.sh
+--- a/build/win32u-unix/build.sh	2026-11-28 18:01:37.294464385 +0000
++++ b/build/win32u-unix/build.sh	2026-11-28 18:03:16.445488035 +0000
+@@ -18,6 +18,9 @@
+ APP_LIB="$REPO_ROOT/app/Madeira/libwin32u_unix.a"
+ 
+ mkdir -p "$OBJ_DIR"
++# ml-er1: the archive takes every obj/*.o, so start from an empty obj/: an
++# object left by a source that was removed or renamed is not archived again.
++rm -f "$OBJ_DIR"/*.o "$OBJ_DIR"/*.err
+ 
+ # Optional Vulkan route; do not change the normal native build.
+ VULKAN_FLAGS=()
+diff -ru a/build/wineserver/build.sh b/build/wineserver/build.sh
+--- a/build/wineserver/build.sh	2026-11-28 18:01:37.291629191 +0000
++++ b/build/wineserver/build.sh	2026-11-28 18:03:40.318869620 +0000
+@@ -121,28 +121,39 @@
+     "storage_device_ios:storage_device_ios.c:storage_device_ios.o"
+ )
+ 
++# ml-er1: the base archive is reused only while it was built from this wine
++# tree: its stamp is a hash of wine/VERSION, the server sources and headers and
++# the protocol header. A missing or different stamp (for example after a Wine
++# update) rebuilds the base from source. The app's copy is never used as a base:
++# nothing records which wine tree it came from.
++BASE_STAMP_FILE="$OBJ_DIR/libwineserver.base-stamp"
++BASE_STAMP=$(cat "$WINE_SRC/VERSION" "$WINE_SRC"/server/*.c "$WINE_SRC"/server/*.h \
++    "$WINE_SRC/include/wine/server_protocol.h" "$BUILD_DIR/config_ios.h" | shasum -a 256 | cut -c1-64)
++if [ -f "$OBJ_DIR/libwineserver.a" ] && [ "$(cat "$BASE_STAMP_FILE" 2>/dev/null)" != "$BASE_STAMP" ]; then
++    echo "=== wineserver base archive is not from this wine tree: rebuilding it ==="
++    rm -f "$OBJ_DIR/libwineserver.a"
++fi
++
+ # A clean checkout has no base archive. Compile the unchanged server sources
+ # with the same iOS flags; the replacements below supply the patched sources.
+ if [ ! -f "$OBJ_DIR/libwineserver.a" ]; then
+-    if [ -f "$APP_LIB" ]; then
+-        cp "$APP_LIB" "$OBJ_DIR/libwineserver.a"
+-    else
+-        [ "${1:-all}" = all ] || { echo "ERROR: build all sources first (run without arguments)"; exit 1; }
+-        echo "=== Building wineserver base from source ==="
+-        BASE_OBJECTS=()
+-        while read -r file; do
+-            name="${file%.c}"
+-            replaced=0
+-            for entry in "${PATCHED_FILES[@]}"; do
+-                [ "${entry##*:}" != "$name.o" ] || replaced=1
+-            done
+-            [ "$replaced" = 0 ] || continue
+-            compile_one "$WINE_SRC/server/$file" "$name"
+-            BASE_OBJECTS+=("$OBJ_DIR/$name.o")
+-        done < <(sed -nE 's/^[[:space:]]+([[:alnum:]_]+\.c)[[:space:]\\]*$/\1/p' "$WINE_SRC/server/Makefile.in")
+-        [ "${#BASE_OBJECTS[@]}" -gt 0 ] || { echo "ERROR: no Wine server sources found"; exit 1; }
+-        ar rcs "$OBJ_DIR/libwineserver.a" "${BASE_OBJECTS[@]}"
+-    fi
++    rm -f "$BASE_STAMP_FILE"
++    [ "${1:-all}" = all ] || { echo "ERROR: build all sources first (run without arguments)"; exit 1; }
++    echo "=== Building wineserver base from source ==="
++    BASE_OBJECTS=()
++    while read -r file; do
++        name="${file%.c}"
++        replaced=0
++        for entry in "${PATCHED_FILES[@]}"; do
++            [ "${entry##*:}" != "$name.o" ] || replaced=1
++        done
++        [ "$replaced" = 0 ] || continue
++        compile_one "$WINE_SRC/server/$file" "$name"
++        BASE_OBJECTS+=("$OBJ_DIR/$name.o")
++    done < <(sed -nE 's/^[[:space:]]+([[:alnum:]_]+\.c)[[:space:]\\]*$/\1/p' "$WINE_SRC/server/Makefile.in")
++    [ "${#BASE_OBJECTS[@]}" -gt 0 ] || { echo "ERROR: no Wine server sources found"; exit 1; }
++    ar rcs "$OBJ_DIR/libwineserver.a" "${BASE_OBJECTS[@]}"
++    echo "$BASE_STAMP" > "$BASE_STAMP_FILE"
+ fi
+ 
+ echo "=== Building kill wrapper (without kill macro) ==="

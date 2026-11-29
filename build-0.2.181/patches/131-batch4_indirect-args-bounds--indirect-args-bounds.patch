@@ -1,0 +1,42 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:22:11.444858777 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:22:24.710640253 +0000
+@@ -20427,6 +20427,15 @@
+  * has no count buffer: MaxCommandCount records are issued, and a record the
+  * GPU zeroed draws nothing. Signatures with root-constant/VBV/IBV changes per
+  * record are refused by name. */
++/* ml-erE219: env.MADEIRA_D3D12_INDIRECT_BOUNDS = 0 issues every record, in range or not, as before. Read once. */
++static int mad_ind_bounds_on(void) {
++    static int on = -1;
++    if (on < 0) {
++        char v[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_INDIRECT_BOUNDS", v, sizeof v);   /* 1/unset: records past the argument buffer's end are not issued; 0: as before */
++        on = (n == 1 && v[0] == '0') ? 0 : 1;
++    }
++    return on;
++}
+ static void STDMETHODCALLTYPE list_ExecuteIndirect(ID3D12GraphicsCommandList *This, ID3D12CommandSignature *sig,
+         UINT max_count, ID3D12Resource *args, UINT64 args_off, ID3D12Resource *count_buf, UINT64 count_off) {
+     struct mad_cmdsig *cs = (struct mad_cmdsig *)sig;
+@@ -20449,6 +20458,22 @@
+     if (count_buf && said_count++ < 1)
+         d3d12_log("[madeira-d3d12] ExecuteIndirect: count buffers are not honoured yet; issuing all %u records\n", max_count);
+     if (max_count > 8192) { if (said_big++ < 4) d3d12_log("[madeira-d3d12] ExecuteIndirect: %u records capped at 8192\n", max_count); max_count = 8192; }
++    if (mad_ind_bounds_on()) {   /* ml-erE219: replay steps off + k*stride with no size check; keep the records inside the buffer */
++        const struct mad_resource *ar = (const struct mad_resource *)args;
++        UINT64 rec = kind == MC_DRAW_INDIRECT ? 16 : kind == MC_DRAW_INDEXED_INDIRECT ? 20 : 12;
++        UINT64 stride = cs->desc.ByteStride ? cs->desc.ByteStride : rec;
++        UINT keep = max_count;
++        if (args_off > ar->size || ar->size - args_off < rec) keep = 0;
++        else if ((UINT64)(max_count - 1) * stride > ar->size - args_off - rec) keep = (UINT)((ar->size - args_off - rec) / stride + 1);
++        if (keep != max_count) {
++            static volatile LONG said_oob;
++            if (InterlockedIncrement(&said_oob) <= 4)
++                d3d12_log("[madeira-d3d12] ml-erE219 ExecuteIndirect: %u records of %llu bytes at offset %llu do not fit the %llu-byte argument buffer; issuing %u\n",
++                          max_count, (unsigned long long)stride, (unsigned long long)args_off, (unsigned long long)ar->size, keep);
++            if (!keep) return;
++            max_count = keep;
++        }
++    }
+     if (g_scbv_on > 0) mad_scbv_latch((struct mad_list *)This, kind == MC_DISPATCH_INDIRECT ? 1 : 0);   /* madeira-bcd static-cbv */
+     c = mad_list_push((struct mad_list *)This, kind);
+     if (!c) return;

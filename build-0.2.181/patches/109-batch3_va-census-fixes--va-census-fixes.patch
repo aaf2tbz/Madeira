@@ -1,0 +1,69 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:11.193541091 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:57:32.288383577 +0000
+@@ -1962,7 +1962,9 @@
+                 granted_bases[granted_n++] = (uint64_t)(uintptr_t)result;
+                 /* a guard-style reserve returns the FORBIDDEN ZONE base; PA
+                  * records the pool proper, 64KB higher. Look for both. */
+-                if (granted_n < 8 && (size & 0xffff) == 0x10000 - 0)
++                /* ml-erE022: was (size & 0xffff) == 0x10000, never true; a guard-style reserve is
++                 * whole MBs plus the 64 KB zone (logs show size=0x400010000) */
++                if (granted_n < 8 && (size & 0xfffff) == 0x10000)
+                     granted_bases[granted_n++] = (uint64_t)(uintptr_t)result + 0x10000;
+             } }
+     if (st && granted_n && !owner_searched)
+@@ -2704,7 +2706,7 @@
+                      (unsigned long long)addr, (unsigned long long)(size >> 20),
+                      info.protection, info.max_protection, info.user_tag,
+                      info.share_mode,
+-                     (unsigned)(((unsigned long long)info.pages_resident * 4096) >> 20),
++                     (unsigned)(((unsigned long long)info.pages_resident << 14) >> 20),   /* ml-erE019: 16 KB pages, as the other walks here */
+                      depth ? " (submap)" : "" );
+             shown++;
+         }
+@@ -5461,7 +5463,26 @@
+         }
+         idx = ios_jit_anon_alias_count;
+     }
+-    ios_jit_anon_aliases[idx].user_va_end = (uintptr_t)user_va + size;
++    /* ml-erE021: an ml625 REPLACE reuses a LIVE slot. It was counted as a reclaimed tombstone
++     * and a new live slot, so live/tombstones in the census and FULL lines grew on every
++     * replace. And the end was written before the key: a lock-free lookup could match the
++     * old user_va (a replace) or user_va 0 (a retired slot: any address below the end) with
++     * the new end. A live slot now closes its range first (end 0 matches nothing, the order
++     * the retire paths use) and the end is written last, after the key.
++     * env.MADEIRA_ALIAS_REPLACE_ORDER = 0 keeps the old write order (read once). */
++    const int was_live = idx < ios_jit_anon_alias_count && ios_jit_anon_aliases[idx].user_va;
++    static int end_last = -1;
++    if (end_last < 0)
++    {
++        const char *e = getenv( "MADEIRA_ALIAS_REPLACE_ORDER" );
++        end_last = !(e && !strcmp( e, "0" ));
++    }
++    if (end_last && was_live)
++    {
++        ios_jit_anon_aliases[idx].user_va_end = 0;
++        __sync_synchronize();
++    }
++    if (!end_last) ios_jit_anon_aliases[idx].user_va_end = (uintptr_t)user_va + size;
+     ios_jit_anon_aliases[idx].jit_rw_alias = (uintptr_t)jit_rw_alias;
+     ios_jit_anon_aliases[idx].jit_rx_alias = 0;  /* set via _set_rx */
+     __sync_synchronize();
+@@ -5470,10 +5491,15 @@
+     if (ios_jit_anon_aliases[idx].user_va && ios_jit_anon_aliases[idx].user_va != (uintptr_t)user_va)
+         ios_mono_alias_retire( ios_jit_anon_aliases[idx].user_va );
+     ios_jit_anon_aliases[idx].user_va = (uintptr_t)user_va;
++    if (end_last)
++    {
++        __sync_synchronize();
++        ios_jit_anon_aliases[idx].user_va_end = (uintptr_t)user_va + size;   /* ml-erE021: end last */
++    }
+     ios_mono_alias_publish( (uintptr_t)user_va, (uintptr_t)jit_rw_alias, size );
+     if (idx == ios_jit_anon_alias_count) ios_jit_anon_alias_count = idx + 1;
+-    else ios_jit_anon_alias_tombstones++;   /* reclaimed a retired slot */
+-    if (++ios_jit_anon_alias_live > ios_jit_anon_alias_hiwater)
++    else if (!was_live) ios_jit_anon_alias_tombstones++;   /* reclaimed a retired slot; ml-erE021: not a replace */
++    if (!was_live && ++ios_jit_anon_alias_live > ios_jit_anon_alias_hiwater)   /* ml-erE021: a replace adds no live slot */
+         ios_jit_anon_alias_hiwater = ios_jit_anon_alias_live;
+     {
+         /* Periodic census so the ceiling is never a surprise again. */

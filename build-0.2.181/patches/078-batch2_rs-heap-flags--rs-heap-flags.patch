@@ -1,0 +1,91 @@
+diff -ru a/madeira-d3d12/src/madeira_ir_abi.h b/madeira-d3d12/src/madeira_ir_abi.h
+--- a/madeira-d3d12/src/madeira_ir_abi.h	2026-11-28 18:31:10.089294445 +0000
++++ b/madeira-d3d12/src/madeira_ir_abi.h	2026-11-28 18:34:23.256344058 +0000
+@@ -166,7 +166,7 @@
+     uint64_t num_params;        /* in */
+     uint64_t ranges;            /* in: const struct madeira_ir_root_range * */
+     uint64_t num_ranges;        /* in */
+-    uint64_t root_flags;        /* in: reserved, must be 0 */
++    uint64_t root_flags;        /* in: D3D12 root-signature flags; only 0x400 / 0x800 (heap directly indexed) are sent and read (ml-erE056) */
+ 
+     uint32_t target_os;         /* in: madeira_ir_os */
+     uint32_t gpu_family;        /* in: IRGPUFamily, chosen from the real device */
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:31:10.043234107 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:34:23.249015573 +0000
+@@ -1309,6 +1309,7 @@
+      * MAD_SCBV_MAX_EXT (else 0: the table is not copied) */
+     UINT8 scbv_n[MAD_ROOT_PARAM_MAX], scbv_vol[MAD_ROOT_PARAM_MAX];
+     UINT16 scbv_off[MAD_ROOT_PARAM_MAX][8], scbv_ext[MAD_ROOT_PARAM_MAX];
++    UINT32 root_flags;   /* ml-erE056: the blob's CBV_SRV_UAV / SAMPLER_HEAP_DIRECTLY_INDEXED bits (0x400 / 0x800), for the converter */
+ };
+ #define MAD_SCBV_MAX_EXT 64u
+ struct mad_pso {
+@@ -15683,6 +15684,22 @@
+         return E_NOTIMPL;
+     }
+     UINT32 soff = rs_rd(p, n, 16, &bad);
++    /* ml-erE056: RTS0 offset 20 is the root-signature flags word. The two
++     * SM 6.6 bits (CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED 0x400, SAMPLER_HEAP_DIRECTLY_INDEXED
++     * 0x800: ResourceDescriptorHeap[] / SamplerDescriptorHeap[]) were never read, so
++     * Metal Shader Converter got a root signature without them. Its own read flag:
++     * a blob too short for the word is not refused, as before.
++     * env.MADEIRA_D3D12_RS_HEAP_FLAGS = 0 passes no flags, as before. */
++    UINT32 rsflags;
++    {
++        static int on = -1; int bad_f = 0;
++        if (on < 0) {
++            char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RS_HEAP_FLAGS", e, sizeof e);   /* 1/unset: the heap-indexing flags reach the converter; 0: no flags, as before */
++            on = (ne == 1 && e[0] == '0') ? 0 : 1;
++        }
++        rsflags = rs_rd(p, n, 20, &bad_f);
++        rsflags = (on && !bad_f) ? (rsflags & 0xC00u) : 0;
++    }
+     if (nsampler > 32) {
+         d3d12_log("[madeira-d3d12] CreateRootSignature: %u static samplers exceeds the 32 this build handles\n", nsampler);
+         return E_NOTIMPL;
+@@ -15724,6 +15741,7 @@
+     r->vtbl = &g_rootsig_vtbl; r->refs = 1; r->iid = &IID_ID3D12RootSignature; r->name = "RootSignature";
+     r->ranges = total_ranges ? (struct madeira_ir_root_range *)((char *)r + sizeof *r) : NULL;
+     r->nparams = nparam;
++    r->root_flags = rsflags;   /* ml-erE056 */
+     {   /* ml1009: how big real signatures actually are, so the bound above is
+          * evidence-based rather than folklore. */
+         static UINT32 seen_max;
+@@ -18234,6 +18252,7 @@
+     a->os_version = (uint64_t)(uintptr_t)g_target.os_version;
+     a->samplers = (uint64_t)(uintptr_t)(rs ? rs->samplers : NULL);
+     a->num_samplers = rs ? rs->nsamplers : 0;
++    a->root_flags = rs ? rs->root_flags : 0;   /* ml-erE056: already in mad_sc_key; 0 keeps the old keys */
+     if (o) { a->gs_emulation = o->gs_emulation ? 1u : 0u; a->input_topology = o->topology; a->layout = (uint64_t)(uintptr_t)o->layout; }   /* ml927 */
+     if (o && o->vs_bc && o->vs_bc_len) {   /* ml1031 */
+         a->vs_bytecode = (uint64_t)(ULONG_PTR)o->vs_bc;
+diff -ru a/madeira-d3d12/src/unix/madeira_dxil_cache.h b/madeira-d3d12/src/unix/madeira_dxil_cache.h
+--- a/madeira-d3d12/src/unix/madeira_dxil_cache.h	2026-11-28 18:31:10.068000626 +0000
++++ b/madeira-d3d12/src/unix/madeira_dxil_cache.h	2026-11-28 18:34:23.252349018 +0000
+@@ -156,6 +156,10 @@
+         mad_dxc_hu32(&s, m->visibility);
+     }
+ 
++    if (a->root_flags) {   /* ml-erE056: hashed only when set, so every existing entry (flags 0) keeps its key */
++        mad_dxc_hadd(&s, "rsfl", 4);
++        mad_dxc_hu64(&s, a->root_flags);
++    }
+     mad_dxc_hu32(&s, a->target_os);
+     mad_dxc_hu32(&s, a->gpu_family);
+     mad_dxc_hstr(&s, (const char *)(uintptr_t)a->os_version, 32);
+diff -ru a/madeira-d3d12/src/unix/madeira_ir_unix.mm b/madeira-d3d12/src/unix/madeira_ir_unix.mm
+--- a/madeira-d3d12/src/unix/madeira_ir_unix.mm	2026-11-28 18:31:10.057125786 +0000
++++ b/madeira-d3d12/src/unix/madeira_ir_unix.mm	2026-11-28 18:34:23.250401046 +0000
+@@ -1873,7 +1873,10 @@
+     desc.desc_1_1.pParameters = irp;
+     desc.desc_1_1.NumStaticSamplers = a->num_samplers;
+     desc.desc_1_1.pStaticSamplers = irs;
+-    desc.desc_1_1.Flags = IRRootSignatureFlagNone;
++    /* ml-erE056: only the two SM 6.6 heap-indexing bits (same values in D3D12 and
++     * MSC's ir_root_signature_flags.h); the PE side sends nothing else. */
++    desc.desc_1_1.Flags = (IRRootSignatureFlags)(a->root_flags &
++        (IRRootSignatureFlagCBVSRVUAVHeapDirectlyIndexed | IRRootSignatureFlagSamplerHeapDirectlyIndexed));
+ 
+     rsig = g_ir.IRRootSignatureCreateFromDescriptor(&desc, &err);
+     if (!rsig) {

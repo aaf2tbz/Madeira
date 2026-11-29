@@ -1,0 +1,30 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:29.135883041 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:51.711687200 +0000
+@@ -8568,6 +8568,16 @@
+     d->b[st][s->index].buf = s->buffer; d->b[st][s->index].off = s->offset;
+     return (struct wmtcmd_base *)s;
+ }
++/* ml-erE057: env.MADEIRA_D3D12_SCISSOR_PASS_CLAMP = 0 clamps the scissor to mip 0's size, as before. */
++static int mad_sc_pass_clamp_on(void) {
++    static int v = -1;
++    if (v < 0) {
++        char s[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_SCISSOR_PASS_CLAMP", s, sizeof s);   /* 1/unset: clamp to the render pass's own size (the bound mip level); 0: to mip 0 of target 0, as before */
++        v = (n == 1 && s[0] == '0') ? 0 : 1;
++        d3d12_log("[madeira-d3d12] ml-erE057 scissor clamp = %s\n", v ? "render pass size (bound mip level)" : "mip 0 of target 0 (as before)");
++    }
++    return v;
++}
+ static void exec_draw(struct mad_exec *e, const struct mad_cmd *c) {
+     struct wmtcmd_render_setpso c_pso;
+     struct wmtcmd_render_draw_indirect c_di;
+@@ -8731,6 +8741,9 @@
+         /* Metal refuses a scissor outside the attachment; clamp to it. */
+         UINT tw = e->enc_nrt && e->enc_rt[0] ? e->enc_rt[0]->width : (e->enc_depth ? e->enc_depth->width : 0);
+         UINT th = e->enc_nrt && e->enc_rt[0] ? e->enc_rt[0]->height : (e->enc_depth ? e->enc_depth->height : 0);
++        /* ml-erE057: those are mip 0's size; the pass is the bound level's (enc_w/enc_h,
++         * set in exec_begin_render; the viewport area for an attachment-less pass). */
++        if (mad_sc_pass_clamp_on() && e->enc_w && e->enc_h) { tw = e->enc_w; th = e->enc_h; }
+         LONG x0 = e->sc.left < 0 ? 0 : e->sc.left, y0 = e->sc.top < 0 ? 0 : e->sc.top;
+         LONG x1 = e->sc.right, y1 = e->sc.bottom;
+         if (tw && x1 > (LONG)tw) x1 = (LONG)tw;

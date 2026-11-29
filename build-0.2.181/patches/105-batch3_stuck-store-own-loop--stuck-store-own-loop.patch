@@ -1,0 +1,40 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:53:34.797870497 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 18:54:49.601475005 +0000
+@@ -4106,6 +4106,23 @@
+     vm_deallocate( mach_task_self(), (vm_address_t)tl, tc * sizeof(*tl) );
+ }
+ 
++/* ml-erE093: the stuck-store check is a fix, not a diagnostic, but it only ran
++ * inside the thread sampler, so MADEIRA_PROBES=0/light (no sampler) and
++ * MADEIRA_LEAN_DIAG=1 (sampler skips it) turned it off. When the sampler will
++ * not run it, this loop runs it on the same 100 ms cadence. Only
++ * MADEIRA_STUCK_CHECK=0 turns the check itself off. */
++static void ios_stuck_store_main(void)
++{
++    const char *sc = getenv( "MADEIRA_STUCK_CHECK" );
++    if (sc && sc[0] == '0') return;
++    wine_log_write( "[stuck-store] ml-erE093 own 100 ms loop (the thread sampler does not run the check in this session)" );
++    for (;;)
++    {
++        usleep( 100000 );
++        ios_stuck_store_check();
++    }
++}
++
+ static void ios_thread_sampler_main(void)
+ {
+     int gen = 0;
+@@ -7795,6 +7812,12 @@
+             if (probes >= 2) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_thread_sampler_main(); });
+             if (probes >= 1) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_xprobe_main(); });   /* ml1128 */
+             if (probes >= 2 && !ios_lean_diag) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_wprof_main(); });   /* ml1129 */
++            {   /* ml-erE093: MADEIRA_STUCK_OWN_LOOP=0 ties the stuck-store check to the thread sampler again (it then stops with MADEIRA_PROBES=0/light and MADEIRA_LEAN_DIAG=1). */
++                const char *own_env = getenv("MADEIRA_STUCK_OWN_LOOP");
++                const int own_loop = !(own_env && !strcmp(own_env, "0"));
++                if (own_loop && (probes < 2 || ios_lean_diag))
++                    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_stuck_store_main(); });
++            }
+         }
+         if (!getenv("MADEIRA_QUIET"))
+         {

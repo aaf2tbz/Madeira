@@ -1,0 +1,64 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:29.163887008 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:55:46.447243454 +0000
+@@ -383,6 +383,7 @@
+     unsigned nsamplers, samplers_cap;
+     struct mad_smp_cache_ent *smp_cache;
+     LONG smp_cache_n;
++    unsigned smp_cache_cap;   /* ml-erE068: entries smp_cache holds when it grows (sampler-cache-grow) */
+     /* Guards samplers, srv_res and uav_res. D3D12 device methods are
+      * free-threaded: Ghost of Tsushima's streaming threads create samplers and
+      * views at the same time, and two unlocked reallocs of one array corrupted
+@@ -16696,8 +16697,40 @@
+         d3d12_log("[madeira-d3d12] sampler-cache: identical CreateSampler descriptions share one Metal sampler\n");
+     return hit;
+ }
++/* ml-erE068: past 512 entries every new description made a Metal sampler on each
++ * CreateSampler, and each is kept for the process's life (mad_note_sampler), so a
++ * game with more distinct descriptions grew without end. The table now doubles up
++ * to MAD_SMP_CACHE_MAX (lookups stay a scan under the shared lock).
++ * env.MADEIRA_D3D12_SAMPLER_CACHE_GROW = 0: 512 entries, as before. */
++#define MAD_SMP_CACHE_MAX 8192u
++static int mad_smp_cache_grow_on(void) {
++    static int v = -1;
++    if (v < 0) {
++        char s[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_SAMPLER_CACHE_GROW", s, sizeof s);   /* 1/unset: the sampler cache grows to 8192 descriptions; 0: 512, as before */
++        v = (n == 1 && s[0] == '0') ? 0 : 1;
++    }
++    return v;
++}
+ static void mad_smp_cache_put(struct mad_device *d, const struct WMTSamplerInfo *si, obj_handle_t smp) {
++    int full = 0;
+     AcquireSRWLockExclusive(&g_smp_cache_lock);
++    if (mad_smp_cache_grow_on()) {   /* ml-erE068 */
++        if (d->smp_cache_n < (LONG)MAD_SMP_CACHE_MAX &&
++            mad_grow((void **)&d->smp_cache, &d->smp_cache_cap, (unsigned)d->smp_cache_n + 1, sizeof *d->smp_cache)) {
++            struct mad_smp_cache_ent *e = &d->smp_cache[d->smp_cache_n];
++            memcpy(e->key, si, sizeof e->key); e->id = si->gpu_resource_id; e->smp = smp;
++            d->smp_cache_n++;
++        } else full = 1;
++        ReleaseSRWLockExclusive(&g_smp_cache_lock);
++        if (full) {
++            static volatile LONG said;
++            LONG k = InterlockedIncrement(&said);
++            if (k <= 4 || k % 1000 == 0)
++                d3d12_log("[madeira-d3d12] ml-erE068 sampler-cache: %ld descriptions cached, no room for more; this sampler is not shared (%ld so far)\n",
++                          (long)d->smp_cache_n, (long)k);
++        }
++        return;
++    }
+     if (!d->smp_cache) d->smp_cache = calloc(MAD_SMP_CACHE_N, sizeof *d->smp_cache);
+     if (d->smp_cache && d->smp_cache_n < MAD_SMP_CACHE_N) {
+         struct mad_smp_cache_ent *e = &d->smp_cache[d->smp_cache_n];
+@@ -16731,7 +16764,10 @@
+         if (smp && si.gpu_resource_id) mad_smp_cache_put(d, &si, smp);
+     }
+     if (!smp || !si.gpu_resource_id) {
+-        d3d12_log("[madeira-d3d12] CreateSampler: the backend gave no argument-buffer sampler\n");
++        static volatile LONG said;   /* ml-erE068: was one line per call */
++        LONG k = InterlockedIncrement(&said);
++        if (!mad_smp_cache_grow_on()) d3d12_log("[madeira-d3d12] CreateSampler: the backend gave no argument-buffer sampler\n");
++        else if (k <= 16 || k % 1000 == 0) d3d12_log("[madeira-d3d12] CreateSampler: the backend gave no argument-buffer sampler (%ld so far)\n", (long)k);
+         memset(e, 0, sizeof *e);
+         return;
+     }

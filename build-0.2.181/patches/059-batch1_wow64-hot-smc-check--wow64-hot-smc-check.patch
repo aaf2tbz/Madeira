@@ -1,0 +1,39 @@
+diff -ru a/FEX/Source/Windows/WOW64/Module.cpp b/FEX/Source/Windows/WOW64/Module.cpp
+--- a/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:00:29.853912872 +0000
++++ b/FEX/Source/Windows/WOW64/Module.cpp	2026-11-28 18:01:17.794909532 +0000
+@@ -937,6 +937,10 @@
+       ".seh_endproc;");
+ }
+ 
++// ml-er11: IsHotSMCCodePage answers from the tracker. Set once in BTCpuProcessInit, where getenv is safe.
++// MADEIRA_WOW_HOT_SMC_CHECK=0 keeps the old answer (never hot).
++static bool MadeiraWowHotSmcCheck = true;
++
+ class WowSyscallHandler : public FEXCore::HLE::SyscallHandler, public FEXCore::Allocator::FEXAllocOperators {
+ public:
+   WowSyscallHandler() = default;
+@@ -1052,6 +1056,14 @@
+     InvalidationTracker->InvalidateAlignedInterval(GuestWindow::ToHost(Start), Length, false);
+   }
+ 
++  // ml-er11 (engine review item 11): the other half of the hot SMC pages turned on in BTCpuProcessInit
++  // (ml2020). A hot page is no longer write-protected, so its blocks must check their code per instruction;
++  // FEXCore asks here (Core.cpp CompileBlock), and the SyscallHandler default always said no. FEXCore passes a
++  // GUEST page; the tracker keys hot pages by HOST address (the fault address), so convert.
++  bool IsHotSMCCodePage(uint64_t Address) override {
++    return MadeiraWowHotSmcCheck && InvalidationTracker->IsHotSMCPage(GuestWindow::ToHost(Address));
++  }
++
+   // ml1277: NOT guest addresses. The only caller is FEXCore's LookupCache, which marks its own
+   // host allocation (the per-thread L1/L2 arrays in the FEX arena). Adding the window base
+   // registered a range nobody touches, so after a code-buffer change decommitted a thread's L1
+@@ -1463,6 +1475,9 @@
+     InvalidationTracker->EnableHotSMCPages(HotThreshold);
+     LogMan::Msg::EFmt("[smc-hot] wow64: hot SMC pages {} (threshold {} write faults per second)", HotThreshold ? "on" : "off",
+                       HotThreshold);
++    const char* Check = getenv("MADEIRA_WOW_HOT_SMC_CHECK"); // ml-er11
++    MadeiraWowHotSmcCheck = !(Check && Check[0] == '0' && Check[1] == '\0');
++    LogMan::Msg::EFmt("[smc-hot] ml-er11 wow64: per-instruction check of hot pages {}", MadeiraWowHotSmcCheck ? "on" : "off (MADEIRA_WOW_HOT_SMC_CHECK=0)");
+   }
+   ImageTracker.emplace(*CTX, false);
+ 

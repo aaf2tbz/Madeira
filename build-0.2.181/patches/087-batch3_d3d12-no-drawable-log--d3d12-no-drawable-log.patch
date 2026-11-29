@@ -1,0 +1,19 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:51:40.065942172 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:52:37.690018749 +0000
+@@ -22228,8 +22228,13 @@
+     drawable = MetalLayer_nextDrawable(s->layer);
+     InterlockedExchangeAdd64(&g_xp.t_draw, mad_qpc() - td); }
+     if (!drawable) {
+-        static unsigned said;
+-        if (said++ < 3) d3d12_log("[madeira-d3d12] Present: the layer gave no drawable\n");
++        /* ml-erE067: counted, not just the first 3: a run of dropped frames (a
++         * black screen) shows in the log as the count keeps climbing. */
++        static volatile LONG said;
++        LONG n = InterlockedIncrement(&said);
++        if (n <= 3 || (n % 300) == 0)
++            d3d12_log("[madeira-d3d12] Present: the layer gave no drawable (%ld frames dropped so far, present #%llu)\n",
++                      (long)n, (unsigned long long)s->presents);
+         mad_swd_step(s->queue, 0);
+         return;   /* a dropped frame, not an error the application can act on */
+     }

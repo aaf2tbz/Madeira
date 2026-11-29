@@ -1,0 +1,338 @@
+--- orig/NewLook.swift	2026-11-28 22:14:09.327539000 +0000
++++ files/NewLook.swift	2026-11-28 22:19:16.581105094 +0000
+@@ -1409,6 +1409,7 @@
+     /// "Loading your games…" has shown for a while: Try Again shows under it.
+     @State private var slowLoad = false
+     @Environment(\.scenePhase) private var scenePhase
++    @ObservedObject private var select = LibrarySelect.shared
+ 
+     var body: some View {
+         let all = ready.all
+@@ -1467,11 +1468,13 @@
+                 // top, then the grid). Only under All: one store's games show just the grid. The top
+                 // card's game is not in the grid below it (Cameron, Nov 11: it showed twice).
+                 let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 : nil } : nil
+-                if let banner {
++                // Select mode shows every game in the grid (the banner's game too) and no banner.
++                let selecting = LibrarySelect.shared.selecting
++                if let banner, !selecting {
+                     NewLookBanner(game: banner, wide: width >= 600, play: { play(banner.entry) }, open: { open(banner.entry) })
+                 }
+                 if storeNames.count > 1 { storePicker(storeNames, picked: picked) }
+-                grid(banner.map { top in games.filter { $0.id != top.id } } ?? games)
++                grid(selecting ? games : (banner.map { top in games.filter { $0.id != top.id } } ?? games))
+             }
+         }
+         // The Library reads every store's installed games when it opens, and again after a game
+@@ -1504,28 +1507,44 @@
+         }
+     }
+ 
++    /// A tap: opens the game, or in Select mode marks or unmarks a game that can be removed.
++    private func tap(_ game: LibraryReadyGame) {
++        if select.tapped(game) {
++            return
++        } else if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 {
++            open(game.entry)
++        }
++    }
++
+     private func grid(_ games: [LibraryReadyGame]) -> some View {
+         let wide = width >= 600
+         let minimum = NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)
+         let spacing: CGFloat = 12
+         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
+         let ids = games.map(\.padID)
+-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
++        let cells = LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
+                          alignment: .leading, spacing: 16) {
+             // Identified by the highlight's own ids, so scrolling to a cover not drawn yet works.
+             ForEach(games, id: \.padID) { game in
+-                Button { if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) } } label: { NewLookCover(game: game) }
++                Button { tap(game) } label: { NewLookCover(game: game) }
+                     .buttonStyle(LibraryCardButtonStyle())
+-                    // Touch and hold: the same two things a tap and the game's page offer (Apple rulebook 9.19).
++                    .librarySelectMark(game)
++                    // Touch and hold: the same two things a tap and the game's page offer (Apple rulebook 9.19), and Uninstall.
+                     .contextMenu {
+-                        Button { play(game.entry) } label: { Label("Play", systemImage: "play.fill") }
+-                        Button { open(game.entry) } label: { Label("Game Page", systemImage: "info.circle") }
++                        if !select.selecting {
++                            Button { play(game.entry) } label: { Label("Play", systemImage: "play.fill") }
++                            Button { open(game.entry) } label: { Label("Game Page", systemImage: "info.circle") }
++                            if select.active, let row = StorageModel.libraryRow(for: game.entry) {
++                                Button(role: .destructive) { select.ask([row]) } label: { Label(L("Uninstall"), systemImage: "trash") }
++                            }
++                        }
+                     }
+                     // A opens the game's page, X plays, Menu opens the page too (its settings: Apple rulebook 12.31).
+                     .padItem("g-" + game.id, cornerRadius: 16, grid: "library",
+-                             play: { play(game.entry) }, menu: { open(game.entry) }) { open(game.entry) }
++                             play: { if !select.selecting { play(game.entry) } }, menu: { if !select.selecting { open(game.entry) } }) { tap(game) }
+             }
+         }
++        let styled = cells
+         .onAppear { PadHighlight.shared.setGrid("library", ids: ids, columns: columns) }
+         .onChange(of: ids) { _, new in PadHighlight.shared.setGrid("library", ids: new, columns: columns) }
+         .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("library", ids: ids, columns: new) }
+@@ -1544,6 +1563,176 @@
+                 coverWidth = stored
+                 LogStore.shared.log("[new-look] cover size \(Int(stored)) (\(columns) across)")
+             })
++        return VStack(alignment: .leading, spacing: 12) {
++            if select.selecting { LibrarySelectBar(games: games) }
++            styled
++        }
++        .librarySelectHost()
++    }
++}
++
++/// Select and Uninstall in the Library (Cameron, Nov 28): pick game cards and delete each card and its game, or
++/// touch and hold one card for Uninstall. The removal is the Storage screen's own (StorageModel: each store's
++/// uninstall, a program's library entry and folder), with its confirm sheet. env.MADEIRA_LIBRARY_SELECT = 0:
++/// no Select button and no Uninstall in the hold menu, as in 0.2.180. Read once.
++@MainActor final class LibrarySelect: ObservableObject {
++    static let shared = LibrarySelect()
++    static let enabled = MadeiraConfig.flag("MADEIRA_LIBRARY_SELECT")
++    /// Select needs Storage's delete (env.MADEIRA_STORAGE_DELETE = 0 turns both off).
++    var active: Bool { Self.enabled && StorageUsage.deleteEnabled }
++    @Published var selecting = false
++    /// LibraryReadyGame.id of the marked cards.
++    @Published var selected = Set<String>()
++    /// The confirm sheet that is up was asked from the Library.
++    @Published var askedHere = false
++    @Published var confirming = false
++
++    /// A tap in Select mode marks or unmarks a game that can be removed. True: the tap was used.
++    func tapped(_ game: LibraryReadyGame) -> Bool {
++        guard selecting else { return false }
++        if StorageModel.libraryRow(for: game.entry) != nil { toggle(game.id) }
++        return true
++    }
++
++    func begin() { guard active else { return }; selecting = true; selected = [] }
++    func end() { selecting = false; selected = [] }
++    func toggle(_ id: String) { if selected.contains(id) { selected.remove(id) } else { selected.insert(id) } }
++
++    /// The confirm sheet for these (Delete the card and the game; a program's folder goes too).
++    func ask(_ rows: [StorageRow]) {
++        let model = StorageModel.shared
++        guard active, !rows.isEmpty else { return }
++        if model.ask(rows) { model.alsoFiles = true; askedHere = true; confirming = true; selecting = false; selected = [] }
++    }
++}
++
++extension StorageModel {
++    /// The Storage row for a Library card, or nil when it cannot be removed here (a game installed by the
++    /// Steam client itself, a tool, one not installed). Built from the card, with no folder scan.
++    @MainActor static func libraryRow(for entry: LibraryEntry) -> StorageRow? {
++        guard entry.desktop != true else { return nil }
++        if let id = entry.steamAppID {
++            guard let game = SteamGamesModel.shared.games.first(where: { $0.id == id && $0.installed }),
++                  SteamInstallPaths.isManaged(library: game.library) else { return nil }
++            return StorageRow(id: "steam-\(id)", title: game.name, detail: L("Steam"),
++                              bytes: (entry.folderBytes ?? 0) > 0 ? entry.folderBytes : nil, kind: .steam(id),
++                              names: [game.name, game.installDir])
++        }
++        if let key = entry.epicAppName {
++            guard let game = EpicLibrary.shared.installed[key] else { return nil }
++            return StorageRow(id: "epic-\(key)", title: game.title, detail: L("Epic Games"), bytes: nil, kind: .epic(key), names: [game.title])
++        }
++        if let key = entry.gogProductID {
++            guard let game = GOGLibrary.shared.installed[key] else { return nil }
++            return StorageRow(id: "gog-\(key)", title: game.title, detail: "GOG", bytes: nil, kind: .gog(key), names: [game.title])
++        }
++        if let key = entry.eaOfferID {
++            guard let game = EALibrary.shared.installed[key] else { return nil }
++            return StorageRow(id: "ea-\(key)", title: game.title, detail: L("EA app"), bytes: nil, kind: .ea(key), names: [game.title])
++        }
++        if let key = entry.itchGameID {
++            guard let game = ItchLibrary.shared.installed[key] else { return nil }
++            return StorageRow(id: "itch-\(key)", title: game.title, detail: "itch.io", bytes: nil, kind: .itch(key), names: [game.title])
++        }
++        let exe = ((entry.relativePath as NSString).lastPathComponent as NSString).deletingPathExtension
++        let folder = (entry.relativePath as NSString).deletingLastPathComponent
++        return StorageRow(id: "program-\(entry.id.uuidString)", title: entry.title,
++                          detail: folder.isEmpty ? L("Added program") : folder,
++                          bytes: (entry.folderBytes ?? 0) > 0 ? entry.folderBytes : nil, kind: .program(entry.id),
++                          names: [entry.title, (folder as NSString).lastPathComponent, exe])
++    }
++}
++
++/// Select mode's bar: Cancel, how many are marked, Select All, and the red Delete.
++struct LibrarySelectBar: View {
++    let games: [LibraryReadyGame]
++    @ObservedObject private var select = LibrarySelect.shared
++    var body: some View {
++        let removable = games.filter { StorageModel.libraryRow(for: $0.entry) != nil }
++        let marked = games.filter { select.selected.contains($0.id) }
++        let all = marked.count == removable.count && !removable.isEmpty
++        let rows = marked.compactMap { StorageModel.libraryRow(for: $0.entry) }
++        VStack(spacing: 6) {
++            HStack {
++                Button(L("Cancel")) { select.end() }
++                    .padItem("lib-select-cancel", cornerRadius: 12) { select.end() }
++                Spacer()
++                Text(marked.isEmpty ? L("Select Games") : String(format: L("%d Selected"), marked.count)).font(.headline)
++                Spacer()
++                Button(all ? L("Select None") : L("Select All")) { select.selected = all ? [] : Set(removable.map(\.id)) }
++                    .padItem("lib-select-all", cornerRadius: 12) { select.selected = all ? [] : Set(removable.map(\.id)) }
++            }
++            .frame(minHeight: 44)
++            Button(role: .destructive) { select.ask(rows) } label: {
++                Text(String(format: L("Delete (%d)"), marked.count)).fontWeight(.semibold).frame(maxWidth: .infinity)
++            }
++            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
++            .disabled(marked.isEmpty)
++            .padItem("lib-select-go", capsule: true) { if !marked.isEmpty { select.ask(rows) } }
++        }
++        .padding(12)
++        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
++    }
++}
++
++/// Select mode on a cover: a mark in the corner, and a game that cannot be removed here dims.
++struct LibrarySelectMark: ViewModifier {
++    let game: LibraryReadyGame
++    @ObservedObject private var select = LibrarySelect.shared
++    func body(content: Content) -> some View {
++        let removable = select.selecting && StorageModel.libraryRow(for: game.entry) != nil
++        let marked = select.selected.contains(game.id)
++        content
++            .overlay(alignment: .topTrailing) {
++                if removable {
++                    Image(systemName: marked ? "checkmark.circle.fill" : "circle")
++                        .font(.title2).symbolRenderingMode(.palette)
++                        .foregroundStyle(.white, marked ? Color.accentColor : Color.black.opacity(0.35))
++                        .padding(6).accessibilityHidden(true)
++                }
++            }
++            .opacity(select.selecting && !removable ? 0.4 : 1)
++    }
++}
++
++/// The confirm sheet (the Storage screen's own) and what a Library delete did. Dismissing the sheet
++/// never clears the list: its Delete button dismisses first and starts the removal a moment later.
++struct LibrarySelectHost: ViewModifier {
++    @ObservedObject private var select = LibrarySelect.shared
++    @ObservedObject private var storage = StorageModel.shared
++    @State private var resultText: String?
++    func body(content: Content) -> some View {
++        content
++            .onChange(of: storage.running) { old, now in
++                guard old, !now, select.askedHere else { return }
++                select.askedHere = false
++                resultText = storage.report.joined(separator: "\n")
++                storage.report = []
++            }
++            .alert(L("Delete"), isPresented: Binding(get: { resultText != nil }, set: { if !$0 { resultText = nil } })) {
++                Button(L("OK"), role: .cancel) { resultText = nil }
++            } message: { Text(resultText ?? "") }
++            .sheet(isPresented: $select.confirming, onDismiss: {
++                // Cancelled or swiped away (a started removal has cleared the list and is running).
++                if !storage.running { if !storage.pending.isEmpty { storage.pending = [] }; select.askedHere = false }
++            }) { StorageConfirmSheet() }
++    }
++}
++extension View {
++    func librarySelectMark(_ game: LibraryReadyGame) -> some View { modifier(LibrarySelectMark(game: game)) }
++    func librarySelectHost() -> some View { modifier(LibrarySelectHost()) }
++}
++
++/// The Library bar's Select button (Done while selecting).
++struct LibrarySelectButton: View {
++    @ObservedObject private var select = LibrarySelect.shared
++    @AppStorage(FluxLook.key) private var consoleLook = true
++    var body: some View {
++        // The console look's rail (env.MADEIRA_GRID_LIBRARY = 0) has no Select mode: no button there.
++        if !(FluxLook.allowed && consoleLook && !GridLibrary.enabled) {
++        Button(select.selecting ? L("Done") : L("Select")) { select.selecting ? select.end() : select.begin() }
++            .padItem("lib-select", capsule: true) { select.selecting ? select.end() : select.begin() }
++        }
+     }
+ }
+ 
+--- orig/Library.swift	2026-11-28 22:14:09.362097000 +0000
++++ files/Library.swift	2026-11-28 22:14:09.278965000 +0000
+@@ -6847,6 +6847,9 @@
+                     }
+                     // Add a Game: Apple's "+" in the bar (an action on this screen: Apple rulebook 8.1, 8.23).
+                     .toolbar {
++                        if LibrarySelect.enabled && StorageUsage.deleteEnabled {
++                            ToolbarItem(placement: .topBarTrailing) { LibrarySelectButton() }
++                        }
+                         ToolbarItem(placement: .topBarTrailing) {
+                             Button { browser = true } label: { Label(L("Add a Game"), systemImage: "plus") }
+                         }
+--- orig/RunStatus.swift	2026-11-28 22:16:56.014343000 +0000
++++ files/RunStatus.swift	2026-11-28 22:19:16.582655014 +0000
+@@ -488,6 +488,8 @@
+     @AppStorage(StockApple.artKey) private var artSetting = true
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+     @Environment(\.newLookHintsInset) private var hintsInset
++    /// Select and Uninstall (NewLook.swift, LibrarySelect). env.MADEIRA_LIBRARY_SELECT = 0: as in 0.2.180.
++    @ObservedObject private var select = LibrarySelect.shared
+ 
+     enum StoreFilter: String, CaseIterable {
+         case all, steam, epic, gog, other
+@@ -517,7 +519,7 @@
+     /// (Cameron, Nov 22: "it doesn't show last played"). iPhone, under All, once a game was played;
+     /// an iPad keeps the picked game's header instead. Its game is not in the grid too (Nov 11).
+     private var banner: LibraryReadyGame? {
+-        guard StockApple.stage2, filter == .all, UIDevice.current.userInterfaceIdiom != .pad,
++        guard !select.selecting, StockApple.stage2, filter == .all, UIDevice.current.userInterfaceIdiom != .pad,
+               let first = games.first, first.played != nil else { return nil }
+         return first
+     }
+@@ -586,6 +588,7 @@
+                                      : String(format: L("No %@ games installed. Pick All to see every game."), filter.name))
+                                     .font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
+                             }
++                            if select.selecting { LibrarySelectBar(games: shown) }
+                             grid(columns: columns)
+                         }
+                         .padding(.horizontal, side)
+@@ -623,6 +626,7 @@
+             }
+         }
+         .onDisappear { PadHighlight.shared.removeGrid("library") }
++        .librarySelectHost()
+         // Back on the Library: a hand-off to a game page that never opened is dropped, so it
+         // cannot pop up on a later visit.
+         .onAppear { RunBadge.autoWhy = nil; RunBadge.autoHelp = nil }
+@@ -746,6 +750,7 @@
+             ForEach(shown, id: \.padID) { game in
+                 let on = game.id == current
+                 Button {
++                    if select.tapped(game) { return }
+                     if PressToPlay.enabled { play(game.entry) }
+                     else if on { open(game.entry) }
+                     else {
+@@ -759,12 +764,13 @@
+                 // (stock-apple-stage2) Touch and hold lifts the cover with its own rounded corners, not
+                 // the square around them. Off: no preview shape, as in 0.2.87.
+                 .modifier(StockApplePreviewShape())
+-                .contextMenu { menu(game) }
++                .librarySelectMark(game)
++                .contextMenu { if !select.selecting { menu(game) } }
+                 // A plays; Menu and (press to play) Y open the game's page; X (press to play) changes the filter.
+                 .padItem(game.padID, cornerRadius: 12, grid: "library",
+-                         play: PressToPlay.enabled ? { nextFilter() } : { play(game.entry) },
+-                         menu: { open(game.entry) },
+-                         alt: PressToPlay.enabled ? { open(game.entry) } : nil) { play(game.entry) }
++                         play: PressToPlay.enabled ? { nextFilter() } : { if !select.selecting { play(game.entry) } },
++                         menu: { if !select.selecting { open(game.entry) } },
++                         alt: PressToPlay.enabled ? { open(game.entry) } : nil) { select.tapped(game) ? () : play(game.entry) }
+             }
+         }
+         .padding(.vertical, 4)
+@@ -772,6 +778,9 @@
+ 
+     @ViewBuilder private func menu(_ game: LibraryReadyGame) -> some View {
+         Button { play(game.entry) } label: { Label("Play", systemImage: "play.fill") }
++        if select.active, let row = StorageModel.libraryRow(for: game.entry) {
++            Button(role: .destructive) { select.ask([row]) } label: { Label(L("Uninstall"), systemImage: "trash") }
++        }
+         Button { open(game.entry) } label: {
+             Label(PressToPlay.enabled && !StockApple.on ? L("Edit game") : L("Game Page"), systemImage: PressToPlay.enabled && !StockApple.on ? "pencil" : "info.circle")
+         }

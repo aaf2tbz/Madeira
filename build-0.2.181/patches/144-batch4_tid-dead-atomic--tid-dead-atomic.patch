@@ -1,0 +1,36 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 19:22:49.174676380 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 19:23:40.675951981 +0000
+@@ -8887,9 +8887,14 @@
+ static unsigned ios_steer_n;
+ static unsigned char ios_tid_dead[8192];   /* bitmap, indexed by wine tid */
+ 
++/* ml-erE179: the bitmap is written by exiting threads (ios_thread_died, thread_ios.c) and by the
++ * steer path (ios_thread_alive) with no lock, and eight tids share a byte. A plain |= / &= could
++ * write back a stale byte and undo another thread's bit: a live thread read as dead would get its
++ * steered arena released under it (see ml181 below). Atomic read-modify-write, same result. */
+ void ios_thread_died( unsigned tid )
+ {
+-    if (tid < sizeof(ios_tid_dead) * 8) ios_tid_dead[tid >> 3] |= (1u << (tid & 7));
++    if (tid < sizeof(ios_tid_dead) * 8)
++        __atomic_fetch_or( &ios_tid_dead[tid >> 3], (unsigned char)(1u << (tid & 7)), __ATOMIC_RELAXED );   /* ml-erE179 */
+ }
+ 
+ /* ml181 BUG FIX (mine). Wine thread ids are SMALL AND RECYCLED (0x74, 0x98, 0xbc ...).
+@@ -8901,13 +8906,14 @@
+  * tid proves itself alive by making a reservation. */
+ static void ios_thread_alive( unsigned tid )
+ {
+-    if (tid < sizeof(ios_tid_dead) * 8) ios_tid_dead[tid >> 3] &= ~(1u << (tid & 7));
++    if (tid < sizeof(ios_tid_dead) * 8)
++        __atomic_fetch_and( &ios_tid_dead[tid >> 3], (unsigned char)~(1u << (tid & 7)), __ATOMIC_RELAXED );   /* ml-erE179 */
+ }
+ 
+ static int ios_tid_is_dead( unsigned tid )
+ {
+     if (tid >= sizeof(ios_tid_dead) * 8) return 0;
+-    return (ios_tid_dead[tid >> 3] >> (tid & 7)) & 1;
++    return (__atomic_load_n( &ios_tid_dead[tid >> 3], __ATOMIC_RELAXED ) >> (tid & 7)) & 1;   /* ml-erE179 */
+ }
+ 
+ /* Release every steered range whose owning thread has exited. Returns bytes freed.

@@ -1,0 +1,41 @@
+--- a/app/Madeira/NewLook.swift
++++ b/app/Madeira/NewLook.swift
+@@ -1586,6 +1586,12 @@
+     /// The confirm sheet that is up was asked from the Library.
+     @Published var askedHere = false
+     @Published var confirming = false
++    /// Storage's own "Also delete the program's folder" (saved in UserDefaults) as it was before a Library
++    /// delete turned it on; put back when that delete ends or is cancelled, so the Storage screen keeps its choice.
++    var savedAlsoFiles: Bool?
++    func restoreAlsoFiles() {
++        if let v = savedAlsoFiles { StorageModel.shared.alsoFiles = v; savedAlsoFiles = nil }
++    }
+ 
+     /// A tap in Select mode marks or unmarks a game that can be removed. True: the tap was used.
+     func tapped(_ game: LibraryReadyGame) -> Bool {
+@@ -1602,7 +1608,7 @@
+     func ask(_ rows: [StorageRow]) {
+         let model = StorageModel.shared
+         guard active, !rows.isEmpty else { return }
+-        if model.ask(rows) { model.alsoFiles = true; askedHere = true; confirming = true; selecting = false; selected = [] }
++        if model.ask(rows) { if savedAlsoFiles == nil { savedAlsoFiles = model.alsoFiles }; model.alsoFiles = true; askedHere = true; confirming = true; selecting = false; selected = [] }
+     }
+ }
+ 
+@@ -1706,6 +1712,7 @@
+             .onChange(of: storage.running) { old, now in
+                 guard old, !now, select.askedHere else { return }
+                 select.askedHere = false
++                select.restoreAlsoFiles()   // the removal read it when it started
+                 resultText = storage.report.joined(separator: "\n")
+                 storage.report = []
+             }
+@@ -1714,7 +1721,7 @@
+             } message: { Text(resultText ?? "") }
+             .sheet(isPresented: $select.confirming, onDismiss: {
+                 // Cancelled or swiped away (a started removal has cleared the list and is running).
+-                if !storage.running { if !storage.pending.isEmpty { storage.pending = [] }; select.askedHere = false }
++                if !storage.running { if !storage.pending.isEmpty { storage.pending = [] }; select.askedHere = false; select.restoreAlsoFiles() }
+             }) { StorageConfirmSheet() }
+     }
+ }

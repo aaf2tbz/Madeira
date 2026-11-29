@@ -1,0 +1,8 @@
+halo-mcc-exit-ring	halo-mcc-exit-ring-1.patch	already in 0.2.180
+halo-mcc-exit-ring	halo-mcc-exit-ring-2-ntdll.patch	already in 0.2.180
+sigbus-diag	0025-fexcore-sigbus-diag.patch	already in 0.2.180
+outputdebugstring-wide-order	outputdebugstring-wide-order-1.patch	already in 0.2.180
+dock-install-dir-wait	0001-dock-install-dir-wait.patch	already in 0.2.180
+vcrt-x64-key	vcrt-x64-key.patch	already in 0.2.180
+gmod-sandbox-reparse	0001-plain-dir-links.patch	already in 0.2.180
+fo4-alias-table-1024	fo4-alias-table-1024.patch	already in 0.2.180

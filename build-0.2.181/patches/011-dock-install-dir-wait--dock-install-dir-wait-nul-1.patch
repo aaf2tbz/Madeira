@@ -1,0 +1,14 @@
+diff -ru a/madeira-dock/src/launch.c b/madeira-dock/src/launch.c
+--- a/madeira-dock/src/launch.c	2026-11-28 22:43:49.676897428 -0700
++++ b/madeira-dock/src/launch.c	2026-11-28 22:43:49.749895702 -0700
+@@ -311,7 +311,9 @@
+         }
+     }
+     if (!matched) {
+-        /* Path text only (a game folder, no account data), so the next report shows the mismatch. */
++        /* Path text only (a game folder, no account data), so the next report shows the mismatch.
++         * The last query may have filled the whole buffer without a NUL (the memchr check above): end it. */
++        actual_utf8[sizeof(actual_utf8) - 1] = 0;
+         fprintf(stderr, "[dock] install-dir mismatch: steam=%s expected=%ls\n", actual_utf8, expected);
+         o->event("launch-install-directory-mismatch", 1);
+         return 41;

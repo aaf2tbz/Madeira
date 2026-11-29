@@ -1,0 +1,169 @@
+diff -ru a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:19:07.106374643 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 19:21:03.255702563 +0000
+@@ -2695,6 +2695,50 @@
+     return 1;
+ }
+ 
++/* madeira ml-erE190 [fault-safe-reads]: env.MADEIRA_FAULT_SAFE_READS = 0 turns it off (default on).
++ * Several fault-handler log lines read code words, the TEB or the FEX CPU area with plain loads.
++ * On the BSD SIGSEGV/SIGBUS handlers (installed without SA_NODEFER) a fault in such a load is a
++ * blocked nested signal; on the Mach exception thread (wine-x18-exc) it is sent to the task port
++ * that only that thread serves. Either way the app dies or freezes with no line. ml982 converted
++ * three sites; these helpers do the same for the others: mach_vm_read_overwrite, which cannot
++ * fault, and 0 when the address cannot be read. "0" restores the plain loads. Read once. */
++static int ios_er_safe_reads = -1;
++
++static int ios_er_safe_reads_on( void )
++{
++    int v = __atomic_load_n( &ios_er_safe_reads, __ATOMIC_RELAXED );
++
++    if (v < 0)
++    {
++        const char *e = getenv( "MADEIRA_FAULT_SAFE_READS" );
++        v = (e && e[0] == '0' && !e[1]) ? 0 : 1;   /* "0" = old plain loads */
++        __atomic_store_n( &ios_er_safe_reads, v, __ATOMIC_RELAXED );
++    }
++    return v;
++}
++
++static uint32_t ios_er_rd32( uintptr_t addr )   /* ml-erE190 */
++{
++    uint32_t v = 0;
++    mach_vm_size_t got = 0;
++
++    if (!ios_er_safe_reads_on()) return *(const uint32_t *)addr;
++    if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)addr, sizeof(v),
++                                (mach_vm_address_t)(uintptr_t)&v, &got ) != KERN_SUCCESS || got != sizeof(v)) return 0;
++    return v;
++}
++
++static uint64_t ios_er_rd64( uintptr_t addr )   /* ml-erE190 */
++{
++    uint64_t v = 0;
++    mach_vm_size_t got = 0;
++
++    if (!ios_er_safe_reads_on()) return *(const uint64_t *)addr;
++    if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)addr, sizeof(v),
++                                (mach_vm_address_t)(uintptr_t)&v, &got ) != KERN_SUCCESS || got != sizeof(v)) return 0;
++    return v;
++}
++
+ /* [excl-store]: the instructions an exclusive pair holds between its LDXR/LDAXR and its
+  * STXR/STLXR, as operations on the loaded value (ml1284's emulation below).
+  *
+@@ -4372,7 +4416,7 @@
+                             ios_x18_decline_reports++;
+                             for (k = -16; k <= 4 && n < (int)sizeof(buf) - 16; k++)
+                                 n += snprintf( buf + n, sizeof(buf) - n, "%s%08x",
+-                                               k ? " " : " [", w[k] ) + (k ? 0 : 0);
++                                               k ? " " : " [", ios_er_rd32( (uintptr_t)(w + k) ) ) + (k ? 0 : 0);   /* ml-erE191 */
+                             snprintf( buf + n, sizeof(buf) - n, "]" );
+                             ERR( "[x18-decline] #%d pc=%p fault_addr=0x%lx insn=%08x rn=%d "
+                                  "xRn=0x%llx (rn_val==fault_addr? %d) x18=0 teb=%p\n",
+@@ -7139,11 +7183,11 @@
+                     void *fex_state_q = NULL;
+                     if (teb_q)
+                     {
+-                        void *cpuarea = *(void**)(teb_q + 0x1788);
+-                        if (cpuarea) fex_state_q = *(void**)((char*)cpuarea + 0x30);
++                        void *cpuarea = (void *)(uintptr_t)ios_er_rd64( teb_q + 0x1788 );   /* ml-erE191 */
++                        if (cpuarea) fex_state_q = (void *)(uintptr_t)ios_er_rd64( (uintptr_t)cpuarea + 0x30 );
+                     }
+                     uint64_t state_rip_q = fex_state_q ?
+-                        ((uint64_t*)fex_state_q)[0x18 / 8] : 0;
++                        ios_er_rd64( (uintptr_t)fex_state_q + 0x18 ) : 0;   /* ml-erE191 */
+                     /* First-seen tracker: 32-slot hash by RIP. */
+                     static volatile uint64_t seen_rip[32] = {0};
+                     static volatile uint32_t seen_count[32] = {0};
+@@ -10535,14 +10579,16 @@
+                 mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)hpc,
+                                         sizeof(hinsn), (mach_vm_address_t)&hinsn, &g );
+                 {
+-                    TEB *t = NtCurrentTeb();
+-                    CHPE_V2_CPU_AREA_INFO *ca = t ? t->ChpeV2CpuAreaInfo : NULL;
+-                    void *fx = ca ? *(void **)((char *)ca + 0x30) : NULL;
++                    /* ml-erE327: this runs on the wine-x18-exc thread, where NtCurrentTeb() is not the
++                     * faulting thread's TEB; `teb` (picked by stack containment above) is. */
++                    TEB *t = ios_er_safe_reads_on() ? teb : NtCurrentTeb();
++                    CHPE_V2_CPU_AREA_INFO *ca = t ? (CHPE_V2_CPU_AREA_INFO *)(uintptr_t)ios_er_rd64( (uintptr_t)&t->ChpeV2CpuAreaInfo ) : NULL;
++                    void *fx = ca ? (void *)(uintptr_t)ios_er_rd64( (uintptr_t)ca + 0x30 ) : NULL;   /* ml-erE191 */
+                     if (fx)
+                     {
+                         const uint64_t *gr = &((const uint64_t *)fx)[0x20 / 8];
+-                        rcx = gr[1];   /* RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8.. */
+-                        r8  = gr[8];
++                        rcx = ios_er_rd64( (uintptr_t)&gr[1] );   /* RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8.. */
++                        r8  = ios_er_rd64( (uintptr_t)&gr[8] );
+                         have_regs = 1;
+                         rcx8_ok = (mach_vm_read_overwrite( mach_task_self(),
+                                        (mach_vm_address_t)(rcx + 8), sizeof(rcx8),
+@@ -10903,9 +10949,9 @@
+         static int ovf_logs;
+         if (ovf_logs < 8 && ++ovf_logs <= 8)
+         {
+-            unsigned long long sb = *(unsigned long long *)(thread_teb + 0x8);
+-            unsigned long long sl = *(unsigned long long *)(thread_teb + 0x10);
+-            unsigned long long da = *(unsigned long long *)(thread_teb + 0x1478);
++            unsigned long long sb = ios_er_rd64( thread_teb + 0x8 );      /* ml-erE189 */
++            unsigned long long sl = ios_er_rd64( thread_teb + 0x10 );
++            unsigned long long da = ios_er_rd64( thread_teb + 0x1478 );
+             dprintf( 2, "[stack-ovf] rev=ml424 teb=%p StackBase=0x%llx StackLimit=0x%llx "
+                      "DeallocationStack=0x%llx reserve=0x%llx (floor now 0x800000)\n",
+                      (void *)thread_teb, sb, sl, da, sb - da );
+@@ -12725,7 +12771,7 @@
+             && ios_teb_for_signals != 0)
+         {
+             uintptr_t fa = (uintptr_t)siginfo->si_addr;
+-            uint32_t insn = *(uint32_t *)pc;
++            uint32_t insn = ios_er_rd32( (uintptr_t)pc );   /* ml-erE190 */
+ 
+             if (((insn >> 5) & 31) == 28 && fa < 0x10000)
+             {
+@@ -12772,7 +12818,7 @@
+ 
+         {
+             uintptr_t f_addr = (uintptr_t)siginfo->si_addr;
+-            uint32_t f_insn = ((uintptr_t)pc >= 0x100000000ULL) ? *(uint32_t *)pc : 0;
++            uint32_t f_insn = ((uintptr_t)pc >= 0x100000000ULL) ? ios_er_rd32( (uintptr_t)pc ) : 0;   /* ml-erE190 */
+             int f_rn = (f_insn >> 5) & 31;
+             static int ios_x18_decline_reports;
+ 
+@@ -12786,7 +12832,7 @@
+                 ios_x18_decline_reports++;
+                 for (k = -16; k <= 4 && n < (int)sizeof(buf) - 16; k++)
+                     n += snprintf( buf + n, sizeof(buf) - n, "%s%08x",
+-                                   (k == -16) ? " [" : " ", w[k] );
++                                   (k == -16) ? " [" : " ", ios_er_rd32( (uintptr_t)(w + k) ) );   /* ml-erE190 */
+                 snprintf( buf + n, sizeof(buf) - n, "]" );
+                 ERR("[x18-decline] #%d pc=%p fault_addr=0x%lx insn=%08x rn=%d "
+                     "xRn=%p (rn_val==fault_addr? %d) x18=0 teb=%p\n",
+@@ -13521,7 +13567,7 @@
+                  * register held the BR target at the time of the branch. */
+                 if (lr_val >= 0x100000004ULL)
+                 {
+-                    uint32_t branch_insn = *(uint32_t*)(lr_val - 4);
++                    uint32_t branch_insn = ios_er_rd32( lr_val - 4 );   /* ml-erE190 */
+                     ERR("  branch@(lr-4)=%08x", branch_insn);
+                     /* BR/BLR encoding: D61F0xxx (BR) or D63F0xxx (BLR) where
+                      * bits 9:5 = Rn. */
+@@ -15638,8 +15684,8 @@
+         /* iOS user space starts ~0x100000000; anything below is unmapped. */
+         int bus_pc_ok = (bus_pc_val >= 0x100000000ULL);
+         int bus_lr_ok = (bus_lr_val >= 0x100000000ULL + 4);
+-        uint32_t bus_insn = bus_pc_ok ? *(uint32_t*)bus_pc_val : 0;
+-        uint32_t bus_branch_insn = bus_lr_ok ? *(uint32_t*)(bus_lr_val - 4) : 0;
++        uint32_t bus_insn = bus_pc_ok ? ios_er_rd32( bus_pc_val ) : 0;   /* ml-erE190 */
++        uint32_t bus_branch_insn = bus_lr_ok ? ios_er_rd32( bus_lr_val - 4 ) : 0;
+         ERR("BUS #%d: pc=%p addr=%p x16=%p x17=%p x18=%p lr=%p insn=0x%08x branch@lr-4=0x%08x%s\n",
+             bus_count, (void*)bus_pc_val, siginfo->si_addr,
+             (void*)REGn_sig(16, (ucontext_t*)sigcontext),
+@@ -15738,7 +15784,7 @@
+                     /* Read instruction at LR-4 (the BL/BLR that set LR) */
+                     uint32_t insn_lr_m4 = 0;
+                     uintptr_t lr_val = (uintptr_t)LR_sig(bus_ctx);
+-                    if (lr_val >= 4) insn_lr_m4 = *(uint32_t *)(lr_val - 4);
++                    if (lr_val >= 4) insn_lr_m4 = ios_er_rd32( lr_val - 4 );   /* ml-erE190 */
+                     ERR("  disp_entry=%llu segv_count=%d insn@LR-4=0x%08x\n",
+                         (unsigned long long)g_wine_dispatcher_count,
+                         ios_total_segv_count, insn_lr_m4);

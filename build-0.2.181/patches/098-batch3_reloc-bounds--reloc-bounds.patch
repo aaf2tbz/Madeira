@@ -1,0 +1,168 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:11.163843968 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:56:50.763281518 +0000
+@@ -5677,6 +5677,37 @@
+     return 0;
+ }
+ 
++/* ml-erE033: the two DIR64 loops over a pool image copy (the first copy in the
++ * mprotect(PROT_EXEC) path, and the per-process copy) wrote at block_rva + offset with
++ * no test against the image size, so a malformed or packed image could make them
++ * write past its copy into the next pool tenant. They now keep the reloc directory
++ * inside the image, process only the entries of a block that fit in the directory,
++ * and skip (and count) a fixup whose 8 bytes do not lie inside the image, the same
++ * kind of checks upstream Wine makes in its relocation loop (get_data_dir and the
++ * VirtualAddress < total_size test, dlls/ntdll/unix/virtual.c). env.MADEIRA_RELOC_BOUNDS = 0
++ * turns the checks off (read once). */
++static int ios_reloc_bounds_on( void )
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_RELOC_BOUNDS" );
++        on = !(e && !strcmp( e, "0" ));
++    }
++    return on;
++}
++static void ios_reloc_bounds_log( const char *who, const void *image, size_t image_size,
++                                  unsigned int reloc_rva, unsigned int reloc_sz, int skipped, int cut )
++{
++    static unsigned said;
++    if (!skipped && !cut) return;
++    if (__sync_fetch_and_add( &said, 1 ) < 16)
++        dprintf( 2, "[reloc] ml-erE033 %s: image %p+0x%lx reloc dir 0x%x+0x%x: %d DIR64 fixup(s) "
++                    "outside the image skipped, %d cut(s) to the directory or image "
++                    "(env.MADEIRA_RELOC_BOUNDS = 0 turns this off)\n",
++                 who, image, (unsigned long)image_size, reloc_rva, reloc_sz, skipped, cut );
++}
++
+ void ios_jit_set_reloc_info(void *pe_base, uint64_t pe_image_base, intptr_t delta,
+                             unsigned int reloc_rva, unsigned int reloc_size)
+ {
+@@ -21878,6 +21909,16 @@
+ 
+                     unsigned int reloc_rva = *(unsigned int *)(rw_image + pe_off + 0xB0);
+                     unsigned int reloc_sz  = *(unsigned int *)(rw_image + pe_off + 0xB4);
++                    const int rb_on = ios_reloc_bounds_on();   /* ml-erE033 */
++                    int rb_skipped = 0, rb_cut = 0;
++
++                    /* ml-erE033: keep the directory inside the image (it is also stored below) */
++                    if (rb_on && reloc_rva && reloc_sz &&
++                        ((size_t)reloc_rva >= image_size || reloc_sz > image_size - reloc_rva))
++                    {
++                        rb_cut++;
++                        reloc_sz = (size_t)reloc_rva >= image_size ? 0 : (unsigned int)(image_size - reloc_rva);
++                    }
+ 
+                     if (reloc_rva && reloc_sz && delta)
+                     {
+@@ -21890,14 +21931,21 @@
+ 
+                         while (block < reloc_data + reloc_sz)
+                         {
+-                            unsigned int block_rva  = *(unsigned int *)block;
+-                            unsigned int block_size = *(unsigned int *)(block + 4);
++                            unsigned int block_rva, block_size;
+                             int j, num_entries;
+                             unsigned short *entries;
+ 
++                            if (rb_on && reloc_data + reloc_sz - block < 8) break;   /* ml-erE033: no room for a block header */
++                            block_rva  = *(unsigned int *)block;
++                            block_size = *(unsigned int *)(block + 4);
+                             if (!block_size || block_size < 8) break;
+ 
+                             num_entries = (block_size - 8) / 2;
++                            if (rb_on && block_size > (size_t)(reloc_data + reloc_sz - block))   /* ml-erE033 */
++                            {
++                                rb_cut++;
++                                num_entries = (int)(((size_t)(reloc_data + reloc_sz - block) - 8) / 2);
++                            }
+                             entries = (unsigned short *)(block + 8);
+ 
+                             for (j = 0; j < num_entries; j++)
+@@ -21909,8 +21957,15 @@
+ 
+                                 if (type == 10)  /* IMAGE_REL_BASED_DIR64 */
+                                 {
+-                                    uint64_t *fixup = (uint64_t *)(rw_image + block_rva + off);
+-                                    uint64_t val = *fixup;
++                                    uint64_t *fixup;
++                                    uint64_t val;
++                                    if (rb_on && (size_t)block_rva + off + 8 > image_size)   /* ml-erE033 */
++                                    {
++                                        rb_skipped++;
++                                        continue;
++                                    }
++                                    fixup = (uint64_t *)(rw_image + block_rva + off);
++                                    val = *fixup;
+                                     if (val >= pe_image_base && val < pe_image_base + image_size)
+                                     {
+                                         *fixup += delta;
+@@ -21941,6 +21996,8 @@
+                         ERR("iOS JIT:   applied %d DIR64 fixups (delta=0x%lx)\n",
+                             fixup_count, (long)delta);
+                     }
++                    ios_reloc_bounds_log( "pool copy", image_base, image_size, reloc_rva,
++                                          *(unsigned int *)(rw_image + pe_off + 0xB4), rb_skipped, rb_cut );
+ 
+                     /* Store relocation info for later IAT sync re-application */
+                     ios_jit_set_reloc_info(image_base, pe_image_base, delta,
+@@ -22353,24 +22410,43 @@
+     /* DIR64 relocations with the child's delta. The unix view is
+      * unrelocated (values at PE ImageBase); the range check preserves
+      * runtime-written unix addresses (dispatchers, hooks). */
+-    if (m->reloc_rva && m->reloc_size)
++    if (m->reloc_rva && m->reloc_size &&
++        !(ios_reloc_bounds_on() && (size_t)m->reloc_rva >= m->size))   /* ml-erE033 */
+     {
+-        char *reloc = rw_dest + m->reloc_rva;
+-        char *reloc_end = reloc + m->reloc_size;
++        const int rb_on = ios_reloc_bounds_on();
++        int rb_skipped = 0, rb_cut = 0;
++        size_t rsz = m->reloc_size;
++        char *reloc, *reloc_end;
+         int fixups = 0;
++        if (rb_on && rsz > m->size - m->reloc_rva) { rb_cut++; rsz = m->size - m->reloc_rva; }   /* ml-erE033 */
++        reloc = rw_dest + m->reloc_rva;
++        reloc_end = reloc + rsz;
+         while (reloc < reloc_end)
+         {
+-            unsigned int block_rva = *(unsigned int *)reloc;
+-            unsigned int block_size = *(unsigned int *)(reloc + 4);
++            unsigned int block_rva, block_size;
+             unsigned short *entries = (unsigned short *)(reloc + 8);
+             int j, num;
++            if (rb_on && reloc_end - reloc < 8) break;   /* ml-erE033: no room for a block header */
++            block_rva = *(unsigned int *)reloc;
++            block_size = *(unsigned int *)(reloc + 4);
+             if (!block_size || block_size < 8) break;
+             num = (block_size - 8) / 2;
++            if (rb_on && block_size > (size_t)(reloc_end - reloc))   /* ml-erE033 */
++            {
++                rb_cut++;
++                num = (int)(((size_t)(reloc_end - reloc) - 8) / 2);
++            }
+             for (j = 0; j < num; j++)
+             {
+                 if ((entries[j] >> 12) == 10)  /* IMAGE_REL_BASED_DIR64 */
+                 {
+-                    uint64_t *fixup = (uint64_t *)(rw_dest + block_rva + (entries[j] & 0xFFF));
++                    uint64_t *fixup;
++                    if (rb_on && (size_t)block_rva + (entries[j] & 0xFFF) + 8 > m->size)   /* ml-erE033 */
++                    {
++                        rb_skipped++;
++                        continue;
++                    }
++                    fixup = (uint64_t *)(rw_dest + block_rva + (entries[j] & 0xFFF));
+                     if (*fixup >= pe_image_base && *fixup < pe_image_base + m->size)
+                     {
+                         *fixup += child_delta;
+@@ -22382,6 +22458,8 @@
+         }
+         dprintf(2, "[child-ntdll] applied %d DIR64 fixups (delta=0x%lx)\n",
+                 fixups, (long)child_delta);
++        ios_reloc_bounds_log( "per-process copy", m->pe_base, m->size, m->reloc_rva, m->reloc_size,
++                              rb_skipped, rb_cut );
+     }
+ 
+     /* Pool-pointer sweep: unix-side code wrote a few slots with PARENT-POOL

@@ -1,0 +1,58 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:58:37.706946832 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:59:30.110018695 +0000
+@@ -23031,7 +23031,7 @@
+ }
+ 
+ /* A 1.0 description differs from 1.1 only by the absence of flags on ranges
+- * and root descriptors, so it is lifted to 1.1 with default flags and
++ * and root descriptors, so it is lifted to 1.1 with the flags 1.0 implies (ml-erE066: volatile) and
+  * serialized through the one serializer this runtime has. Bounded: a layout
+  * bigger than the parser's own limits is refused here rather than truncated. */
+ static HRESULT mad_serialize_any(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC *v,
+@@ -23054,7 +23054,7 @@
+         use = &v->Desc_1_1;
+     } else if (v->Version == D3D_ROOT_SIGNATURE_VERSION_1_0) {
+         const D3D12_ROOT_SIGNATURE_DESC *d0 = &v->Desc_1_0;
+-        UINT nr = 0, i, j, want = 0;
++        UINT nr = 0, i, j, want = 0; int rs10_vol;   /* ml-erE066 */
+         if (d0->NumParameters > MAD_ROOT_PARAM_MAX) {
+             d3d12_log("[madeira-d3d12] D3D12SerializeRootSignature: %u parameters exceeds the %u this build handles\n",
+                       d0->NumParameters, (unsigned)MAD_ROOT_PARAM_MAX);
+@@ -23071,6 +23071,16 @@
+             ranges = calloc(want, sizeof *ranges);
+             if (!ranges) return E_OUTOFMEMORY;
+         }
++        /* ml-erE066: the lift gives 1.0's flags (descriptors and data volatile), not 1.1's
++         * static NONE. env.MADEIRA_D3D12_RS10_VOLATILE = 0 lifts with NONE, as before. */
++        {
++            static int on = -1;
++            if (on < 0) {
++                char e[8]; DWORD ne = GetEnvironmentVariableA("MADEIRA_D3D12_RS10_VOLATILE", e, sizeof e);   /* 1/unset: 1.0 flags; 0: NONE, as before */
++                on = (ne == 1 && e[0] == '0') ? 0 : 1;
++            }
++            rs10_vol = on;
++        }
+         memset(&d1, 0, sizeof d1);
+         d1.NumParameters = d0->NumParameters;
+         d1.pParameters = params;
+@@ -23102,14 +23112,17 @@
+                     ranges[nr].BaseShaderRegister = r0->BaseShaderRegister;
+                     ranges[nr].RegisterSpace = r0->RegisterSpace;
+                     ranges[nr].OffsetInDescriptorsFromTableStart = r0->OffsetInDescriptorsFromTableStart;
+-                    ranges[nr].Flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
++                    /* ml-erE066: 1.0 means volatile; NONE is 1.1's "static" (as rsd's 1.0 -> 1.1 lift and the RTS0 parser read it) */
++                    ranges[nr].Flags = !rs10_vol ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
++                        : r0->RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER ? D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
++                        : (D3D12_DESCRIPTOR_RANGE_FLAGS)(D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE);
+                     nr++;
+                 }
+                 break;
+             default:
+                 params[i].Descriptor.ShaderRegister = p0->Descriptor.ShaderRegister;
+                 params[i].Descriptor.RegisterSpace = p0->Descriptor.RegisterSpace;
+-                params[i].Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_NONE;
++                params[i].Descriptor.Flags = rs10_vol ? D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE : D3D12_ROOT_DESCRIPTOR_FLAG_NONE;   /* ml-erE066 */
+                 break;
+             }
+         }

@@ -1,0 +1,146 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:30:49.550362023 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:32:28.327826843 +0000
+@@ -5891,6 +5891,39 @@
+     return fallback >= 0 ? fallback : first;
+ }
+ 
++/* ml-erE034: NtProtectVirtualMemory's IAT sync runs after virtual_mutex is
++ * released and used to read ios_jit_mappings[idx] again at every step. Pool
++ * reclaim (ios_jit_reclaim_process, which takes only ios_pool_lock) and the
++ * stale-overlap purge tombstone a slot at any time, and ios_jit_add_mapping
++ * hands a tombstoned slot to the next image at once, so a sync that raced with
++ * that took the reloc table and jit_base of ANOTHER image and re-applied DIR64
++ * fixups into that image's live pool copy. The sync now reads the entry once
++ * (the caller's snapshot) and checks before each write stage that the slot
++ * still holds the same pe_base, jit_base and size; when it does not, the rest
++ * of that sync is dropped (the image it was for is gone). Writes already made
++ * went to the old copy, which reclaim keeps intact for the reuse grace.
++ * env MADEIRA_IAT_SYNC_SLOT_CHECK=0 turns the checks off (read once). */
++static int ios_iat_sync_slot_same( int idx, uintptr_t pe, const void *jit, size_t size, const char *stage,
++                                   const void *rgn, size_t rgn_size )
++{
++    static int on = -1;
++    static unsigned said;
++
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_IAT_SYNC_SLOT_CHECK" );
++        on = !(e && !strcmp( e, "0" ));
++    }
++    if (!on) return 1;
++    __sync_synchronize();
++    if ((uintptr_t)ios_jit_mappings[idx].pe_base == pe && ios_jit_mappings[idx].jit_base == jit &&
++        ios_jit_mappings[idx].size == size) return 1;
++    if (__atomic_fetch_add( &said, 1, __ATOMIC_RELAXED ) < 16)
++        dprintf( 2, "[iat-sync] ml-erE034 slot %d (image %p jit %p) changed %s of %p+0x%lx: rest of the sync dropped\n",
++                 idx, (void *)pe, jit, stage, rgn, (unsigned long)rgn_size );
++    return 0;
++}
++
+ /* image-patch-test:begin (tests/host/check-image-patch-trace.py) */
+ /* Read-only diagnostics for short protect/write/restore sequences on DLL code.
+  * Capture the requested byte range, not NtProtect's rounded page. The existing
+@@ -39081,6 +39114,17 @@
+                 if (idx != sync_pick) continue;
+                 if (rgn_start >= pe_start && rgn_end <= pe_end)
+                 {
++                    /* ml-erE034: one read of the entry; checked again before each write stage */
++                    void *snap_jit = ios_jit_mappings[idx].jit_base;
++                    size_t snap_text_off = ios_jit_mappings[idx].text_offset;
++                    size_t snap_text_sz = ios_jit_mappings[idx].text_size;
++                    unsigned int snap_reloc_rva = ios_jit_mappings[idx].reloc_rva;
++                    unsigned int snap_reloc_size = ios_jit_mappings[idx].reloc_size;
++                    intptr_t snap_reloc_delta = ios_jit_mappings[idx].reloc_delta;
++                    uint64_t snap_img_base = ios_jit_mappings[idx].pe_image_base;
++                    if (!ios_iat_sync_slot_same( idx, pe_start, snap_jit, pe_end - pe_start, "before the sync",
++                                                 base, size ))
++                        break;
+                     /* iOS-Madeira ml632 A/B: DO NOT IAT-SYNC MEMORY OWNED BY AN ANON JIT ALIAS.
+                      *
+                      * Containment against the PE image is not sufficient ownership: the
+@@ -39106,7 +39150,7 @@
+                      * IMPORTANT: skip any overlap with .text (code) section to avoid
+                      * overwriting JIT-relocated code with the original unix mapping copy. */
+                     size_t off = rgn_start - pe_start;
+-                    uintptr_t pool_offset = (uintptr_t)ios_jit_mappings[idx].jit_base
++                    uintptr_t pool_offset = (uintptr_t)snap_jit   /* ml-erE034 */
+                                           - (uintptr_t)ios_jit_rx_base_global;
+                     char *jit_rw_dest = (char *)ios_jit_rw_base_global + pool_offset + off;
+                     /* MADEIRA_NTDLL_DATA_SYNC_RANGE: off, never reached. */
+@@ -39152,15 +39196,15 @@
+                         const char *e = getenv( "MADEIRA_IAT_SYNC_KEEP" );   /* ml1199: 0 = the iat-sync translates unchanged file words too (old rule) */
+                         ios_sync_keep_on = !(e && e[0] == '0');
+                     }
+-                    if (ios_sync_keep_on && ios_jit_mappings[idx].reloc_rva && ios_jit_mappings[idx].reloc_size &&
++                    if (ios_sync_keep_on && snap_reloc_rva && snap_reloc_size &&   /* ml-erE034 */
+                         !(off & 7) && size / 8 <= sizeof(ios_sync_keep) * 8)
+                     {
+                         const uint64_t *src = (const uint64_t *)base, *dst = (const uint64_t *)jit_rw_dest;
+                         const char *rel = (const char *)ios_jit_rw_base_global + pool_offset
+-                                          + ios_jit_mappings[idx].reloc_rva;
++                                          + snap_reloc_rva;
+                         pthread_mutex_lock( &ios_sync_keep_lock );
+                         keep_locked = 1;
+-                        const char *rel_end = rel + ios_jit_mappings[idx].reloc_size;
++                        const char *rel_end = rel + snap_reloc_size;
+                         size_t nw = size / 8, k;
+ 
+                         memset( ios_sync_keep, 0, (nw + 7) / 8 );
+@@ -39212,8 +39256,8 @@
+                     }
+ 
+                     /* Determine .text section bounds within THIS region */
+-                    size_t text_off = ios_jit_mappings[idx].text_offset;
+-                    size_t text_sz  = ios_jit_mappings[idx].text_size;
++                    size_t text_off = snap_text_off;   /* ml-erE034 */
++                    size_t text_sz  = snap_text_sz;
+ 
+                     /* Absolute range of .text within the PE image address space */
+                     uintptr_t text_abs_start = pe_start + text_off;
+@@ -39247,18 +39291,23 @@
+                      * The memcpy overwrote DIR64-relocated values with fresh
+                      * unrelocated data from the unix mapping. Walk the PE reloc
+                      * table and re-apply entries that fall within this region. */
+-                    if (ios_jit_mappings[idx].reloc_rva && ios_jit_mappings[idx].reloc_size
+-                        && ios_jit_mappings[idx].reloc_delta)
++                    if (!ios_iat_sync_slot_same( idx, pe_start, snap_jit, pe_end - pe_start,
++                                                 "before the DIR64 re-apply", base, size ))   /* ml-erE034 */
+                     {
+-                        uintptr_t pe_start_addr = (uintptr_t)ios_jit_mappings[idx].pe_base;
+-                        uintptr_t pool_base = (uintptr_t)ios_jit_mappings[idx].jit_base
++                        if (keep_locked) pthread_mutex_unlock( &ios_sync_keep_lock );
++                        break;
++                    }
++                    if (snap_reloc_rva && snap_reloc_size && snap_reloc_delta)   /* ml-erE034: snapshot */
++                    {
++                        uintptr_t pe_start_addr = pe_start;
++                        uintptr_t pool_base = (uintptr_t)snap_jit
+                                              - (uintptr_t)ios_jit_rx_base_global;
+                         char *rw_image = (char *)ios_jit_rw_base_global + pool_base;
+-                        unsigned int r_rva = ios_jit_mappings[idx].reloc_rva;
+-                        unsigned int r_sz  = ios_jit_mappings[idx].reloc_size;
+-                        uint64_t img_base  = ios_jit_mappings[idx].pe_image_base;
+-                        intptr_t r_delta   = ios_jit_mappings[idx].reloc_delta;
+-                        size_t img_size    = ios_jit_mappings[idx].size;
++                        unsigned int r_rva = snap_reloc_rva;
++                        unsigned int r_sz  = snap_reloc_size;
++                        uint64_t img_base  = snap_img_base;
++                        intptr_t r_delta   = snap_reloc_delta;
++                        size_t img_size    = pe_end - pe_start;
+                         /* Region bounds as offsets within the PE image */
+                         size_t rgn_off_start = off;
+                         size_t rgn_off_end   = off + size;
+@@ -39313,6 +39362,12 @@
+                      * since IAT sync copies relocated data from the PE-side view
+                      * which has unix_base-relative pointers. These must become
+                      * jit_base-relative to match the DIR64-fixuped JIT copy. */
++                    if (!ios_iat_sync_slot_same( idx, pe_start, snap_jit, pe_end - pe_start,
++                                                 "before the pointer translation", base, size ))   /* ml-erE034 */
++                    {
++                        if (keep_locked) pthread_mutex_unlock( &ios_sync_keep_lock );
++                        break;
++                    }
+                     {
+                         /* OWNER-AWARE (2026-07-07): ntdll's image VA range
+                          * matches the session copy AND every same-arch child

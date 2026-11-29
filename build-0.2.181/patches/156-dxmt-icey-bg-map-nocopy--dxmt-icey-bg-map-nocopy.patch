@@ -1,0 +1,79 @@
+diff --git a/dxmt/src/d3d11/d3d11_context_imm.cpp b/dxmt/src/d3d11/d3d11_context_imm.cpp
+index 422dec3..cd17187 100644
+--- a/dxmt/src/d3d11/d3d11_context_imm.cpp
++++ b/dxmt/src/d3d11/d3d11_context_imm.cpp
+@@ -189,6 +189,18 @@ public:
+         break;
+       }
+       }
++      /* madeira [d3d11-map]: ported from icey9527/Madeira-15.6 66b6b50fe3. A dynamic
++       * buffer with no CPU mapping returned S_OK with pData NULL, and the game then
++       * wrote at NULL + its ring offset (Dead Cells: fault at 0x10004). Fail the Map
++       * instead. Off: MADEIRA_DXMT_MAP_NULL_FAIL=0. */
++      if (!pMappedResource->pData) {
++        static const bool map_null_fail = env::getEnvVar("MADEIRA_DXMT_MAP_NULL_FAIL") != "0";
++        static unsigned map_null_said;
++        if (map_null_said++ < 20)
++          ERR("[d3d11-map] dynamic buffer has no CPU mapping: sub=", Subresource, " len=", buffer_length);
++        if (map_null_fail)
++          return E_OUTOFMEMORY;
++      }
+       return S_OK;
+     }
+     if (auto dynamic = GetDynamicTexture(pResource, Subresource, &row_pitch, &depth_pitch)) {
+diff --git a/dxmt/src/dxmt/dxmt_command_queue.cpp b/dxmt/src/dxmt/dxmt_command_queue.cpp
+index 0752d9e..44e9f66 100644
+--- a/dxmt/src/dxmt/dxmt_command_queue.cpp
++++ b/dxmt/src/dxmt/dxmt_command_queue.cpp
+@@ -200,10 +200,25 @@ CommandQueue::WaitForFinishThread() {
+     if (chunk.attached_cmdbuf.status() <= WMTCommandBufferStatusScheduled) {
+       chunk.attached_cmdbuf.waitUntilCompleted();
+     }
+-    const bool device_error = chunk.attached_cmdbuf.status() == WMTCommandBufferStatusError;
++    bool device_error = chunk.attached_cmdbuf.status() == WMTCommandBufferStatusError;
+     if (device_error) {
+-      ERR("Device error at frame ", chunk.frame_, ": ", chunk.attached_cmdbuf.error().description().getUTF8String());
+-      MarkDeviceError();
++      /* madeira [bg-commit]: ported from icey9527/Madeira-15.6 0f63a32d1d. iOS refuses
++       * GPU work from a backgrounded app (MTLCommandBufferErrorDomain Code=7,
++       * kIOGPUCommandBufferCallbackErrorBackgroundExecutionNotPermitted). That is not a
++       * lost device: drop this frame instead of MarkDeviceError(), which stalls the queue
++       * and ends the process. WMT::Error exposes only the description, so match its token.
++       * Off: MADEIRA_DXMT_BG_NONFATAL=0. */
++      static const bool bg_nonfatal = env::getEnvVar("MADEIRA_DXMT_BG_NONFATAL") != "0";
++      auto description = chunk.attached_cmdbuf.error().description().getUTF8String();
++      if (bg_nonfatal && description.find("BackgroundExecutionNotPermitted") != std::string::npos) {
++        static unsigned bg_said;
++        if (bg_said++ < 20)
++          ERR("[bg-commit] frame ", chunk.frame_, " rejected by iOS in background; dropped, device kept");
++        device_error = false;
++      } else {
++        ERR("Device error at frame ", chunk.frame_, ": ", description);
++        MarkDeviceError();
++      }
+     }
+     if (auto logs = chunk.attached_cmdbuf.logs()) {
+       for (auto &log : logs.elements()) {
+diff --git a/dxmt/src/winemetal/unix/winemetal_unix.c b/dxmt/src/winemetal/unix/winemetal_unix.c
+index 3d378fd..79201e6 100644
+--- a/dxmt/src/winemetal/unix/winemetal_unix.c
++++ b/dxmt/src/winemetal/unix/winemetal_unix.c
+@@ -854,6 +854,18 @@ _MTLDevice_newBuffer(void *obj) {
+                                        length:info->length
+                                       options:madeira_cpu_cache_mode((MTLResourceOptions)info->options)
+                                   deallocator:NULL];
++    /* madeira [d11-newbuf]: ported from icey9527/Madeira-15.6 61b01aba61. Metal refuses
++     * no-copy storage that is not 16 KB page aligned (iOS host pages), and a nil buffer
++     * here turned every argument buffer into 0: Invalid Resource, black screen. Report it.
++     * The caller keeps writing through info->memory.ptr, so we cannot swap storage here
++     * without the PE side's cooperation: see REVIEW.md. */
++    if (!buffer) {
++      static unsigned nocopy_said;
++      if (nocopy_said++ < 20)
++        fprintf(stderr, "[d11-newbuf] newBufferWithBytesNoCopy refused ptr=%p len=%llu (16K aligned: %s)\n",
++                info->memory.ptr, (unsigned long long)info->length,
++                ((uintptr_t)info->memory.ptr & 16383) ? "no" : "yes");
++    }
+   } else {
+     buffer = [device newBufferWithLength:info->length options:madeira_cpu_cache_mode((MTLResourceOptions)info->options)];
+     info->memory.ptr = [buffer storageMode] == MTLStorageModePrivate ? NULL : [buffer contents];

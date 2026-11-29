@@ -1,0 +1,284 @@
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+--- a/app/Madeira/ConfigCatalog.generated.swift	2026-11-28 16:06:55.714004998 +0000
++++ b/app/Madeira/ConfigCatalog.generated.swift	2026-11-28 16:26:13.730236344 +0000
+@@ -77,6 +77,7 @@
+         ConfigOption(key: "env.MADEIRA_GET_HELP", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Get Help on a game's page and after a game stopped: sends the scrubbed report to Madeira's help server and shows its answer, with Apply and Undo for setting lines. 0 hides it.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GET_HELP_OFFER", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "The \"<game> Stopped. Get Help?\" offer in the library after a game stopped by itself or Madeira closed while it ran. 0 hides only the offer.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GET_HELP_OWN_FOLDER", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(get-help-files) Where GetHelpFiles finds this game's files: the Dock Steam client, the game's folder and its last run. Read on the main thread (the library), cheap.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
++        ConfigOption(key: "env.MADEIRA_GET_HELP_FROZE_ROW", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(get-help-froze) \"Game stuck? Get Help\" in the in-game Session menu: Get Help reads the log so far while the game is still running. env.MADEIRA_GET_HELP_FROZE_ROW = 0 hides the row.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GET_HELP_TIDY", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(get-help-tidy) Plain words for players on the Get Help screens, the starting screen's failure card and the library's alerts: program names, JIT and Madeira Dock swapped for plain words with the original under Details; a No fix yet screen; wrapping choices; one Cancel while it reads. env.MADEIRA_GET_HELP_TIDY = 0: every screen shows the text as it was.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GOG", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Off with `env.MADEIRA_GOG = 0`.", choices: [], sources: ["app/Madeira/GOGLibrary.swift"]),
+         ConfigOption(key: "env.MADEIRA_GOG_GALAXY", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "GOG Galaxy's game services (sign-in, achievements, stats, leaderboards) for GOG games, answered by Madeira on 127.0.0.1:9977 while one runs (docs/GOG.md, \"Galaxy\"); 0 turns them off, in madeira.cfg or in one game's own config", choices: [], sources: ["app/Madeira/SwiftGOG/GOGGalaxy.swift"]),
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+--- a/app/Madeira/GetHelpView.swift	2026-11-28 16:24:07.379650297 +0000
++++ b/app/Madeira/GetHelpView.swift	2026-11-28 16:25:56.914647562 +0000
+@@ -48,6 +48,9 @@
+     /// own exit; its words say why; it names the game on the library's stage; an older offer goes when a new game starts.
+     /// env.MADEIRA_STOPPED_SMART = 0: the old rule and text.
+     static let stoppedSmart = MadeiraConfig.flag("MADEIRA_STOPPED_SMART")
++    /// (get-help-froze) "Game stuck? Get Help" in the in-game Session menu: Get Help reads the log so far while the game
++    /// is still running. env.MADEIRA_GET_HELP_FROZE_ROW = 0 hides the row.
++    static let frozeRow = MadeiraConfig.flag("MADEIRA_GET_HELP_FROZE_ROW")
+     /// (rate-after-run) The one-tap "How did <game> go?" card after a clean run of 60 s or more.
+     /// env.MADEIRA_RATE_PROMPT = 0: the card never shows and nothing is recorded or sent.
+     static let rateEnabled = MadeiraConfig.flag("MADEIRA_RATE_PROMPT") && enabled
+@@ -411,6 +414,9 @@
+     /// (stopped-smart) The plain sentence the "<game> Stopped" alert showed (what Madeira knows
+     /// about why it stopped); the sheet shows the same sentence on top.
+     var cause: String? = nil
++    /// (get-help-froze) Opened from the in-game menu while the game still runs: the report says the player saw it
++    /// freeze, the last screen has no Play Again (the game is still up), Done goes back to the game.
++    var live = false
+ }
+ 
+ /// (get-help-tidy) Plain words for players. The Get Help server and Madeira's own error texts
+@@ -1794,7 +1800,8 @@
+                 .font(.subheadline).foregroundStyle(.secondary)
+             appliedLine
+         case .last:
+-            Text(entry == nil ? L("Close Get Help and play the game again.")
++            Text(target.live ? L("Close Get Help to go back to the game. If it is still stuck, tap Quit game in the menu.")
++                 : entry == nil ? L("Close Get Help and play the game again.")
+                  : (PlainWords.on ? L("Tap Play Again to try the game again.") : L("Close Get Help and tap Play again.")))
+                 .font(.title.bold())
+             appliedLine
+@@ -1879,7 +1886,7 @@
+                 bigButton(L("Next")) { next() }
+             }
+         case .last, .noFix:
+-            if entry != nil { bigButton(L("Play Again")) { playAgain() } } else { bigButton(L("Done")) { close() } }
++            if entry != nil && !target.live { bigButton(L("Play Again")) { playAgain() } } else { bigButton(L("Done")) { close() } }
+             DiscordLogButton(entry: entry, report: report, title: "Want to talk about it? Save copy for Discord")
+             // (get-help-tidy) The first screen already says the team has the logs.
+             if !PlainWords.on {
+@@ -1930,7 +1937,8 @@
+         DispatchQueue.global(qos: .userInitiated).async {
+             let made = GetHelp.reportAndRun(game: game, title: title, device: device, shown: shown)
+             DispatchQueue.main.async {
+-                report = made.text
++                // (get-help-froze) Said first, in English like the other "What the player saw" lines.
++                report = (target.live ? "What the player saw: It froze (Get Help was opened from the in-game menu while the game was still running and stuck; the log ends where it is now)\n\n" : "") + made.text
+                 places = GetHelp.places(for: entryNow, title: title, hasRun: made.foundRun)
+                 // (game-log-pick) No run of this game in any log: say so instead of sending another game's log.
+                 if !made.foundRun {
+@@ -2050,7 +2058,7 @@
+             case .step: next()
+             case .apply(let lines, let program):
+                 if windowsPath.isEmpty || (applied != nil && applied != .failed) || apply(lines, program) != .failed { next() }
+-            case .last, .noFix: playAgain()
++            case .last, .noFix: if target.live { close() } else { playAgain() }
+             }
+         case .failed: if GetHelp.key != nil { send() } else { close() }
+         case .sending: break
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+--- a/app/Madeira/Library.swift	2026-11-28 16:05:17.213255145 +0000
++++ b/app/Madeira/Library.swift	2026-11-28 16:26:13.726236344 +0000
+@@ -5058,6 +5058,8 @@
+     @State private var sessionHeaderH: CGFloat = 64
+     /// The Session menu's Friends page (Madeira Dock sessions).
+     @State private var friendsPage = false
++    /// (get-help-froze) The Get Help sheet opened from the Session menu while the game runs.
++    @State private var frozeHelp = false
+     /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
+     @State private var steamStatus = SteamOnlineStatus.current
+     @ObservedObject private var dockFriends = DockFriends.shared
+@@ -5156,6 +5158,13 @@
+             LibraryController.shared.configure(enabled: model.enabled, ownsInput: starting)
+             LogStore.shared.log("[pad-highlight] starting screen \(starting ? "takes" : "gives back") the controller")
+         }
++        .sheet(isPresented: $frozeHelp) {
++            if let entry = model.activeEntry {
++                GetHelpSheet(target: GetHelpTarget(title: entry.title, windowsPath: entry.windowsPath, reason: "player", live: true))
++                    .modifier(ClaimGamepadEvents())
++                    .logScreen("get help (stuck): \(entry.title)")
++            }
++        }
+         .onChange(of: model.menu) { _, open in
+             LibraryController.shared.configure(enabled: model.enabled, ownsInput: open || model.startingScreen)
+             if !open { bindsPage = false; assistPage = false; friendsPage = false; sessionSub = nil }
+@@ -5467,6 +5476,7 @@
+                         sessionRow("Friends") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
+                     }
+                 }.background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
++                frozeRow
+                 // Red label and symbol; the menu's .primary style would otherwise win.
+                 let quit = Button(role: .destructive) { model.quitToLibrary() } label: {
+                     VStack(spacing: 2) {
+@@ -5715,6 +5725,22 @@
+         if sessionTools && sessionDiagnostics { diagnosticsSection }
+     }
+ 
++    /// (get-help-froze) "Game stuck? Get Help", above Quit game in both Session menus: Get Help reads the log so far,
++    /// which is the useful log for a freeze. Off: env.MADEIRA_GET_HELP_FROZE_ROW = 0.
++    @ViewBuilder private var frozeRow: some View {
++        if GetHelp.enabled && GetHelp.frozeRow, let entry = model.activeEntry {
++            Button {
++                LogStore.shared.log("[get-help] froze: opened from the Session menu while \(entry.title) runs")
++                frozeHelp = true
++            } label: {
++                VStack(spacing: 2) {
++                    Label("Game stuck? Get Help", systemImage: "lifepreserver")
++                    Text("reads the log so far").font(.caption2).foregroundStyle(.secondary)
++                }.frame(maxWidth: .infinity)
++            }.buttonStyle(.bordered)
++        }
++    }
++
+     /// Friends, Upload saves / Quit game and the Dock-ended blocks: the same rows as the classic
+     /// main page, under every tab.
+     @ViewBuilder private var sessionPinnedRows: some View {
+@@ -5724,6 +5750,7 @@
+             }.listRowBackground(sessionFill).listRowInsets(EdgeInsets())
+         }
+         Section {
++            frozeRow
+             // Red label and symbol; the menu's .primary style would otherwise win.
+             let quit = Button(role: .destructive) { model.quitToLibrary() } label: {
+                 VStack(spacing: 2) {
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+--- a/app/Madeira/Localizable.xcstrings	2026-11-28 16:24:17.426232184 +0000
++++ b/app/Madeira/Localizable.xcstrings	2026-11-28 16:26:13.762236345 +0000
+@@ -44840,6 +44840,126 @@
+           }
+         }
+       }
++    },
++    "Game stuck? Get Help": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Spiel hängt? Hilfe holen"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "¿El juego se quedó colgado? Obtener ayuda"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "게임이 멈췄나요? 도움 받기"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Jogo travado? Obter ajuda"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Игра зависла? Получить помощь"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "游戏卡住了？获取帮助"
++          }
++        }
++      }
++    },
++    "reads the log so far": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "liest das bisherige Protokoll"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "lee el registro hasta ahora"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "지금까지의 로그를 읽습니다"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "lê o registro até agora"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "читает журнал на данный момент"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "读取目前为止的日志"
++          }
++        }
++      }
++    },
++    "Close Get Help to go back to the game. If it is still stuck, tap Quit game in the menu.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Schließe „Hilfe holen“, um zum Spiel zurückzukehren. Hängt es noch, tippe im Menü auf „Spiel beenden“."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Cierra Obtener ayuda para volver al juego. Si sigue colgado, toca Salir del juego en el menú."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "도움 받기를 닫고 게임으로 돌아가세요. 여전히 멈춰 있으면 메뉴에서 게임 종료를 탭하세요."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Feche Obter ajuda para voltar ao jogo. Se ainda estiver travado, toque em Sair do jogo no menu."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Закройте «Получить помощь», чтобы вернуться в игру. Если она всё ещё зависла, нажмите «Выйти из игры» в меню."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "关闭获取帮助，回到游戏。如果仍然卡住，请在菜单中点“退出游戏”。"
++          }
++        }
++      }
+     }
+   },
+   "version": "1.0"
+diff --git a/tests/host/check-get-help.py b/tests/host/check-get-help.py
+--- a/tests/host/check-get-help.py	2026-11-28 16:08:27.529944629 +0000
++++ b/tests/host/check-get-help.py	2026-11-28 16:26:26.127862454 +0000
+@@ -88,8 +88,12 @@
+ check('guard GetHelp.stoppedSmart else { return StopVerdict(crashed: legacy, words: nil) }' in view, 'stopped-smart off = the old rule')
+ check('GetHelpCenter.sessionStarted(title: entry.title)' in trail and 'LibraryModel.shared.current != nil' in view, 'an older Stopped offer goes when another game runs')
+ check('stageStoppedGame()' in (app / 'RunStatus.swift').read_text() and 'stageStoppedGame()' in (app / 'FluxLook.swift').read_text(), 'the Stopped game goes on the library stage')
+-check('case .last, .noFix: playAgain()' in view and 'case .noFix(let tries):' in view, 'the No fix yet screen is handled everywhere')
++check('case .last, .noFix:' in view and 'case .noFix(let tries):' in view, 'the No fix yet screen is handled everywhere')
+ check('PlainWords.alertTitle(for: model.error)' in lib, 'the library alert is titled with the game, not Library')
++# (get-help-froze) Nov 28: Game stuck? Get Help in the Session menu.
++check('MADEIRA_GET_HELP_FROZE_ROW' in view and 'GetHelp.enabled && GetHelp.frozeRow' in lib, 'the stuck-game row has its off switch')
++check(lib.count('frozeRow') >= 4 and 'live: true' in lib, 'the stuck-game row is in both Session menus and opens the live sheet')
++check('if target.live { close() } else { playAgain() }' in view and 'entry != nil && !target.live' in view, 'no Play Again over a game that still runs')
+ check('if fields["background"] == nil, let game = fields["game"]' in trail, '[last-run] offers it, not after the background')
+ check('lines.append("path=\\(windowsPath)")' in trail, 'the open-game marker keeps the path')
+ 

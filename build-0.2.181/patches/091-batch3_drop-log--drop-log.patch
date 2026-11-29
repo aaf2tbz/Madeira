@@ -1,0 +1,80 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:53:29.157230221 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:55:28.042440494 +0000
+@@ -640,6 +640,21 @@
+         }
+     }
+ }
++/* ml-erE061: refusals that dropped root constants or draws without a word now say
++ * so (first 16 each, then every 1000th, with a count), and "no render encoder" no
++ * longer prints on every draw. env.MADEIRA_D3D12_DROP_LOG = 0: as before. */
++static int mad_drop_log_on(void) {
++    static int v = -1;
++    if (v < 0) {
++        char s[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_DROP_LOG", s, sizeof s);   /* 1/unset: count and name dropped root constants/draws, throttle "no render encoder"; 0: as before */
++        v = (n == 1 && s[0] == '0') ? 0 : 1;
++    }
++    return v;
++}
++static int mad_drop_say(volatile LONG *n) {   /* ml-erE061: the count so far when this one should be logged, else 0 */
++    LONG k = InterlockedIncrement(n);
++    return (k <= 16 || k % 1000 == 0) ? (int)k : 0;
++}
+ static LONG g_cb_errors, g_cb_retired, g_null_cbv_bound, g_vis_fallback;
+ /* ml1109: sync census -- what the game does per frame and how long it waits for us */
+ static LONGLONG g_perf_ecl_ticks, g_perf_present_ticks;   /* ml1119 */
+@@ -4621,7 +4636,12 @@
+      * comes from the viewport the list has already set. */
+     if (!e->nrt && !e->depth) {
+         exec_attachless_area(e, &w, &h);
+-        if (!w || !h) return 0;
++        if (!w || !h) {
++            static volatile LONG nz; int k;
++            if (mad_drop_log_on() && (k = mad_drop_say(&nz)))   /* ml-erE061 */
++                d3d12_log("[madeira-d3d12] ml-erE061 attachment-less draw skipped: the viewport gives a %ux%u area (%d so far)\n", w, h, k);
++            return 0;
++        }
+         attachless = 1;
+     }
+     /* Pending clears for targets outside this pass go first, on their own.
+@@ -4741,7 +4761,12 @@
+      * host's enc# resolves straight to one of these lines. */
+     if (attachless && e->renc && g_said_attachless++ < 20000)
+         d3d12_log("[attachless] enc#%u %ux%u UAV-only\n", e->renc_seq, w, h);
+-    if (!e->renc) { d3d12_log("[madeira-d3d12] no render encoder\n"); return 0; }
++    if (!e->renc) {
++        static volatile LONG nr; int k;
++        if (!mad_drop_log_on()) d3d12_log("[madeira-d3d12] no render encoder\n");
++        else if ((k = mad_drop_say(&nr))) d3d12_log("[madeira-d3d12] no render encoder (%d so far)\n", k);   /* ml-erE061: was one line per draw */
++        return 0;
++    }
+     e->enc_nrt = e->nrt; memcpy(e->enc_rt, e->rt, sizeof e->rt); e->enc_depth = e->depth;
+     e->pass_draws = 0;   /* ml1098 */
+     e->enc_w = w; e->enc_h = h;
+@@ -5054,10 +5079,10 @@
+         return tmp;
+     }
+     slots = (bytes + MAD_ARG_SLOT_BYTES - 1) / MAD_ARG_SLOT_BYTES;
+-    if (slots + 1 > per) return root;
++    if (slots + 1 > per) { if (mad_drop_log_on()) InterlockedExchangeAdd(&g_scbv_skipped, (LONG)nt); return root; }   /* ml-erE061: counted with the other skips */
+     if ((l->ring_used % per) + slots + 1 > per) l->ring_used += per - (l->ring_used % per);   /* the copies and the slot in one chunk */
+     chunk = l->ring_used / per;
+-    if (chunk >= l->nrings && !mad_list_ring_grow(e)) return root;
++    if (chunk >= l->nrings && !mad_list_ring_grow(e)) { if (mad_drop_log_on()) InterlockedExchangeAdd(&g_scbv_skipped, (LONG)nt); return root; }   /* ml-erE061 */
+     {
+         unsigned slot = l->ring_used % per, used = 0;
+         unsigned char *cpu = (unsigned char *)l->ring_cpu[chunk] + (size_t)slot * MAD_ARG_SLOT_BYTES;
+@@ -5762,6 +5787,13 @@
+                     UINT n = rs->params[i].num_constants;
+                     if (n > 64) n = 64;
+                     if (offsets[i] + n * 4 <= MAD_ARG_SLOT_BYTES) memcpy(dst + offsets[i], consts[i], n * 4);
++                    else if (mad_drop_log_on()) {   /* ml-erE061: these constants were dropped with no line */
++                        static volatile LONG nc; int k;
++                        if ((k = mad_drop_say(&nc)))
++                            d3d12_log("[madeira-d3d12] ml-erE061 root constants of parameter %u (%u dwords at byte %u) do not fit the %u-byte argument slot; "
++                                      "dropped for '%s' (%d so far)\n", i, n, offsets[i], MAD_ARG_SLOT_BYTES,
++                                      rs == e->crs ? (e->cpso ? e->cpso->vs_name : "?") : (e->pso ? e->pso->vs_name : "?"), k);
++                    }
+                 } else if (offsets[i] + 8 <= MAD_ARG_SLOT_BYTES) {
+                     UINT64 v = root[i];
+                     if (!v && e->q->device->null_gpu) {

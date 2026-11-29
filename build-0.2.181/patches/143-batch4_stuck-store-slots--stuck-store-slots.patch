@@ -1,0 +1,48 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 19:21:13.118808459 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 19:21:26.513371513 +0000
+@@ -3955,8 +3955,15 @@
+  * serves normally), the base register written back for the indexed forms, pc
+  * moved past it, and the thread resumed. `[stuck-store]` lines report each
+  * episode. MADEIRA_STUCK_CHECK=0 turns the check off. */
+-#define ML1288_SLOTS 64
++/* ml-erE172: 512 slots, was 64. A check needs the same thread on two passes in a
++ * row, and with more threads than slots the extra ones evicted each other (all of
++ * one pass share `now`), so their stuck stores were never finished. Games, Metal,
++ * GCD and FEX threads share one task, so 64 was easy to pass.
++ * env.MADEIRA_STUCK_SLOTS_BIG = 0 restores 64 (read once, ios_stuck_store_check). */
++#define ML1288_SLOTS 512
++#define ML1288_SLOTS_OLD 64
+ static struct { uint64_t tid, pc, ea, seen_ms; uint32_t sys_ms, hits; } ios_stuck[ML1288_SLOTS];
++static unsigned ios_stuck_nslots;   /* ml-erE172: slots in use, set on the first check */
+ static int ios_stuck_logs;
+ static unsigned long long ios_stuck_fixed;
+ 
+@@ -4018,6 +4025,13 @@
+ 
+     clock_gettime( CLOCK_MONOTONIC, &ts );
+     now = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
++    if (!ios_stuck_nslots)   /* ml-erE172: read once; "0" = the old 64 slots */
++    {
++        const char *e = getenv( "MADEIRA_STUCK_SLOTS_BIG" );
++        ios_stuck_nslots = (e && e[0] == '0' && !e[1]) ? ML1288_SLOTS_OLD : ML1288_SLOTS;
++        wine_log_write( "[stuck-store] ml-erE172 slots=%u%s", ios_stuck_nslots,
++                        ios_stuck_nslots == ML1288_SLOTS ? "" : " (MADEIRA_STUCK_SLOTS_BIG=0)" );
++    }
+     if (task_threads( mach_task_self(), &tl, &tc ) != KERN_SUCCESS) return;
+     for (k = 0; k < tc; k++)
+     {
+@@ -4037,10 +4051,10 @@
+         if (thread_info( tl[k], THREAD_IDENTIFIER_INFO, (thread_info_t)&idi, &idc ) != KERN_SUCCESS) continue;
+         sys = bi.system_time.seconds * 1000 + bi.system_time.microseconds / 1000;
+ 
+-        for (slot = 0; slot < ML1288_SLOTS; slot++) if (ios_stuck[slot].tid == idi.thread_id) break;
+-        if (slot == ML1288_SLOTS)
++        for (slot = 0; slot < ios_stuck_nslots; slot++) if (ios_stuck[slot].tid == idi.thread_id) break;   /* ml-erE172 */
++        if (slot == ios_stuck_nslots)
+         {
+-            for (slot = 0, i = 1; i < ML1288_SLOTS; i++)   /* a free slot, else the longest unseen */
++            for (slot = 0, i = 1; i < ios_stuck_nslots; i++)   /* a free slot, else the longest unseen */
+                 if (ios_stuck[i].seen_ms < ios_stuck[slot].seen_ms) slot = i;
+             ios_stuck[slot].tid = idi.thread_id; ios_stuck[slot].seen_ms = now;
+             ios_stuck[slot].sys_ms = sys;

@@ -1,0 +1,111 @@
+diff -ru a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-28 18:58:52.482883710 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-28 19:00:03.844981484 +0000
+@@ -6425,6 +6425,32 @@
+ }
+ 
+ 
++#ifdef WINE_IOS
++/* ml-erE040: the session's PEB once process_exit_wrapper ran for it, and its status;
++ * cleared when a session starts (server_init_process). */
++static void *ios_session_ended_peb;
++static int ios_session_end_status;
++
++/* ml-erE040: has process_exit_wrapper run for this pseudo-process? For thread_ios.c's
++ * abort_thread, on a boot thread. 1 and the status (a child's is not kept: 0), or 0. */
++int ios_process_has_ended( void *peb, int *status )
++{
++    if (!peb) return 0;
++    if (peb == __atomic_load_n( &ios_session_ended_peb, __ATOMIC_ACQUIRE ))
++    {
++        *status = ios_session_end_status;
++        return 1;
++    }
++    if (ios_peb_is_dead( peb ))
++    {
++        *status = 0;
++        return 1;
++    }
++    return 0;
++}
++#endif
++
++
+ /***********************************************************************
+  *           process_exit_wrapper
+  *
+@@ -6521,6 +6547,9 @@
+          * helpers and anything the program starts have a slot and never call it. */
+         extern void wine_launched_process_did_exit( int status ) __attribute__((weak));
+         if (wine_launched_process_did_exit) wine_launched_process_did_exit( status );
++        /* ml-erE040: let the session's boot thread know, if another thread is ending it */
++        ios_session_end_status = status;
++        __atomic_store_n( &ios_session_ended_peb, session ? session : caller, __ATOMIC_RELEASE );
+         close( fd_socket );
+     }
+ #else
+@@ -7282,6 +7311,9 @@
+     struct sigaction sig_act;
+     DWORD tid = 0;   /* `pid` is the process-global of Wine 11.22 (env_ios.c): the first process's id */
+ 
++#ifdef WINE_IOS
++    __atomic_store_n( &ios_session_ended_peb, NULL, __ATOMIC_RELEASE );   /* ml-erE040: a new session */
++#endif
+     server_pid = -1;
+     if (env_socket)
+     {
+diff -ru a/build/ntdll-unix/thread_ios.c b/build/ntdll-unix/thread_ios.c
+--- a/build/ntdll-unix/thread_ios.c	2026-11-28 18:58:52.482793331 +0000
++++ b/build/ntdll-unix/thread_ios.c	2026-11-28 19:00:03.836392585 +0000
+@@ -2219,10 +2219,51 @@
+ /***********************************************************************
+  *           abort_thread
+  */
++#ifdef WINE_IOS
++/* ml-erE040: the boot thread of a pseudo-process (the app's wine_process_thread for the
++ * session, ios_child_thread_entry for a child) is the only one whose exit() longjmps
++ * back to where that process is cleaned up. When ExitProcess runs on another thread,
++ * that thread's exit() is a plain pthread_exit, and the boot thread, killed by the
++ * server, came here and ended with pthread_exit too: wine_process_thread never
++ * returned and the app kept the game "running" with a black window. Now a boot thread
++ * whose process has ended (process_exit_wrapper ran for it; waits up to 2 s for the
++ * exiting thread to get there) leaves through exit() as an ordinary exit would.
++ * env.MADEIRA_BOOT_THREAD_END = 0: pthread_exit as before (read once). */
++static void ios_boot_thread_end_if_process_ended( void )
++{
++    extern int ios_process_has_ended( void *peb, int *status );
++    extern void *ios_jit_current_peb( void );
++    static int on = -1;
++    void *peb;
++    int i, code;
++
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_BOOT_THREAD_END" );
++        on = !(e && !strcmp( e, "0" ));
++    }
++    if (!on || !wine_ios_exit_initialized || !pthread_equal( pthread_self(), wine_ios_main_thread )) return;
++    if (!(peb = ios_jit_current_peb())) return;
++    for (i = 0; i < 100; i++)
++    {
++        if (ios_process_has_ended( peb, &code ))
++        {
++            dprintf( 2, "[boot-end] ml-erE040 the boot thread of peb=%p was killed after its process "
++                     "ended (status 0x%x): leaving through exit()\n", peb, (unsigned)code );
++            exit( code );
++        }
++        usleep( 20000 );
++    }
++}
++#endif
++
+ void abort_thread( int status )
+ {
+     pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );
+     if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
++#ifdef WINE_IOS
++    ios_boot_thread_end_if_process_ended();   /* ml-erE040 */
++#endif
+     pthread_exit_wrapper( status );
+ }
+ 

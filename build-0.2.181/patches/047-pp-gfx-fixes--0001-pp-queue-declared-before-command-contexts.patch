@@ -1,0 +1,45 @@
+diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
+index ccf47d8..331084d 100644
+--- a/src/dxmt/dxmt_context.cpp
++++ b/src/dxmt/dxmt_context.cpp
+@@ -39,6 +39,7 @@ namespace dxmt {
+ 
+ ArgumentEncodingContext::ArgumentEncodingContext(CommandQueue &queue, WMT::Device device, InternalCommandLibrary &lib) :
+     device_(device),
++    queue_(queue),
+     lib(lib),
+     emulated_cmd(device, lib, *this),
+     clear_rt_cmd(device, *this),
+@@ -48,8 +49,7 @@ ArgumentEncodingContext::ArgumentEncodingContext(CommandQueue &queue, WMT::Devic
+     resolve_texture_cmd(device, lib, *this),
+     stretch_blit_cmd(device, lib, *this),
+     tile_barrier_cmd(device, lib, *this),
+-    timestamp_state_(device),
+-    queue_(queue) {
++    timestamp_state_(device) {
+   dummy_sampler_info_.support_argument_buffers = true;
+   dummy_sampler_info_.border_color = WMTSamplerBorderColorTransparentBlack;
+   dummy_sampler_info_.compare_function = WMTCompareFunctionNever;
+diff --git a/src/dxmt/dxmt_context.hpp b/src/dxmt/dxmt_context.hpp
+index 2fd3d6d..4c6ef2a 100644
+--- a/src/dxmt/dxmt_context.hpp
++++ b/src/dxmt/dxmt_context.hpp
+@@ -994,6 +994,9 @@ private:
+   // declaration order, so declared after them it was still uninitialised memory there, and a game
+   // could die at start in newComputePipelineStateWithDescriptor on a garbage device.
+   WMT::Device device_;
++  // Playport (dxmt 0006): queue_ too, declared before the command contexts whose constructors
++  // run through this context.
++  CommandQueue& queue_;
+ 
+ public:
+   InternalCommandLibrary &lib;
+@@ -1093,8 +1096,6 @@ private:
+   uint64_t barrier_index_ = 0;
+ 
+   uint64_t intrapass_barrier_control_bits_ = 0;
+-
+-  CommandQueue& queue_;
+ };
+ 
+ template <>

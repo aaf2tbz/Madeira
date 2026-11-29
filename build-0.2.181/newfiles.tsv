@@ -1,0 +1,7 @@
+app/Madeira/RemoteRunStatus.swift	remote-run-status
+app/Madeira/SwiftWCP/wcp_untar.c	wcp-import
+app/Madeira/SwiftWCP/wcp_untar.h	wcp-import
+app/Madeira/WCPProfile.swift	wcp-import
+app/Madeira/WCPStore.swift	wcp-import
+app/Madeira/WCPSection.swift	wcp-import
+app/Madeira/SteamLayoutImport.swift	steam-layout-import

@@ -1,0 +1,108 @@
+diff -ru a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 18:31:36.011459143 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-28 18:32:55.092487178 +0000
+@@ -281,7 +281,7 @@
+ 
+ /* BSD path: one slot per thread (hashed by pthread_self; a collision restarts the run, which only makes the guard slower to
+  * fire, never faster). */
+-struct ios_fgr_bsd_slot { uintptr_t thread, pc; int n; uint64_t t0; };
++struct ios_fgr_bsd_slot { uintptr_t thread, pc; int n; uint64_t t0; uintptr_t addr; unsigned seq; };   /* addr, seq: ml-erE035 */
+ static struct ios_fgr_bsd_slot ios_fgr_bsd[64];
+ 
+ static struct ios_fgr_bsd_slot *ios_fgr_bsd_slot_get( void )
+@@ -295,6 +295,8 @@
+         s->pc = 0;
+         s->n = 0;
+         s->t0 = 0;
++        s->addr = 0;
++        s->seq = 0;
+     }
+     return s;
+ }
+@@ -321,6 +323,27 @@
+     return v;
+ }
+ 
++/* madeira ml-erE035 [segv-loop-addr]: env.MADEIRA_SEGV_LOOP_ADDR = 0 turns it off (default on). The BSD loop guard
++ * below counted a run by pc alone and never restarted it, so five faults at one pc that each made progress (another
++ * fault address every time, or an exception delivered to the guest in between, e.g. a runtime's caught null-check trap)
++ * read as a loop: the 5th skipped a real instruction and planted 0xDEAD0001 in x0 (guest rcx). With this on, a run
++ * is the same pc AND the same fault address with no guest delivery on this thread since the last fault, the rule the
++ * Mach path's [fault-stuck] breaker uses (ml876, ios_guest_deliv_seq). */
++static int ios_segv_loop_addr = -1;
++
++static int ios_segv_loop_addr_on( void )
++{
++    int v = __atomic_load_n( &ios_segv_loop_addr, __ATOMIC_RELAXED );
++
++    if (v < 0)
++    {
++        const char *e = getenv( "MADEIRA_SEGV_LOOP_ADDR" );
++        v = (e && e[0] == '0' && !e[1]) ? 0 : 1;   /* "0" = old pc-only run; unset or "1" = on */
++        __atomic_store_n( &ios_segv_loop_addr, v, __ATOMIC_RELAXED );
++    }
++    return v;
++}
++
+ /* [anon-cas]: env.MADEIRA_ANON_CAS_FLUSH = 1, off by default (see the anonymous-alias CAS branch of the Mach handler).
+  * ios_anon_cas_* are read by the [spin] report in server_ios.c: how many CAS faults on an anonymous alias there were (emulated here,
+  * or handed to FEX), the last address and when, so a spin that begins right after one can be tied to it. */
+@@ -13734,12 +13757,17 @@
+     {
+         static uintptr_t last_fault_pc = 0;
+         static int fault_repeat_count = 0;
++        static uintptr_t last_fault_addr = 0;   /* ml-erE035 */
++        static unsigned last_fault_seq = 0;     /* ml-erE035 */
+         uintptr_t this_pc = PC_sig(context);
+         /* [segv-loop] MADEIRA_FAULT_GUARD_RATE=1: the run is counted per thread (the statics above are shared by all threads, so
+          * five repeats can come from five different threads) and only counts as a loop when its five repeats lie
+          * within IOS_FGR_BSD_RUN_NS of the first. Unset, the pointers are the statics and nothing else changes. */
+         uintptr_t *lastp = &last_fault_pc;
+         int *cntp = &fault_repeat_count;
++        uintptr_t *addrp = &last_fault_addr;   /* ml-erE035 */
++        unsigned *seqp = &last_fault_seq;      /* ml-erE035 */
++        int fault_restart = 0;                 /* ml-erE035: this fault begins a new run */
+         struct ios_fgr_bsd_slot *fgr_slot = NULL;
+         uint64_t fgr_now = 0;
+         if (ios_fault_guard_rate_on())
+@@ -13747,6 +13775,8 @@
+             fgr_slot = ios_fgr_bsd_slot_get();
+             lastp = &fgr_slot->pc;
+             cntp = &fgr_slot->n;
++            addrp = &fgr_slot->addr;   /* ml-erE035 */
++            seqp = &fgr_slot->seq;
+             fgr_now = ios_fgr_now_ns();
+             if (this_pc == *lastp && *cntp > 0 && fgr_now - fgr_slot->t0 > IOS_FGR_BSD_RUN_NS)
+             {
+@@ -13765,8 +13795,30 @@
+             struct ios_fgr_bsd_slot *st = ios_fgr_bsd_slot_get();
+             lastp = &st->pc;
+             cntp = &st->n;
++            addrp = &st->addr;   /* ml-erE035 */
++            seqp = &st->seq;
++        }
++        if (ios_segv_loop_addr_on())
++        {
++            /* ml-erE035 [segv-loop-addr]: another fault address, or an exception delivered to this thread's guest
++             * since its last fault (setup_raise_exception bumps ios_guest_deliv_seq), is progress: start a new run. */
++            const uintptr_t this_addr = (uintptr_t)siginfo->si_addr;
++            const unsigned dseq = __atomic_load_n( &ios_guest_deliv_seq[ios_fault_slot(
++                                      (uint64_t)pthread_mach_thread_np( pthread_self() ) )], __ATOMIC_ACQUIRE );
++            if (this_pc == *lastp && (*addrp != this_addr || *seqp != dseq))
++            {
++                static volatile int addr_said;
++                if (__sync_add_and_fetch( &addr_said, 1 ) <= 4)   /* first 4 only */
++                    dprintf( 2, "[segv-loop-addr] ml-erE035 pc=%p addr=%p: %s since the last fault at this pc, the run "
++                                "starts over (MADEIRA_SEGV_LOOP_ADDR = 0 restores the pc-only count)\n",
++                             (void *)this_pc, (void *)this_addr,
++                             *addrp != this_addr ? "new fault address" : "exception delivered" );
++                fault_restart = 1;
++            }
++            *addrp = this_addr;
++            *seqp = dseq;
+         }
+-        if (this_pc == *lastp)
++        if (this_pc == *lastp && !fault_restart)
+         {
+             (*cntp)++;
+             static unsigned long loop_storm;

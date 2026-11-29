@@ -1,0 +1,45 @@
+diff -ru a/wine/dlls/ntdll/loader.c b/wine/dlls/ntdll/loader.c
+--- a/wine/dlls/ntdll/loader.c	2026-11-28 19:19:07.139212152 +0000
++++ b/wine/dlls/ntdll/loader.c	2026-11-28 19:22:21.212472083 +0000
+@@ -5314,9 +5314,38 @@
+             if (NtCurrentTeb()->TlsExpansionSlots)
+                 for (k = 0; k < 1024; k++)
+                     IOS_DP_CHECK( NtCurrentTeb()->TlsExpansionSlots[k], "TlsExpansionSlots[%u]", k );
+-            if (NtCurrentTeb()->FlsSlots)
+-                for (k = 0; k < 128; k++)
+-                    IOS_DP_CHECK( ((void **)NtCurrentTeb()->FlsSlots)[k], "FlsSlots[%u]", k );
++            /* madeira ml-erE309 [detach-probe-fls]: env.MADEIRA_DETACH_PROBE_FLS_WALK = 0 restores the old
++             * loop (default: the walk below). FlsSlots is a TEB_FLS_DATA (winternl.h: a LIST_ENTRY and 8
++             * chunk pointers, 80 bytes, thread.c fls_alloc_data), not an array of 128 values, so the old
++             * loop read ~940 bytes past that heap block and could never see an FLS value. Walk the
++             * chunks instead: chunk c holds 0x10 << c values at [1..], as thread.c fls_chunk_size and
++             * RtlFlsSetValue lay them out. The first three chunks cover FLS indexes 0-111. */
++            {
++                static LONG fls_walk;   /* 0 = unread, 1 = old loop, 2 = walk */
++                if (!fls_walk)
++                {
++                    UNICODE_STRING name, value;
++                    WCHAR buffer[2];
++                    RtlInitUnicodeString( &name, L"MADEIRA_DETACH_PROBE_FLS_WALK" );
++                    value.Buffer = buffer;
++                    value.Length = 0;
++                    value.MaximumLength = sizeof(buffer);
++                    fls_walk = (!RtlQueryEnvironmentVariable_U( NULL, &name, &value ) &&
++                                value.Length == sizeof(WCHAR) && buffer[0] == '0') ? 1 : 2;
++                }
++                if (fls_walk == 2 && NtCurrentTeb()->FlsSlots)
++                {
++                    TEB_FLS_DATA *fls = NtCurrentTeb()->FlsSlots;
++                    unsigned c;
++                    for (c = 0; c < 3; c++)
++                        if (fls->fls_data_chunks[c])
++                            for (k = 1; k <= (0x10u << c); k++)
++                                IOS_DP_CHECK( fls->fls_data_chunks[c][k], "FlsData[%u]", 0x10u * ((1u << c) - 1) + k - 1 );
++                }
++                else if (NtCurrentTeb()->FlsSlots)
++                    for (k = 0; k < 128; k++)
++                        IOS_DP_CHECK( ((void **)NtCurrentTeb()->FlsSlots)[k], "FlsSlots[%u]", k );
++            }
+             for (b = 0; blocks && b < tls_module_count && b < 8; b++)
+             {
+                 ULONG_PTR blk[128];

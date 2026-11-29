@@ -1,0 +1,11 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:22:11.448738893 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 19:22:24.705836550 +0000
+@@ -21668,6 +21668,7 @@
+     }
+     if (!d->mtl_device || !d->mtl_queue) {
+         d3d12_log("[madeira-d3d12] no Metal device or queue available\n");
++        if (g_hp_dev == d) g_hp_dev = NULL;   /* ml-erE344: set above; the heap report and the memory line read it after free */
+         free(d);
+         return E_FAIL;
+     }

@@ -1,0 +1,93 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 19:22:49.182504092 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 19:27:12.292489385 +0000
+@@ -2600,13 +2600,26 @@
+     }
+ }
+ 
++/* ml-erE242: take() and carve() read the holdback, munmap part of it and update it. Their callers
++ * (the jumbo paths of NtAllocateVirtualMemory, anon_mmap_alloc's ml1029 carve) do not all hold
++ * virtual_mutex, so two threads could both pass the size test and both munmap: the second munmap
++ * would then remove what the first thread had just mapped there. This leaf lock (nothing else is
++ * taken under it) makes each check-and-release happen once. It changes no result. */
++static pthread_mutex_t ios_jumbo_hold_lock = PTHREAD_MUTEX_INITIALIZER;
++
+ /* Returns the held base if this request can be served from it, else 0. The
+  * caller maps at that address; the hold is released first and consumed once. */
+ static uintptr_t ios_jumbo_holdback_take( size_t size )
+ {
+-    uintptr_t base = ios_jumbo_hold_base;
++    uintptr_t base;
+ 
+-    if (!ios_jumbo_hold_size || size > ios_jumbo_hold_size || size < ios_jumbo_hold_min) return 0;
++    pthread_mutex_lock( &ios_jumbo_hold_lock );   /* ml-erE242 */
++    base = ios_jumbo_hold_base;
++    if (!ios_jumbo_hold_size || size > ios_jumbo_hold_size || size < ios_jumbo_hold_min)
++    {
++        pthread_mutex_unlock( &ios_jumbo_hold_lock );   /* ml-erE242 */
++        return 0;
++    }
+     dprintf( 2, "[jumbo-hold] ml996 releasing the holdback 0x%llx +%llu MB for a %llu MB "
+              "request\n", (unsigned long long)base,
+              (unsigned long long)ios_jumbo_hold_size >> 20,
+@@ -2615,6 +2628,7 @@
+     ios_va_release_note();
+     ios_jumbo_hold_base = 0;
+     ios_jumbo_hold_size = 0;
++    pthread_mutex_unlock( &ios_jumbo_hold_lock );   /* ml-erE242 */
+     return base;
+ }
+ 
+@@ -2641,22 +2655,23 @@
+ {
+     uintptr_t top, at;
+ 
+-    if (!ios_jumbo_hold_size || !ios_jumbo_hold_keep) return 0;
+-    if (size > ios_jumbo_hold_size) return 0;
+-    if (ios_jumbo_hold_size - size < ios_jumbo_hold_keep) return 0;
++    pthread_mutex_lock( &ios_jumbo_hold_lock );   /* ml-erE242: every return below unlocks */
++    if (!ios_jumbo_hold_size || !ios_jumbo_hold_keep) goto refuse;
++    if (size > ios_jumbo_hold_size) goto refuse;
++    if (ios_jumbo_hold_size - size < ios_jumbo_hold_keep) goto refuse;
+ 
+     top = ios_jumbo_hold_base + ios_jumbo_hold_size;
+     at  = (top - size) & ~(uintptr_t)0xffff;      /* 64K granule */
+-    if (at < ios_jumbo_hold_base) return 0;
++    if (at < ios_jumbo_hold_base) goto refuse;
+     size = (size_t)(top - at);
+-    if (ios_jumbo_hold_size - size < ios_jumbo_hold_keep) return 0;
++    if (ios_jumbo_hold_size - size < ios_jumbo_hold_keep) goto refuse;
+ 
+     /* Release just this slice; the rest of the holdback stays PROT_NONE-held. */
+     if (munmap( (void *)at, size ) != 0)
+     {
+         dprintf( 2, "[jumbo-hold] ml1029 carve munmap(0x%llx +%llu MB) FAILED errno=%d\n",
+                  (unsigned long long)at, (unsigned long long)size >> 20, errno );
+-        return 0;
++        goto refuse;
+     }
+     ios_va_release_note();
+     ios_jumbo_hold_size -= size;
+@@ -2667,7 +2682,11 @@
+              (unsigned long long)ios_jumbo_hold_base,
+              (unsigned long long)ios_jumbo_hold_size >> 20,
+              (unsigned long long)ios_jumbo_hold_keep >> 20 );
++    pthread_mutex_unlock( &ios_jumbo_hold_lock );   /* ml-erE242 */
+     return at;
++refuse:
++    pthread_mutex_unlock( &ios_jumbo_hold_lock );   /* ml-erE242 */
++    return 0;
+ }
+ 
+ 
+diff -ru a/tests/host/check-rdr2-va-hold.py b/tests/host/check-rdr2-va-hold.py
+--- a/tests/host/check-rdr2-va-hold.py	2026-11-28 19:27:30.821222840 +0000
++++ b/tests/host/check-rdr2-va-hold.py	2026-11-28 19:27:30.834947638 +0000
+@@ -56,6 +56,7 @@
+ #include <stdarg.h>
+ #include <errno.h>
+ #include <sys/mman.h>
++#include <pthread.h>   /* ml-erE242: take() and carve() take ios_jumbo_hold_lock */
+ typedef int kern_return_t;
+ typedef unsigned int mach_msg_type_number_t, natural_t;
+ typedef int mach_port_t, vm_prot_t, vm_inherit_t;

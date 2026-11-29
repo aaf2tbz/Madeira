@@ -1,0 +1,440 @@
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index c475956..f77cfd9 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -41,6 +41,30 @@
+ #include <unistd.h>
+ #ifdef WINE_IOS
+ #include <dlfcn.h>
++#include <string.h>
++
++/* Playport-derived fixes (pack pp-unix-fixes, credit: the Playport authors, GPL-3.0-or-later).
++ * env.MADEIRA_PP_OFF = all, or a comma list of fix names, turns them off. */
++static int pp_fix_on_slow( const char *name )
++{
++    const char *e = getenv( "MADEIRA_PP_OFF" ), *p;
++    size_t n = strlen( name );
++
++    if (!e || !*e) return 1;
++    if (!strcmp( e, "all" )) return 0;
++    for (p = e; *p; )
++    {
++        const char *q = strchr( p, ',' );
++        size_t l = q ? (size_t)(q - p) : strlen( p );
++
++        if (l == n && !strncmp( p, name, n )) return 0;
++        if (!q) break;
++        p = q + 1;
++    }
++    return 1;
++}
++#define PP_FIX_ON(name) ({ static int v_ = -1; if (v_ < 0) v_ = pp_fix_on_slow( name ); v_; })
++
+ #include <mach/mach.h>
+ #include <mach-o/dyld.h>
+ #include <mach-o/getsect.h>
+@@ -14810,6 +14834,23 @@ static int ios_ld_setvec( ucontext_t *ctx, int rt, uintptr_t a, int bytes )
+     return 1;
+ }
+ 
++/* Playport: FEAT_LRCPC2's unscaled forms, size 011001 opc 0 imm9 00 Rn Rt, which
++ * FEX emits for a guest access at an offset when the host has LRCPC2 (FEX_HOSTFEATURES
++ * enablelrcpc2). opc 00 is STLUR, a release store; 01 LDAPUR; 10 and 11 LDAPURS*,
++ * sign-extended to 64 or 32 bits as LDUR's opc. Returns 1 for an allocated encoding
++ * with the access's width and opc; the fault address already includes imm9, and no
++ * form writes back. */
++static int ios_rcpc2_unscaled( uint32_t insn, unsigned *bytes, int *opc )
++{
++    const int size = (insn >> 30) & 3, o = (insn >> 22) & 3;
++
++    if ((insn & 0x3F200C00) != 0x19000000 || !PP_FIX_ON( "lrcpc2" )) return 0;
++    if ((size == 3 && o >= 2) || (size == 2 && o == 3)) return 0;   /* unallocated */
++    *bytes = 1u << size;
++    *opc = o;
++    return 1;
++}
++
+ /*
+  * Emulate an ARM64 LOAD against `rd_addr`. Returns 1 if the encoding was
+  * recognised. Covers exactly the gap reference_str_emulator_state.md records
+@@ -14865,6 +14906,18 @@ static int ios_emulate_load( ucontext_t *ctx, uint32_t insn, uintptr_t rd_addr )
+         return 1;
+     }
+ 
++    /* LDAPUR* (Playport) */
++    {
++        unsigned rbytes;
++        int ropc;
++        if (ios_rcpc2_unscaled( insn, &rbytes, &ropc ))
++        {
++            if (ropc == 0) return 0;                   /* STLUR -- ios_emulate_store_rel */
++            ios_ld_setreg( ctx, rt, ios_ld_extend( rd_addr, size, ropc ) );
++            return 1;
++        }
++    }
++
+     /* GPR 9-bit immediate: LDUR / post-index / pre-index / LDTR */
+     if ((insn & 0x3F200000) == 0x38000000)
+     {
+@@ -14961,6 +15014,18 @@ static int ios_emulate_store_rel( ucontext_t *ctx, uint32_t insn, uintptr_t addr
+         return 1;
+     }
+ 
++    /* STLUR* (Playport) */
++    {
++        unsigned rbytes;
++        int ropc;
++        if (ios_rcpc2_unscaled( insn, &rbytes, &ropc ) && ropc == 0)
++        {
++            uint64_t v = ios_get_reg( ctx, rt );
++            memcpy( (void *)addr, &v, rbytes );
++            return 1;
++        }
++    }
++
+     /* STXR / STLXR: emulate as a store that always succeeds and report that in
+      * the status register. A monitor-based retry loop would otherwise spin for
+      * ever, because our emulated store never sets the exclusive monitor. */
+@@ -15205,6 +15270,14 @@ static int ios_subfloor_classify( uint32_t insn, unsigned *bytes, int *is_write
+         (insn & 0x3FFFFC00) == 0x085FFC00 ||                        /* LDAXR   */
+         (insn & 0x3FFFFC00) == 0x085F7C00) return 1;                /* LDXR    */
+     if ((insn & 0x3F000000) == 0x39000000 && opc != 0) return 1;    /* LDR uimm */
++    {
++        int ropc;
++        if (ios_rcpc2_unscaled( insn, bytes, &ropc ))               /* LDAPUR*, STLUR* */
++        {
++            *is_write = (ropc == 0);
++            return 1;
++        }
++    }
+     if ((insn & 0x3F200000) == 0x38000000 && opc != 0) return 1;    /* LDUR 9b  */
+     if ((insn & 0x3F200C00) == 0x38200800 && opc != 0) return 1;    /* LDR reg  */
+     if ((insn & 0x3E400000) == 0x28400000)                          /* LDP/LDPSW */
+@@ -15971,6 +16044,17 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+                 else if ((f_insn & 0x0a000000) == 0x08000000 && !(f_insn & 0x00400000))
+                     vrec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
+             }
++            {
++                /* A data abort's ISS.WnR names the direction where the opcode test
++                 * cannot: an LSE atomic (LDADDAL, SWPAL: an x86 lock add or xchg
++                 * under FEX) has bit 22 set, yet faults as a write. FEX services a
++                 * write to a page it protects for self-modifying code; a read is
++                 * raised to the guest. Cache maintenance (ISS.CM) reports WnR=1 too. */
++                DWORD64 esr = get_fault_esr( bus_ctx );
++                unsigned ec = (unsigned)(esr >> 26);
++                if ((ec == 0x24 || ec == 0x25) && (esr & (1u << 6)) && !(esr & (1u << 8)) && PP_FIX_ON( "atomic-wnr" ))
++                    vrec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
++            }
+ 
+             if (!virtual_handle_fault( get_thread_data(), &vrec, (void *)SP_sig(bus_ctx) ))
+             {
+@@ -16258,7 +16342,12 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+                 mach_port_t ro = MACH_PORT_NULL;
+                 int host_prot = -1;
+ 
+-                if (mach_vm_region( mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64,
++                /* PLA-242: only a write can find its write stripped, so a read
++                 * (every guest split lock: an alignment fault reports WnR=0) skips
++                 * the region query, a Mach call on each of them; its sampled
++                 * [wr-strip] line shows host_prot=-1. */
++                if ((is_write || !PP_FIX_ON( "wr-strip-skip" )) &&
++                    mach_vm_region( mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64,
+                                     (vm_region_info_t)&rbi, &rc, &ro ) == KERN_SUCCESS)
+                     host_prot = rbi.protection;
+ 
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index bdeff36..6bb9e2c 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -128,6 +128,29 @@ extern kern_return_t vm_protect(mach_port_t target_task, vm_address_t address,
+  * would resolve a stale guest_rx to memory that no longer backs it. Declared here
+  * so those earlier call sites do not create an implicit declaration. */
+ #include <stdint.h>
++
++/* Playport-derived fixes (pack pp-unix-fixes, credit: the Playport authors, GPL-3.0-or-later).
++ * env.MADEIRA_PP_OFF = all, or a comma list of fix names, turns them off. */
++static int pp_fix_on_slow( const char *name )
++{
++    const char *e = getenv( "MADEIRA_PP_OFF" ), *p;
++    size_t n = strlen( name );
++
++    if (!e || !*e) return 1;
++    if (!strcmp( e, "all" )) return 0;
++    for (p = e; *p; )
++    {
++        const char *q = strchr( p, ',' );
++        size_t l = q ? (size_t)(q - p) : strlen( p );
++
++        if (l == n && !strncmp( p, name, n )) return 0;
++        if (!q) break;
++        p = q + 1;
++    }
++    return 1;
++}
++#define PP_FIX_ON(name) ({ static int v_ = -1; if (v_ < 0) v_ = pp_fix_on_slow( name ); v_; })
++
+ void ios_mono_alias_publish( uint64_t guest_rx, uint64_t host_rw, uint64_t size );
+ void ios_mono_alias_retire( uint64_t guest_rx );
+ 
+@@ -5648,6 +5671,80 @@ void ios_jit_anon_alias_set_rx(void *user_va, void *jit_rx_alias)
+     }
+ }
+ 
++/* An empty alias slot other than skip1 and skip2, appending one if none is
++ * free; -1 when the table is full. ios_pool_lock is held. */
++static int ios_jit_anon_alias_free_slot_locked( int skip1, int skip2 )
++{
++    int k;
++
++    for (k = 0; k < ios_jit_anon_alias_count; k++)
++        if (k != skip1 && k != skip2 && !ios_jit_anon_aliases[k].user_va) return k;
++    if (ios_jit_anon_alias_count >= IOS_JIT_MAX_ANON_ALIASES) return -1;
++    return ios_jit_anon_alias_count++;
++}
++
++/* PLA-205: a MEM_RELEASE ends the anonymous JIT aliases of the memory it frees.
++ * An entry left behind outlived its memory: a later allocation at the same
++ * address was forced read-only (ml638 in set_protection), its stores were
++ * emulated into the dead pool slot, and the new memory read as zeros. An entry
++ * inside [base, base + size) is retired; one the range covers in part keeps
++ * the pages outside it as new entries, written before the old entry is retired,
++ * so a lock-free reader always finds an entry that maps an address to the same
++ * pool byte. With no slot for a remainder the entry is kept whole, as before.
++ * The pool range is not returned. A MEM_DECOMMIT keeps its alias: the mapping
++ * stays, and decommit_pages zeroes through it. virtual_mutex is held. */
++static void ios_jit_anon_alias_release( const void *base, size_t size )
++{
++    static unsigned int release_n;
++    uintptr_t lo = (uintptr_t)base, hi = lo + size;
++    int i, n;
++
++    if (!size || !PP_FIX_ON( "jit-alias-release" )) return;
++    pthread_mutex_lock( &ios_pool_lock );
++    n = ios_jit_anon_alias_count;
++    for (i = 0; i < n; i++)
++    {
++        struct ios_jit_anon_alias old = ios_jit_anon_aliases[i];
++        uintptr_t keep_lo[2], keep_hi[2];
++        int slot[2] = { -1, -1 }, pieces = 0, keeps_base = 0, p;
++
++        if (!old.user_va || old.user_va >= hi || old.user_va_end <= lo) continue;
++        if (old.user_va < lo) { keep_lo[pieces] = old.user_va; keep_hi[pieces++] = lo; keeps_base = 1; }
++        if (old.user_va_end > hi) { keep_lo[pieces] = hi; keep_hi[pieces++] = old.user_va_end; }
++        if (pieces > 0) slot[0] = ios_jit_anon_alias_free_slot_locked( i, -1 );
++        if (pieces > 1 && slot[0] >= 0) slot[1] = ios_jit_anon_alias_free_slot_locked( i, slot[0] );
++        if (slot[pieces > 1 ? 1 : 0] < 0 && pieces)
++        {
++            dprintf( 2, "[jit-alias] PLA-205 release %p+0x%lx: entry %d %p..%p KEPT whole, "
++                        "no slot for its remainder\n", base, (unsigned long)size, i,
++                     (void *)old.user_va, (void *)old.user_va_end );
++            continue;
++        }
++        for (p = 0; p < pieces; p++)
++        {
++            struct ios_jit_anon_alias *e = &ios_jit_anon_aliases[slot[p]];
++            uintptr_t delta = keep_lo[p] - old.user_va;
++
++            e->user_va_end = keep_hi[p];
++            e->jit_rw_alias = old.jit_rw_alias + delta;
++            e->jit_rx_alias = old.jit_rx_alias ? old.jit_rx_alias + delta : 0;
++            __sync_synchronize();
++            e->user_va = keep_lo[p];
++            ios_mono_alias_publish( keep_lo[p], e->jit_rw_alias, keep_hi[p] - keep_lo[p] );
++        }
++        ios_jit_anon_aliases[i].user_va_end = 0;
++        __sync_synchronize();
++        /* a remainder at the old base already took over its Mono bridge entry */
++        if (!keeps_base) ios_mono_alias_retire( old.user_va );
++        ios_jit_anon_aliases[i].user_va = 0;
++        if (++release_n <= 32 || !(release_n % 256))
++            dprintf( 2, "[jit-alias] PLA-205 release #%u %p+0x%lx: entry %d %p..%p rw=%p retired, "
++                        "%d remainder(s) kept\n", release_n, base, (unsigned long)size, i,
++                     (void *)old.user_va, (void *)old.user_va_end, (void *)old.jit_rw_alias, pieces );
++    }
++    pthread_mutex_unlock( &ios_pool_lock );
++}
++
+ uintptr_t ios_jit_anon_alias_lookup(uintptr_t fault_addr)
+ {
+     int n = ios_jit_anon_alias_count;
+@@ -8060,6 +8157,17 @@ int ios_jit_patch_x18(char *text_rw, char *text_rx, size_t text_size,
+         int rm = (insn >> 16) & 0x1f;
+         (void)rn; (void)rm;
+ 
++        /* Playport (madeira-unix 0001): MOV xzr, x18 is a no-op (clang emits one for a
++         * discarded TEB read). In the TEB-load sequence below register 31 is SP for the
++         * AND (immediate) and the LDR base, so its trampoline would set sp = 0. Replace it
++         * with a NOP and emit no trampoline. env.MADEIRA_PP_OFF = x18-xzr turns it off. */
++        if (role == X18_ROLE_RM && (insn & 0xFFE0FFE0) == 0xAA0003E0 && rm == 18 && rt == 31 &&
++            PP_FIX_ON( "x18-xzr" ))
++        {
++            *(uint32_t *)(text_rw + i) = 0xd503201f;   /* NOP */
++            continue;
++        }
++
+         /* Check trampoline space (max 6 instructions = 24 bytes per trampoline) */
+         if (tramp_off + 24 > tramp_size)
+         {
+@@ -27000,6 +27108,7 @@ static NTSTATUS free_pages_preserve_placeholder( struct file_view *view, char *b
+ 
+     view->protect = VPROT_PLACEHOLDER | VPROT_FREE_PLACEHOLDER;
+     set_page_vprot( view->base, view->size, 0 );
++    ios_jit_anon_alias_release( view->base, ROUND_SIZE( 0, view->size, host_page_mask ) );
+     anon_mmap_fixed( view->base, ROUND_SIZE( 0, view->size, host_page_mask ), PROT_NONE, 0 );
+     return STATUS_SUCCESS;
+ }
+@@ -27020,6 +27129,8 @@ static NTSTATUS free_pages( struct file_view *view, char *base, size_t size )
+     if (size == view->size)
+     {
+         assert( base == view->base );
++        ios_jit_anon_alias_release( ROUND_ADDR( view->base, host_page_mask ),
++                                    ROUND_SIZE( view->base, view->size, host_page_mask ) );
+         delete_view( view );
+         return STATUS_SUCCESS;
+     }
+@@ -27048,6 +27159,8 @@ static NTSTATUS free_pages( struct file_view *view, char *base, size_t size )
+     {
+         set_page_vprot( base, size, 0 );
+         if (view->protect & VPROT_ARM64EC) clear_arm64ec_range( base, size );
++        if (host_base < host_end)
++            ios_jit_anon_alias_release( host_base, ROUND_SIZE( 0, host_end, host_page_mask ) - (UINT_PTR)host_base );
+         if (host_base < host_end) unmap_area( host_base, host_end - host_base );
+     }
+     return status;
+@@ -27581,7 +27694,12 @@ static void *get_host_addr_space_limit(void)
+ 
+             dprintf( 2, "[va-limit] ml749 walk=%p kernel_max=%p -> %s\n",
+                      walked, kern, kern > walked ? "USING KERNEL (walk underestimated)" : "keeping walk" );
+-            if (kern > walked && (uintptr_t)kern >= 0x100000000ULL) return kern;
++            /* Playport (ShaoYuYo fork, madeira-unix 0111): the kernel bound is authoritative in
++             * both directions; a walk that overshoots the task's ceiling costs hundreds of thousands
++             * of failed Mach mappings per stack allocation. env.MADEIRA_PP_OFF = va-ceiling keeps the
++             * old raise-only rule. */
++            if (PP_FIX_ON("va-ceiling") ? (uintptr_t)kern >= 0x100000000ULL
++                                        : (kern > walked && (uintptr_t)kern >= 0x100000000ULL)) return kern;
+         }
+         else dprintf( 2, "[va-limit] ml749 walk=%p kernel_max=UNAVAILABLE -> keeping walk\n", walked );
+ 
+@@ -28708,7 +28826,17 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+         if (sec[si].Characteristics & IMAGE_SCN_MEM_WRITE) prot |= PROT_WRITE;
+         ERR("iOS: eager JIT-copy section %.8s (addr=%p size=0x%lx)\n",
+             sec[si].Name, sec_addr, (unsigned long)sec_size);
+-        mprotect_exec(sec_addr, sec_size, prot);
++        if (mprotect_exec(sec_addr, sec_size, prot) && errno == ENOMEM && PP_FIX_ON( "jit-exhaust" ))
++        {
++            /* Playport: the JIT pool is exhausted. Fail the mapping so the
++             * loader reports a failed DLL load (a failed process start, when it
++             * is a static import) instead of leaving the image read-only, which
++             * the process executes later and faults in, wedging the launch. */
++            dprintf( 2, "[jit-pool] image map FAILED (pool exhausted): %.8s of view %p -> STATUS_NO_MEMORY\n",
++                     sec[si].Name, ptr );
++            status = STATUS_NO_MEMORY;
++            goto done;
++        }
+     }
+     /* iOS: data sections were mapped MAP_PRIVATE + PROT_READ|PROT_WRITE
+      * (see map_file_into_view) so they're already mprotect-able. No
+diff --git a/build/win32u-unix/message_ios.c b/build/win32u-unix/message_ios.c
+index d811fe1..e8676b6 100644
+--- a/build/win32u-unix/message_ios.c
++++ b/build/win32u-unix/message_ios.c
+@@ -3450,6 +3450,29 @@ static BOOL check_internal_bits( UINT mask )
+     return signaled;
+ }
+ 
++
++/* Playport-derived fixes (pack pp-unix-fixes, credit: the Playport authors, GPL-3.0-or-later).
++ * env.MADEIRA_PP_OFF = all, or a comma list of fix names, turns them off. */
++static int pp_fix_on_slow( const char *name )
++{
++    const char *e = getenv( "MADEIRA_PP_OFF" ), *p;
++    size_t n = strlen( name );
++
++    if (!e || !*e) return 1;
++    if (!strcmp( e, "all" )) return 0;
++    for (p = e; *p; )
++    {
++        const char *q = strchr( p, ',' );
++        size_t l = q ? (size_t)(q - p) : strlen( p );
++
++        if (l == n && !strncmp( p, name, n )) return 0;
++        if (!q) break;
++        p = q + 1;
++    }
++    return 1;
++}
++#define PP_FIX_ON(name) ({ static int v_ = -1; if (v_ < 0) v_ = pp_fix_on_slow( name ); v_; })
++
+ static BOOL process_driver_events( UINT events_mask, UINT wake_mask, UINT changed_mask )
+ {
+     BOOL drained = FALSE;
+@@ -3505,7 +3528,18 @@ static BOOL process_driver_events( UINT events_mask, UINT wake_mask, UINT change
+ #endif
+         if (!skip_server) SERVER_START_REQ( set_queue_mask )
+         {
++#ifdef WINE_IOS
++            /* iOS: pProcessEvents drains winios.drv's ring on any thread and
++             * no queue on iOS has a driver fd (nothing sends set_queue_fd).
++             * The server's set_queue_mask returns early when poll_events is
++             * set and the queue has no fd, without storing the masks below;
++             * a thread that then waits in MsgWaitForMultipleObjects (Wine's
++             * dinput worker) is never woken by a sent message, and its
++             * sender hangs (The Witcher 3 at quit, PLA-344). */
++            req->poll_events = PP_FIX_ON( "queue-mask" ) ? 0 : drained;   /* env.MADEIRA_PP_OFF = queue-mask */
++#else
+             req->poll_events = drained;
++#endif
+             req->wake_mask = wake_mask;
+             req->changed_mask = changed_mask;
+             wine_server_call( req );
+diff --git a/build/wineserver/fd_ios.c b/build/wineserver/fd_ios.c
+index 46444c5..b12c447 100644
+--- a/build/wineserver/fd_ios.c
++++ b/build/wineserver/fd_ios.c
+@@ -3707,6 +3707,29 @@ error:
+ 
+ /* create an fd for an anonymous file */
+ /* if the function fails the unix fd is closed */
++
++/* Playport-derived fixes (pack pp-unix-fixes, credit: the Playport authors, GPL-3.0-or-later).
++ * env.MADEIRA_PP_OFF = all, or a comma list of fix names, turns them off. */
++static int pp_fix_on_slow( const char *name )
++{
++    const char *e = getenv( "MADEIRA_PP_OFF" ), *p;
++    size_t n = strlen( name );
++
++    if (!e || !*e) return 1;
++    if (!strcmp( e, "all" )) return 0;
++    for (p = e; *p; )
++    {
++        const char *q = strchr( p, ',' );
++        size_t l = q ? (size_t)(q - p) : strlen( p );
++
++        if (l == n && !strncmp( p, name, n )) return 0;
++        if (!q) break;
++        p = q + 1;
++    }
++    return 1;
++}
++#define PP_FIX_ON(name) ({ static int v_ = -1; if (v_ < 0) v_ = pp_fix_on_slow( name ); v_; })
++
+ struct fd *create_anonymous_fd( const struct fd_ops *fd_user_ops, int unix_fd, struct object *user,
+                                 unsigned int options )
+ {
+@@ -3719,8 +3742,14 @@ struct fd *create_anonymous_fd( const struct fd_ops *fd_user_ops, int unix_fd, s
+         fd->options = options;
+ #ifdef WINE_IOS
+         /* iOS: all fds must be non-blocking since we use busy-polling
+-         * instead of epoll/kqueue. Handlers already handle EWOULDBLOCK. */
+-        fcntl( unix_fd, F_SETFL, O_NONBLOCK );
++         * instead of epoll/kqueue. Handlers already handle EWOULDBLOCK.
++         * SCM_RIGHTS aliases the sender's open file description: importing
++         * stderr must not clear wine_host_init's O_APPEND on the shared log.
++         * Preserve existing flags when queried; on query failure, fall back
++         * to O_NONBLOCK alone for the busy-polling non-blocking requirement. */
++        int flags = PP_FIX_ON( "fd-flags" ) ? fcntl( unix_fd, F_GETFL ) : -1;   /* env.MADEIRA_PP_OFF = fd-flags */
++        if (flags != -1) fcntl( unix_fd, F_SETFL, flags | O_NONBLOCK );
++        else fcntl( unix_fd, F_SETFL, O_NONBLOCK );
+ #endif
+         return fd;
+     }

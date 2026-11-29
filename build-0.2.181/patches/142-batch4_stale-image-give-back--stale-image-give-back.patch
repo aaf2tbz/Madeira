@@ -1,0 +1,43 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 19:22:49.166850081 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 19:23:28.167946766 +0000
+@@ -16436,6 +16436,22 @@
+              teb ? (unsigned)(ULONG_PTR)teb->ClientId.UniqueThread : 0u );
+ }
+ 
++/* ml-erE029: env.MADEIRA_STALE_IMAGE_GIVE_BACK, read once. 1 (default): an image that went stale between
++ * the pool allocation and the copy gives its new range back (mprotect_exec). "0": the range stays allocated
++ * until the process exits, as before. */
++static int ios_stale_image_give_back_on( void )
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        const char *e = getenv( "MADEIRA_STALE_IMAGE_GIVE_BACK" );
++        on = (e && !strcmp( e, "0" )) ? 0 : 1;
++        if (!on) dprintf( 2, "[stale-image] ml-erE029 MADEIRA_STALE_IMAGE_GIVE_BACK=0: a stale image's new pool "
++                             "range is kept until the process exits (old behaviour)\n" );
++    }
++    return on;
++}
++
+ const char *ios_pe_module_name( const void *image_base, size_t image_size )
+ {
+     const unsigned char *b = image_base;
+@@ -21505,10 +21521,15 @@
+              * This preserves ADRP-based PC-relative references between sections. */
+             /* [stale-image] second probe, right before the copy: the allocation above is the longest wait in
+              * this function. The range just taken stays allocated (there is no release for a range that is not
+-             * registered yet); the load fails like an exhausted pool instead of the thread faulting. */
++             * registered yet); the load fails like an exhausted pool instead of the thread faulting.
++             * ml-erE029: a range this call just took (not an in-place reload, whose range stays the process's)
++             * now goes back through ios_pool_unalloc_range (rwx-fail-honest, ml-er8): nothing maps or runs it
++             * yet. env.MADEIRA_STALE_IMAGE_GIVE_BACK=0 keeps it allocated until the process exits (old). */
+             if (!ios_image_view_readable( image_base, image_size ))
+             {
+                 ios_stale_image_log( "mprotect_exec (before the copy)", image_base, image_size );
++                if (!reload_jit && ios_stale_image_give_back_on())   /* ml-erE029 */
++                    ios_pool_unalloc_range( offset - data_delta, alloc_size );
+                 mprotect( base, size, PROT_READ );
+                 errno = ENOMEM;
+                 return -1;

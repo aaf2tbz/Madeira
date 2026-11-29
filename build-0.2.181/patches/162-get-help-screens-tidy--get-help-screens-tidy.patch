@@ -1,0 +1,1335 @@
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+--- a/app/Madeira/ConfigCatalog.generated.swift	2026-11-28 16:06:55.698281565 +0000
++++ b/app/Madeira/ConfigCatalog.generated.swift	2026-11-28 16:06:55.714004998 +0000
+@@ -77,6 +77,7 @@
+         ConfigOption(key: "env.MADEIRA_GET_HELP", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Get Help on a game's page and after a game stopped: sends the scrubbed report to Madeira's help server and shows its answer, with Apply and Undo for setting lines. 0 hides it.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GET_HELP_OFFER", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "The \"<game> Stopped. Get Help?\" offer in the library after a game stopped by itself or Madeira closed while it ran. 0 hides only the offer.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GET_HELP_OWN_FOLDER", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(get-help-files) Where GetHelpFiles finds this game's files: the Dock Steam client, the game's folder and its last run. Read on the main thread (the library), cheap.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
++        ConfigOption(key: "env.MADEIRA_GET_HELP_TIDY", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(get-help-tidy) Plain words for players on the Get Help screens, the starting screen's failure card and the library's alerts: program names, JIT and Madeira Dock swapped for plain words with the original under Details; a No fix yet screen; wrapping choices; one Cancel while it reads. env.MADEIRA_GET_HELP_TIDY = 0: every screen shows the text as it was.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_GOG", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Off with `env.MADEIRA_GOG = 0`.", choices: [], sources: ["app/Madeira/GOGLibrary.swift"]),
+         ConfigOption(key: "env.MADEIRA_GOG_GALAXY", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "GOG Galaxy's game services (sign-in, achievements, stats, leaderboards) for GOG games, answered by Madeira on 127.0.0.1:9977 while one runs (docs/GOG.md, \"Galaxy\"); 0 turns them off, in madeira.cfg or in one game's own config", choices: [], sources: ["app/Madeira/SwiftGOG/GOGGalaxy.swift"]),
+         ConfigOption(key: "env.MADEIRA_GRAPHICS_SETTINGS", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "0: no Settings › Graphics section; d3d9, d3d11, d3d12 and vulkan are back in All settings", choices: [], sources: ["app/Madeira/Library.swift"]),
+@@ -155,6 +156,7 @@
+         ConfigOption(key: "env.MADEIRA_STEAM_APPPATH", title: "", kind: .text, defaultValue: "", category: "App & front end", note: "that game's install folder, with MADEIRA_STEAM_APPID; not a setting", choices: [], sources: ["app/Madeira/WineProcessBridge.m"]),
+         ConfigOption(key: "env.MADEIRA_STEAM_FIXED_IDENTITY", title: "Give this game the fixed Steam identity", kind: .bool, defaultValue: "1", category: "App & front end", note: "on (default): a game started outside Madeira Dock and not through Steam's \"The game\" start gets the bridge's fixed Steam identity (SteamAppId 356400, SteamGameId, SteamAppPath = Thumper's folder). A game with its own Steam wrapper then sees another title's app ID. Seasons after Fall quits by itself with exit code 0 after about 90 s with it (testers' logs, 2026-11-15). 0, in that game's own config: no Steam identity is published for this game.", choices: [], sources: ["app/Madeira/Library.swift"]),
+         ConfigOption(key: "env.MADEIRA_STEAM_NEEDED_HINT", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "The program the library started ended while a steam.exe it started still ran, outside a Madeira Dock session: the game only runs when Steam starts it (SteamAPI_RestartAppIfNecessary). Slay the Spire 2 on \"Start with: The game\" does this....", choices: [], sources: ["app/Madeira/Library.swift"]),
++        ConfigOption(key: "env.MADEIRA_STOPPED_SMART", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(stopped-smart) The \"<game> Stopped\" offer only for a real crash, never for an installer, a helper program or a game's own exit; its words say why; it names the game on the library's stage; an older offer goes when a new game starts. env.MADEIRA_STOPPED_SMART = 0: the old rule and text.", choices: [], sources: ["app/Madeira/GetHelpView.swift"]),
+         ConfigOption(key: "env.MADEIRA_STOCK_APPLE", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "(pad-claim-recheck) See PadHighlight.watchClaim. Read once.", choices: [], sources: ["app/Madeira/PadHighlight.swift"]),
+         ConfigOption(key: "env.MADEIRA_STOCK_APPLE_2", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Stage 2 (Nov 22 2026, Cameron's yes): the game page's rating as a list row, and the Stores, Settings and Downloads tabs as Apple's plain lists on a wide iPad too (no rail beside a stage). env.MADEIRA_STOCK_APPLE_2 = 0: as in 0.2.87. Need...", choices: [], sources: ["app/Madeira/PadHighlight.swift"]),
+         ConfigOption(key: "env.MADEIRA_STOCK_APPLE_3", title: "", kind: .bool, defaultValue: "1", category: "App & front end", note: "Stage 3 (Nov 22 2026, Cameron's pick \"Spidy's design (B)\"): game art behind the Library and the game page, one JIT and Memory+ button, smaller run marks, the Store tab as one list of every store's games, and \"Why this rating\" as a pushed...", choices: [], sources: ["app/Madeira/PadHighlight.swift"]),
+diff --git a/app/Madeira/FluxLook.swift b/app/Madeira/FluxLook.swift
+--- a/app/Madeira/FluxLook.swift	2026-11-28 16:02:34.899870766 +0000
++++ b/app/Madeira/FluxLook.swift	2026-11-28 16:04:26.922359314 +0000
+@@ -121,6 +121,9 @@
+             let id = String(focus.dropFirst(2))
+             if id != pickedID, games.contains(where: { $0.id == id }) { pick(id) }
+         }
++        // (stopped-smart) The "<game> Stopped" box names a game: it goes on the stage behind the box.
++        .onReceive(GetHelpCenter.shared.$focus) { _ in stageStoppedGame() }
++        .onAppear { stageStoppedGame() }
+         // A game that left the library (uninstalled) leaves the stage too.
+         .onChange(of: games.map(\.id)) { _, ids in
+             if let pickedID, !ids.contains(pickedID) { self.pickedID = nil }
+@@ -134,6 +137,15 @@
+         if PadHighlight.enabled { PadHighlight.shared.move(to: game.padID, scroll: false) }
+     }
+ 
++    /// (stopped-smart) Puts the game of the "Stopped" box on the stage (once; the player's own pick wins after).
++    private func stageStoppedGame() {
++        guard GetHelp.stoppedSmart, let stop = GetHelpCenter.shared.focus else { return }
++        let found = games.first { $0.entry.windowsPath == stop.path && !stop.path.isEmpty } ?? games.first { $0.entry.title == stop.title }
++        guard let found else { return }
++        _ = GetHelpCenter.shared.takeFocus()
++        if found.id != pickedID { pick(found.id) }
++    }
++
+     private func pick(_ id: String) {
+         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pickedID = id }
+     }
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+--- a/app/Madeira/GetHelpView.swift	2026-11-28 16:02:34.889995670 +0000
++++ b/app/Madeira/GetHelpView.swift	2026-11-28 16:24:07.379650297 +0000
+@@ -44,6 +44,10 @@
+     /// The "<game> Stopped. Get Help?" offer in the library after a game stopped by itself or Madeira
+     /// closed while it ran. 0 hides only the offer.
+     static let offers = MadeiraConfig.flag("MADEIRA_GET_HELP_OFFER")
++    /// (stopped-smart) The "Stopped" offer only for a real crash, never for an installer, a helper program or a game's
++    /// own exit; its words say why; it names the game on the library's stage; an older offer goes when a new game starts.
++    /// env.MADEIRA_STOPPED_SMART = 0: the old rule and text.
++    static let stoppedSmart = MadeiraConfig.flag("MADEIRA_STOPPED_SMART")
+     /// (rate-after-run) The one-tap "How did <game> go?" card after a clean run of 60 s or more.
+     /// env.MADEIRA_RATE_PROMPT = 0: the card never shows and nothing is recorded or sent.
+     static let rateEnabled = MadeiraConfig.flag("MADEIRA_RATE_PROMPT") && enabled
+@@ -404,6 +408,57 @@
+     var error: String? = nil
+     /// (get-help-auto) Opened over the starting screen: closing it goes back to the library.
+     var onStartScreen = false
++    /// (stopped-smart) The plain sentence the "<game> Stopped" alert showed (what Madeira knows
++    /// about why it stopped); the sheet shows the same sentence on top.
++    var cause: String? = nil
++}
++
++/// (get-help-tidy) Plain words for players. The Get Help server and Madeira's own error texts
++/// carry program names, "JIT", "Madeira Dock" and "Export the log". `plain` swaps those for words
++/// anyone reads; the screens show the original in a collapsed "Details" when it differs.
++/// Off: env.MADEIRA_GET_HELP_TIDY = 0 (every screen shows the text as it was).
++enum PlainWords {
++    static var on: Bool { MadeiraConfig.flag("MADEIRA_GET_HELP_TIDY") }
++    static func plain(_ text: String) -> String {
++        guard on else { return text }
++        var t = text
++        let swaps: [(String, String)] = [
++            ("Export the log and try again.", "Try again."),
++            ("Madeira Dock", "Madeira's game launcher"),
++            ("JIT memory", "memory"), ("JIT pool", "memory"),
++        ]
++        for (a, b) in swaps { t = t.replacingOccurrences(of: a, with: b, options: .caseInsensitive) }
++        let regexes: [(String, String)] = [
++            (#"\s*Export the (diagnostics? |diagnostic )?log( to report it)?\.?"#, ""),
++            (#"Windows error 0x[0-9A-Fa-f]+( \([^)]*\))?"#, "a Windows error"),
++            (#"\b0x[0-9A-Fa-f]{5,}\b"#, "an error code"),
++            (#"\b[A-Za-z0-9_\-\.]+\.(exe|dll|sys)\b"#, "a program file"),
++        ]
++        for (pattern, with) in regexes {
++            t = t.replacingOccurrences(of: pattern, with: with, options: [.regularExpression, .caseInsensitive])
++        }
++        return t.trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++    /// The original text, to show under "Details" when `plain` changed it; nil when there is nothing to add.
++    static func details(_ text: String) -> String? { on && plain(text) != text ? text : nil }
++    /// A title for an alert: the game's name when the message is about the game, else "Madeira".
++    static func alertTitle(for message: String?) -> String {
++        guard on else { return L("Library") }
++        if let game = LogTrail.lastTitle, let message, message.contains(game) { return game }
++        return "Madeira"
++    }
++}
++
++/// (get-help-tidy) A caption "Details" that opens to the original, technical text.
++struct PlainDetails: View {
++    let original: String
++    var body: some View {
++        DisclosureGroup(L("Details")) {
++            Text(original).font(.footnote).foregroundStyle(.secondary)
++                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
++        }
++        .font(.footnote)
++    }
+ }
+ 
+ /// The offer after a game stopped by itself, the sheet that opens by itself after a launch
+@@ -411,6 +466,11 @@
+ @MainActor final class GetHelpCenter: ObservableObject {
+     static let shared = GetHelpCenter()
+     @Published var offer: GetHelpTarget?
++    /// (stopped-smart) The game the Library should put on its stage when the "Stopped" box shows,
++    /// so the box and the screen behind it are about the same game. The page takes it once (takeFocus).
++    struct FocusGame: Equatable { var title: String; var path: String }
++    @Published var focus: FocusGame?
++    func takeFocus() -> FocusGame? { defer { focus = nil }; return focus }
+     /// The sheet over the library (LibraryView, GetHelpOffer).
+     @Published var open: GetHelpTarget?
+     /// (get-help-auto) The sheet over the starting screen (LibraryHUD, GetHelpStartScreen).
+@@ -425,8 +485,59 @@
+         return lastShown.title == title && Date().timeIntervalSince(lastShown.at) < 300
+     }
+ 
++    /// (stopped-smart) Is this end a crash worth a "Stopped" box, and the plain words for it.
++    /// Quiet (not a crash): a helper program (installer, prerequisite, redistributable) that ended
++    /// while the game's window showed; a game that showed its window, ran 2 minutes or more and
++    /// left with a plain exit code (its own Exit); an installer-like entry (title has install/setup)
++    /// that left without a window and without a Windows error. A Windows error or a Wine crash always counts.
++    /// Off: env.MADEIRA_STOPPED_SMART = 0 (the old rule: any Windows error, non-zero exit code or no window).
++    struct StopVerdict { var crashed: Bool; var words: String? }
++    nonisolated static func verdict(reason: String?, code: String, why: String, windowShown: Bool,
++                                    seconds: Double, wineCrash: Bool, title: String) -> StopVerdict {
++        let winErr = code.hasPrefix("Windows error")
++        let badCode = code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0")
++        let noWindow = why == "it stopped before its window showed"
++        let legacy = reason == nil && (winErr || badCode || noWindow)
++        guard GetHelp.stoppedSmart else { return StopVerdict(crashed: legacy, words: nil) }
++        guard legacy else { return StopVerdict(crashed: false, words: nil) }
++        let hard = winErr || wineCrash
++        let lower = code.lowercased()
++        let helper = ["prereq", "vcredist", "vc_redist", "dxsetup", "dotnet", "redist", "setup", "install", "crashhandler",
++                      "crashreport", "unins"].contains { lower.contains($0) }
++        let titleLower = title.lowercased()
++        let installerTitle = ["install", "setup", "redist"].contains { titleLower.contains($0) }
++        if !hard, helper, windowShown { return quiet("a helper program's exit code, window showed") }
++        if !hard, windowShown, seconds >= 120 { return quiet("its own exit after \(Int(seconds)) s") }
++        if !hard, noWindow, installerTitle { return quiet("installer-like entry, no window") }
++        let lead: String
++        if winErr || wineCrash { lead = noWindow ? "%@ crashed before its window appeared." : "%@ crashed." }
++        else if noWindow { lead = "%@ stopped before its window appeared." }
++        else { lead = "%@ closed with an error." }
++        return StopVerdict(crashed: true,
++                           words: String(format: L(lead), title) + " " + L("Get Help looks at the log and tells you what to try."))
++    }
++    private nonisolated static func quiet(_ why: String) -> StopVerdict {
++        LogStore.shared.log("[get-help] stopped-smart: no offer (\(why))")
++        return StopVerdict(crashed: false, words: nil)
++    }
++
++    /// (stopped-smart) A new game session started: an offer for an earlier stop is stale, so it goes
++    /// (it showed another game's name over the new game's library).
++    nonisolated static func sessionStarted(title: String) {
++        guard GetHelp.stoppedSmart else { return }
++        DispatchQueue.main.async {
++            MainActor.assumeIsolated {
++                if let old = shared.offer {
++                    LogStore.shared.log("[get-help] offer for \(old.title) dropped: \(title) started")
++                    shared.offer = nil
++                }
++            }
++        }
++    }
++
+     /// From LogTrail: a game ended by itself (`why` says how), or Madeira closed while it ran.
+-    nonisolated static func stopped(title: String, windowsPath: String?, why: String) {
++    /// `cause`: the plain sentence for the alert (nil: the old fixed text).
++    nonisolated static func stopped(title: String, windowsPath: String?, why: String, cause: String? = nil) {
+         guard GetHelp.enabled, GetHelp.offers else { return }
+         DispatchQueue.main.async {
+             MainActor.assumeIsolated {
+@@ -434,8 +545,14 @@
+                     LogStore.shared.log("[get-help] offer: \(title) (\(why)): Get Help already opened for this")
+                     return
+                 }
++                // (stopped-smart) Another game is running now: this stop is old news.
++                if GetHelp.stoppedSmart, LibraryModel.shared.current != nil {
++                    LogStore.shared.log("[get-help] offer: \(title) (\(why)): not shown, another game is running")
++                    return
++                }
+                 LogStore.shared.log("[get-help] offer: \(title) (\(why))")
+-                shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash")
++                shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash", cause: cause)
++                if GetHelp.stoppedSmart { shared.focus = FocusGame(title: title, path: windowsPath ?? "") }
+             }
+         }
+     }
+@@ -668,12 +785,14 @@
+                             center.open = center.offer
+                             center.offer = nil
+                         }
++                        // (get-help-tidy) Get Help is the bold, default button.
++                        .keyboardShortcut(PlainWords.on ? KeyboardShortcut.defaultAction : nil)
+                         Button("Not Now", role: .cancel) {
+                             LogStore.shared.log("[get-help] offer: not now")
+                             center.offer = nil
+                         }
+                     } message: {
+-                        Text("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
++                        Text(center.offer?.cause ?? L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds."))
+                     }
+             }
+             // (fix-check) "Did the fix work?" after the next play since Apply.
+@@ -1357,7 +1476,7 @@
+ 
+     enum Phase: Equatable { case consent, sending, answer(GetHelpCore.Answer), failed(String) }
+     /// One screen of the walkthrough.
+-    enum Page: Equatable { case step(String), apply([GetHelpCore.ConfigLine], GetHelpCore.SteamStarts?), last }
++    enum Page: Equatable { case step(String), apply([GetHelpCore.ConfigLine], GetHelpCore.SteamStarts?), last, noFix([String]) }
+     @State private var phase: Phase = GetHelp.consented ? .sending : .consent
+     @State private var report: String?
+     /// (game-log-pick) No log has this game: no Try Again or Discord log (they would send no log).
+@@ -1387,7 +1506,10 @@
+                 .background(Color(.systemGroupedBackground))
+                 .navigationTitle("Get Help").navigationBarTitleDisplayMode(.inline)
+                 .toolbar {
+-                    ToolbarItem(placement: .cancellationAction) { Button(phase == .consent ? L("Cancel") : L("Close")) { close() } }
++                    ToolbarItem(placement: .cancellationAction) {
++                        // (get-help-tidy) While it reads, the one button says Cancel (the second Cancel below it is gone).
++                        Button(phase == .consent || (PlainWords.on && phase == .sending) ? L("Cancel") : L("Close")) { close() }
++                    }
+                 }
+                 .navigationDestination(isPresented: $seeReport) { reportPage }
+         }
+@@ -1425,7 +1547,13 @@
+     /// The red line: what went wrong, when Madeira showed an error.
+     @ViewBuilder private var errorLine: some View {
+         if let error = target.error {
+-            Text(String(format: L("%@ didn't start"), target.title) + (error.isEmpty ? "" : ": " + shortError(error)))
++            Text(String(format: L("%@ didn't start"), target.title) + (error.isEmpty ? "" : ": " + shortError(PlainWords.plain(error))))
++                .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
++                .padding(.horizontal, 10).padding(.vertical, 6)
++                .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
++        } else if GetHelp.stoppedSmart, let cause = target.cause {
++            // (stopped-smart) The same sentence the "<game> Stopped" alert showed.
++            Text(cause)
+                 .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+                 .padding(.horizontal, 10).padding(.vertical, 6)
+                 .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+@@ -1458,7 +1586,13 @@
+     /// (works-now) "Not what you saw?": what the player picked (sent in English), and the report before it.
+     @State private var saw: String?
+     @State private var firstReport: String?
+-    static let sawChoices = ["It froze", "It crashed", "Black screen", "Stuck loading", "Graphics look wrong", "Low FPS", "Controls don't work", "No sound"]
++    /// (get-help-tidy) The choices a player can tap; sent to the server in English as "What the player saw: <choice>".
++    static var sawChoices: [String] {
++        PlainWords.on
++            ? ["It froze", "Stuck loading", "Black screen", "It crashed", "Controls don't work", "No sound or bad sound",
++               "Very slow or choppy", "Graphics look wrong", "Won't download or install", "Steam or sign-in problem"]
++            : ["It froze", "It crashed", "Black screen", "Stuck loading", "Graphics look wrong", "Low FPS", "Controls don't work", "No sound"]
++    }
+ 
+     /// Sends the report again with one line on top saying what the player saw; the server reads it first.
+     private func lookAgain(_ choice: String) {
+@@ -1532,13 +1666,24 @@
+                 .frame(maxWidth: .infinity)
+             }
+         } bottom: {
+-            greyButton(L("Cancel")) { close() }
++            if !PlainWords.on { greyButton(L("Cancel")) { close() } }
+         }
+     }
+ 
+     /// The answer's screens: the server's steps, an Apply screen when it sent setting lines
+     /// (and the game's config is known), and the last screen.
++    /// (get-help-tidy) The answer says there is no fix yet and has nothing to apply: its steps are only things to try,
++    /// so they show once on a "No fix yet" screen, not as "Step 1 of 3".
++    private func isNoFix(_ answer: GetHelpCore.Answer) -> Bool {
++        guard PlainWords.on, answer.kind != "not_madeira", (answer.config?.lines ?? []).isEmpty, steamStarts(answer) == nil else { return false }
++        let text = (answer.answer ?? "").lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
++        return ["no fix", "no known fix", "don't have a fix", "doesn't have a fix", "do not have a fix", "not found a fix",
++                "cause is not known", "cause isn't known", "not known yet", "don't know the cause", "do not know the cause"]
++            .contains { text.contains($0) }
++    }
++
+     private func pages(_ answer: GetHelpCore.Answer) -> [Page] {
++        if isNoFix(answer) { return [.noFix((answer.steps ?? []).prefix(3).map { $0 })] }
+         var out = (answer.steps ?? []).prefix(3).map { Page.step($0) }
+         let lines = answer.config?.lines ?? []
+         let program = steamStarts(answer)
+@@ -1562,7 +1707,8 @@
+             if index == 0 {
+                 VStack(alignment: .leading, spacing: 6) {
+                     Text("What happened").font(.subheadline.weight(.semibold))
+-                    Text(answer.answer ?? "").font(.body)
++                    Text(PlainWords.plain(answer.answer ?? "")).font(.body)
++                    if let original = PlainWords.details(answer.answer ?? "") { PlainDetails(original: original) }
+                     if answer.confidence == "low" {
+                         Text("This is our best guess.").font(.footnote).foregroundStyle(.secondary)
+                     }
+@@ -1583,6 +1729,15 @@
+                     VStack(alignment: .leading, spacing: 8) {
+                         Text("Not what you saw?").font(.subheadline.weight(.semibold))
+                         Text("Tap what happened and Get Help looks again.").font(.footnote).foregroundStyle(.secondary)
++                        // (get-help-tidy) The choices wrap onto more lines instead of running off the edge.
++                        if PlainWords.on {
++                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], alignment: .leading, spacing: 8) {
++                                ForEach(Self.sawChoices, id: \.self) { choice in
++                                    Button(L(choice)) { lookAgain(choice) }
++                                        .buttonStyle(.bordered).controlSize(.small)
++                                }
++                            }
++                        } else {
+                         ScrollView(.horizontal, showsIndicators: false) {
+                             HStack(spacing: 8) {
+                                 ForEach(Self.sawChoices, id: \.self) { choice in
+@@ -1591,14 +1746,21 @@
+                                 }
+                             }
+                         }
++                        }
+                     }
+                     .padding(.bottom, 12)
+                 }
+             }
+-            Text(String(format: L("Step %d of %d"), index + 1, all.count).uppercased())
+-                .font(.subheadline.weight(.bold)).foregroundStyle(Color.accentColor)
++            // (get-help-tidy) No "Step 1 of 1" over a lone Play Again, and none on the "No fix yet" screen.
++            let bare = PlainWords.on && (all == [.last] || isNoFix(answer))
++            if !bare {
++                Text(String(format: L("Step %d of %d"), index + 1, all.count).uppercased())
++                    .font(.subheadline.weight(.bold)).foregroundStyle(Color.accentColor)
++            }
+             pageText(all[index])
+-            dots(all.count, index)
++            if !bare { dots(all.count, index) }
++            // Room under the text so the last line is never hidden behind the buttons.
++            if PlainWords.on { Color.clear.frame(height: 12) }
+         } bottom: {
+             pageButtons(all[index], answer: answer, last: index == all.count - 1)
+             if index > 0 { greyButton(L("Back")) { page = index - 1 } }
+@@ -1632,10 +1794,21 @@
+                 .font(.subheadline).foregroundStyle(.secondary)
+             appliedLine
+         case .last:
+-            Text(entry == nil ? L("Close Get Help and play the game again.") : L("Close Get Help and tap Play again."))
++            Text(entry == nil ? L("Close Get Help and play the game again.")
++                 : (PlainWords.on ? L("Tap Play Again to try the game again.") : L("Close Get Help and tap Play again.")))
+                 .font(.title.bold())
+             appliedLine
+             rating
++        case .noFix(let tries):
++            // (get-help-tidy) One plain statement, then the things worth trying, with no step numbers.
++            Text("No fix yet").font(.title.bold())
++            Text("Get Help doesn't have a fix for this one yet. Try again, or ask in the Madeira Discord.")
++                .font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
++            if !tries.isEmpty {
++                Text(L("You can still try").uppercased()).font(.subheadline.weight(.bold)).foregroundStyle(Color.accentColor).padding(.top, 8)
++                ForEach(tries, id: \.self) { Text("\u{2022} " + PlainWords.plain($0)).font(.body).fixedSize(horizontal: false, vertical: true) }
++            }
++            rating
+         }
+     }
+ 
+@@ -1705,11 +1878,14 @@
+             } else {
+                 bigButton(L("Next")) { next() }
+             }
+-        case .last:
++        case .last, .noFix:
+             if entry != nil { bigButton(L("Play Again")) { playAgain() } } else { bigButton(L("Done")) { close() } }
+             DiscordLogButton(entry: entry, report: report, title: "Want to talk about it? Save copy for Discord")
+-            Text("Only if you want to chat in the Madeira Discord. The team already has your logs.")
+-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
++            // (get-help-tidy) The first screen already says the team has the logs.
++            if !PlainWords.on {
++                Text("Only if you want to chat in the Madeira Discord. The team already has your logs.")
++                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
++            }
+         }
+     }
+ 
+@@ -1874,7 +2050,7 @@
+             case .step: next()
+             case .apply(let lines, let program):
+                 if windowsPath.isEmpty || (applied != nil && applied != .failed) || apply(lines, program) != .failed { next() }
+-            case .last: playAgain()
++            case .last, .noFix: playAgain()
+             }
+         case .failed: if GetHelp.key != nil { send() } else { close() }
+         case .sending: break
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+--- a/app/Madeira/Library.swift	2026-11-28 16:02:34.907069407 +0000
++++ b/app/Madeira/Library.swift	2026-11-28 16:05:17.213255145 +0000
+@@ -2761,11 +2761,11 @@
+         // On the tab view, not inside one tab's page: an alert attached to the Library
+         // page cannot present while Settings is showing, so an error raised there (its
+         // Enable JIT, for one) waited until the Library tab came back.
+-        .alert(jitProblem == nil ? L("Library") : L("Couldn't Enable JIT"),
++        .alert(jitProblem == nil ? PlainWords.alertTitle(for: model.error) : L("Couldn't Enable JIT"),
+                isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+             if let jitProblem { jitConnectionActions(jitProblem, retry: enableJIT) { model.error = nil } }
+             Button("OK", role: .cancel) { model.error = nil }
+-        } message: { Text(model.error ?? "") }
++        } message: { Text(jitProblem == nil ? PlainWords.plain(model.error ?? "") : (model.error ?? "")) }
+         // Signing that runs out: the refresh, and the offer when it could not run (SigningRefresh.swift).
+         .modifier(SigningRefreshOffer())
+         // A JIT failure that has no row on screen: a banner at the top, not an alert.
+@@ -7363,7 +7363,7 @@
+                 Button { getHelp = true } label: {
+                     HStack(spacing: 12) {
+                         NewLookBadge(symbol: "lifepreserver", color: .red)
+-                        lookLabel(L("Get Help"), L("Looks at what happened and tells you what to try."))
++                        lookLabel(L("Get Help"), L("Looks at what happened and tells you what to try."), strong: PlainWords.on)
+                     }
+                     .contentShape(Rectangle())
+                 }
+@@ -7389,10 +7389,11 @@
+     }
+ 
+     /// A row's name and, under it, what it does.
+-    private func lookLabel(_ title: String, _ detail: String) -> some View {
++    private func lookLabel(_ title: String, _ detail: String, strong: Bool = false) -> some View {
+         VStack(alignment: .leading, spacing: 2) {
+             Text(title).foregroundStyle(.primary)
+-            Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
++            // (get-help-tidy) `strong`: a darker caption, easier to read than the system's secondary grey.
++            Text(detail).font(.footnote).foregroundStyle(strong ? Color.primary.opacity(0.75) : Color.secondary).fixedSize(horizontal: false, vertical: true)
+         }
+     }
+ 
+@@ -7570,9 +7571,10 @@
+                 Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                     .textSelection(.enabled)
+             } else if let failure = dockStart.failure {
+-                Label("Madeira Dock stopped", systemImage: "exclamationmark.triangle.fill").font(.headline)
+-                Text(failure).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
++                Label(PlainWords.on ? L("The game launcher stopped") : "Madeira Dock stopped", systemImage: "exclamationmark.triangle.fill").font(.headline)
++                Text(PlainWords.plain(failure)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                     .textSelection(.enabled)
++                if let original = PlainWords.details(failure) { PlainDetails(original: original) }
+             }
+             VStack(spacing: 12) {
+                 // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+--- a/app/Madeira/Localizable.xcstrings	2026-11-28 16:06:12.950003469 +0000
++++ b/app/Madeira/Localizable.xcstrings	2026-11-28 16:24:17.426232184 +0000
+@@ -44080,6 +44080,766 @@
+           }
+         }
+       }
++    },
++    "%@ closed with an error.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ wurde mit einem Fehler beendet."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ se cerró con un error."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@이(가) 오류와 함께 종료되었습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ fechou com um erro."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ закрылась с ошибкой."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 因错误而关闭。"
++          }
++        }
++      }
++    },
++    "%@ crashed before its window appeared.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ ist abgestürzt, bevor das Fenster erschien."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ falló antes de que apareciera su ventana."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@이(가) 창이 나타나기 전에 충돌했습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ travou antes de a janela aparecer."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ вылетела до появления окна."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 在窗口出现之前崩溃了。"
++          }
++        }
++      }
++    },
++    "%@ crashed.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ ist abgestürzt."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ falló."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@이(가) 충돌했습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ travou."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ вылетела."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 崩溃了。"
++          }
++        }
++      }
++    },
++    "%@ stopped before its window appeared.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ wurde beendet, bevor das Fenster erschien."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ se detuvo antes de que apareciera su ventana."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@이(가) 창이 나타나기 전에 멈췄습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ parou antes de a janela aparecer."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ остановилась до появления окна."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 在窗口出现之前就停止了。"
++          }
++        }
++      }
++    },
++    "Details": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Details"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Detalles"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "자세히"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Detalhes"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Подробности"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "详细信息"
++          }
++        }
++      }
++    },
++    "Get Help doesn't have a fix for this one yet. Try again, or ask in the Madeira Discord.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Für dieses Problem hat „Hilfe holen“ noch keine Lösung. Versuche es erneut oder frag im Madeira-Discord."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Obtener ayuda aún no tiene una solución para esto. Inténtalo de nuevo o pregunta en el Discord de Madeira."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "도움 받기에는 아직 이 문제의 해결 방법이 없습니다. 다시 시도하거나 Madeira Discord에서 물어보세요."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Obter ajuda ainda não tem uma solução para isso. Tente de novo ou pergunte no Discord do Madeira."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Для этой проблемы у «Получить помощь» пока нет исправления. Попробуйте ещё раз или спросите в Discord Madeira."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "“获取帮助”暂时没有针对这个问题的修复。请重试，或到 Madeira Discord 询问。"
++          }
++        }
++      }
++    },
++    "Get Help looks at the log and tells you what to try.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "„Hilfe holen“ sieht ins Protokoll und sagt dir, was du versuchen kannst."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Obtener ayuda revisa el registro y te dice qué probar."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "도움 받기가 로그를 살펴보고 시도할 방법을 알려 줍니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Obter ajuda olha o registro e diz o que tentar."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "«Получить помощь» смотрит журнал и подсказывает, что попробовать."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "“获取帮助”会查看日志，并告诉你可以尝试什么。"
++          }
++        }
++      }
++    },
++    "Madeira closed while %@ was running: the app crashed or iOS ended it to free memory. Get Help looks at the log and tells you what to try.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira wurde beendet, während %@ lief: Die App ist abgestürzt oder iOS hat sie beendet, um Speicher freizugeben. „Hilfe holen“ sieht ins Protokoll und sagt dir, was du versuchen kannst."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira se cerró mientras %@ se ejecutaba: la app falló o iOS la cerró para liberar memoria. Obtener ayuda revisa el registro y te dice qué probar."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@을(를) 실행하는 동안 Madeira가 종료되었습니다. 앱이 충돌했거나 iOS가 메모리를 확보하려고 종료했습니다. 도움 받기가 로그를 살펴보고 시도할 방법을 알려 줍니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "O Madeira fechou enquanto %@ estava rodando: o app travou ou o iOS o encerrou para liberar memória. Obter ajuda olha o registro e diz o que tentar."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira закрылась, пока работала %@: приложение вылетело или iOS завершила его, чтобы освободить память. «Получить помощь» смотрит журнал и подсказывает, что попробовать."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "%@ 运行时 Madeira 关闭了：应用崩溃了，或 iOS 为释放内存而将其结束。“获取帮助”会查看日志，并告诉你可以尝试什么。"
++          }
++        }
++      }
++    },
++    "No fix yet": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Noch keine Lösung"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Aún no hay solución"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "아직 해결 방법 없음"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Ainda sem solução"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Исправления пока нет"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "暂无修复"
++          }
++        }
++      }
++    },
++    "Tap Play Again to try the game again.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Tippe auf „Noch einmal spielen“, um das Spiel erneut zu versuchen."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Toca Jugar de nuevo para probar el juego otra vez."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "다시 플레이를 탭해 게임을 다시 시도하세요."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Toque em Jogar de novo para tentar o jogo outra vez."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Нажмите «Играть снова», чтобы попробовать ещё раз."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "点“再玩一次”重新试玩这个游戏。"
++          }
++        }
++      }
++    },
++    "The game launcher stopped": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Der Spielstarter wurde beendet"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "El lanzador del juego se detuvo"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "게임 실행기가 멈췄습니다"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "O iniciador do jogo parou"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Запуск игры остановлен"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "游戏启动器已停止"
++          }
++        }
++      }
++    },
++    "You can still try": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Das kannst du noch versuchen"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Aún puedes probar"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "이렇게 해 볼 수 있습니다"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Você ainda pode tentar"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Что ещё можно попробовать"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "你仍然可以尝试"
++          }
++        }
++      }
++    },
++    "Stuck loading": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Hängt beim Laden"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Se queda cargando"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "로딩에서 멈춤"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Travado carregando"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Зависла загрузка"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "卡在加载"
++          }
++        }
++      }
++    },
++    "Controls don't work": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steuerung funktioniert nicht"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Los controles no funcionan"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "조작이 안 됨"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Os controles não funcionam"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Управление не работает"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "操控无效"
++          }
++        }
++      }
++    },
++    "No sound or bad sound": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Kein oder schlechter Ton"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sin sonido o sonido malo"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "소리가 없거나 이상함"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sem som ou som ruim"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Нет звука или плохой звук"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "没有声音或声音异常"
++          }
++        }
++      }
++    },
++    "Very slow or choppy": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Sehr langsam oder ruckelig"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Muy lento o entrecortado"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "매우 느리거나 끊김"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Muito lento ou travando"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Очень медленно или рывками"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "非常慢或卡顿"
++          }
++        }
++      }
++    },
++    "Graphics look wrong": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Grafik sieht falsch aus"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Los gráficos se ven mal"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "그래픽이 이상함"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Os gráficos estão errados"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Графика выглядит неправильно"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "画面显示异常"
++          }
++        }
++      }
++    },
++    "Won't download or install": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Download oder Installation klappt nicht"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "No se descarga o instala"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "다운로드·설치가 안 됨"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Não baixa ou não instala"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Не скачивается или не устанавливается"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "无法下载或安装"
++          }
++        }
++      }
++    },
++    "Steam or sign-in problem": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problem mit Steam oder Anmeldung"
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problema con Steam o el inicio de sesión"
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steam 또는 로그인 문제"
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Problema com a Steam ou o login"
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Проблема со Steam или входом"
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Steam 或登录问题"
++          }
++        }
++      }
+     }
+   },
+   "version": "1.0"
+diff --git a/app/Madeira/LogTrail.swift b/app/Madeira/LogTrail.swift
+--- a/app/Madeira/LogTrail.swift	2026-11-28 16:02:34.895589308 +0000
++++ b/app/Madeira/LogTrail.swift	2026-11-28 16:04:14.046419975 +0000
+@@ -395,6 +395,8 @@
+         return (shown?.1, session.steps.contains { $0.0 == "JIT on" }, session.began)
+     }
+     private static var warnings = 0
++    /// (get-help-tidy) The game of the newest session (never cleared), so an alert after a stop can carry its name.
++    static var lastTitle: String?
+ 
+     static func clock(_ date: Date) -> String {
+         // [plain-time] HH:mm:ss in local time from localtime_r: a new DateFormatter per call crashed
+@@ -421,7 +423,10 @@
+         LogStore.shared.log(words, level: .error)
+         // (get-help) Not after the background: iOS ending it there, or a swipe, is no game problem.
+         if fields["background"] == nil, let game = fields["game"] {
+-            GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran")
++            GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran",
++                                  cause: GetHelp.stoppedSmart
++                                    ? String(format: L("Madeira closed while %@ was running: the app crashed or iOS ended it to free memory. Get Help looks at the log and tells you what to try."), game)
++                                    : nil)
+             AutoTune.lastRunKilled(title: game, windowsPath: fields["path"], fields: fields)   // (auto-tune)
+         }
+         LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
+@@ -438,6 +443,8 @@
+         session.dockResult = nil; session.inMenu = false; session.backAt = nil; session.background = nil
+         session.warningsAtStart = warnings; session.began = false
+         lock.unlock()
++        lastTitle = entry.title
++        GetHelpCenter.sessionStarted(title: entry.title)   // (stopped-smart) an older "Stopped" offer is stale now
+         var store = "a game you added"
+         if let id = entry.steamAppID { store = "Steam \(id)" }
+         else if let id = entry.epicAppName { store = "Epic \(id)" }
+@@ -463,6 +470,7 @@
+         }
+         session.inMenu = false; session.began = true
+         lock.unlock()
++        if fresh { lastTitle = entry.title; GetHelpCenter.sessionStarted(title: entry.title) }
+         if fresh { AutoTune.play() }   // (auto-tune) a start without Play: its run starts here in the log
+         if !LogRuns.began(title: entry.title) {   // a start without Play: its run starts here
+             LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
+@@ -560,13 +568,14 @@
+         LogStore.shared.log(line, level: why == "it closed by itself" && code.hasPrefix("exit code 0") ? .info : .error)
+         // (get-help) The game stopped by itself: a Windows error, an exit code other than 0, or no
+         // window at all. Not when the player quit or stopped it (reason).
+-        if reason == nil, code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
+-            || why == "it stopped before its window showed" {
+-            GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)")
++        // (stopped-smart) GetHelpCenter.verdict: also quiet for helper programs, installers and a game's own exit.
++        let verdict = GetHelpCenter.verdict(reason: reason, code: code, why: why, windowShown: shown != nil,
++                                            seconds: total, wineCrash: crash != nil, title: title)
++        if verdict.crashed {
++            GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)", cause: verdict.words)
+         }
+         // (fix-check) A run since Get Help's Apply: ask whether the fix worked (GetHelpView.swift).
+-        let stoppedByItself = reason == nil && (code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
+-            || why == "it stopped before its window showed")
++        let stoppedByItself = verdict.crashed
+         GetHelpCenter.gameFinished(windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
+                                    ended: stoppedByItself ? "crash" : (reason != nil ? "quit" : "normal"))
+         // (rate-after-run) Only a clean run: no Windows error or exit code other than 0 (even if the player pressed Stop), a window showed, no Wine crash.
+diff --git a/app/Madeira/RunStatus.swift b/app/Madeira/RunStatus.swift
+--- a/app/Madeira/RunStatus.swift	2026-11-28 16:02:34.903504264 +0000
++++ b/app/Madeira/RunStatus.swift	2026-11-28 16:04:34.000327752 +0000
+@@ -633,11 +633,25 @@
+             let id = String(focus.dropFirst(2))
+             if id != pickedID, games.contains(where: { $0.id == id }) { pick(id) }
+         }
++        // (stopped-smart) The "<game> Stopped" box names a game: it goes on the stage behind the box.
++        .onReceive(GetHelpCenter.shared.$focus) { _ in stageStoppedGame() }
++        .onAppear { stageStoppedGame() }
+         .onChange(of: games.map(\.id)) { _, ids in
+             if let pickedID, !ids.contains(pickedID) { self.pickedID = nil }
+         }
+     }
+ 
++    /// (stopped-smart) Puts the game of the "Stopped" box on the stage (once; the player's own pick wins after).
++    private func stageStoppedGame() {
++        guard GetHelp.stoppedSmart, let stop = GetHelpCenter.shared.focus else { return }
++        let found = games.first { $0.entry.windowsPath == stop.path && !stop.path.isEmpty } ?? games.first { $0.entry.title == stop.title }
++        guard let found else { return }
++        _ = GetHelpCenter.shared.takeFocus()
++        // A store filter that hides it is set back to All.
++        if !shown.contains(where: { $0.id == found.id }) { filterRaw = StoreFilter.all.rawValue }
++        if found.id != pickedID { pick(found.id) }
++    }
++
+     private func pick(_ id: String) {
+         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pickedID = id }
+     }
+diff --git a/tests/host/check-get-help.py b/tests/host/check-get-help.py
+--- a/tests/host/check-get-help.py	2026-11-28 16:08:27.514474838 +0000
++++ b/tests/host/check-get-help.py	2026-11-28 16:08:27.529944629 +0000
+@@ -82,7 +82,14 @@
+ 
+ # 4. The offer.
+ check('GetHelpCenter.stopped(title: title, windowsPath: windowsPath' in trail, '[game-end] offers Get Help')
+-check('if reason == nil, code.hasPrefix("Windows error")' in trail, 'not when the player quit or stopped it')
++check('GetHelpCenter.verdict(reason: reason' in trail and 'let legacy = reason == nil && (winErr || badCode || noWindow)' in view, 'not when the player quit or stopped it')
++# (stopped-smart, get-help-tidy) Nov 28: the Stopped offer only for a real crash, plain words, the right game; off switches.
++check('MADEIRA_STOPPED_SMART' in view and 'MADEIRA_GET_HELP_TIDY' in view, 'the two off switches are in the code')
++check('guard GetHelp.stoppedSmart else { return StopVerdict(crashed: legacy, words: nil) }' in view, 'stopped-smart off = the old rule')
++check('GetHelpCenter.sessionStarted(title: entry.title)' in trail and 'LibraryModel.shared.current != nil' in view, 'an older Stopped offer goes when another game runs')
++check('stageStoppedGame()' in (app / 'RunStatus.swift').read_text() and 'stageStoppedGame()' in (app / 'FluxLook.swift').read_text(), 'the Stopped game goes on the library stage')
++check('case .last, .noFix: playAgain()' in view and 'case .noFix(let tries):' in view, 'the No fix yet screen is handled everywhere')
++check('PlainWords.alertTitle(for: model.error)' in lib, 'the library alert is titled with the game, not Library')
+ check('if fields["background"] == nil, let game = fields["game"]' in trail, '[last-run] offers it, not after the background')
+ check('lines.append("path=\\(windowsPath)")' in trail, 'the open-game marker keeps the path')
+ 

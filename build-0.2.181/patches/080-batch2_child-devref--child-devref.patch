@@ -1,0 +1,173 @@
+diff -ru a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:34:51.324407359 +0000
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c	2026-11-28 18:35:37.141677198 +0000
+@@ -457,6 +457,7 @@
+     obj_handle_t retire_q[256]; unsigned retire_head, nretire;
+     HANDLE retire_wake, retire_thread;
+     volatile LONG retire_quit;
++    DWORD fence_tid, retire_tid;   /* ml-erE342: the two workers' thread ids (device_Release must not wait on itself) */
+     volatile LONG queue_poisoned; LONG queues_recreated;   /* ml1067: driver is ignoring our submissions */
+     /* ml1072: SMALL-TEXTURE SUB-ALLOCATOR. 12-15k sampled textures averaging ~22 KB
+      * each were individual driver allocations (page-granular, plus per-allocation
+@@ -1199,6 +1200,7 @@
+     int has_stencil;
+     UINT samples;
+     struct mad_device *owner;
++    int dev_ref;               /* ml-erE342: holds a reference on owner (mad_dev_ref) */
+     int borrowed;              /* texture belongs to a drawable; do not release */
+     obj_handle_t resolve_tmp;  /* exec_resolve: render-target stand-in when this is a resolve destination without that usage */
+     UINT resolve_tmp_w, resolve_tmp_h, resolve_tmp_pf;   /* the stand-in's size and pixel format, to replace it when they change */
+@@ -1611,6 +1613,24 @@
+     }
+     return (ULONG)r;
+ }
++/* ml-erE342: CHILDREN KEEP THE DEVICE ALIVE, as in D3D12 (vkd3d-proton takes the
++ * same reference). Resources, queues and heaps read the device when they are
++ * destroyed (res_Release: view_lock and the view map; queue_Release: live_lock;
++ * memheap_Release: heap_lock), so a game that released the device first sent
++ * them into freed memory. Each now holds one reference, dropped after its own
++ * teardown. env.MADEIRA_D3D12_CHILD_DEVREF = 0 takes none, as before. */
++static int mad_child_devref_on(void) {
++    static int v = -1;
++    if (v < 0) {
++        char e[8]; DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_CHILD_DEVREF", e, sizeof e);   /* 1/unset: resources, queues and heaps hold a device reference; 0: none, as before */
++        v = (n == 1 && e[0] == '0') ? 0 : 1;
++    }
++    return v;
++}
++static void mad_dev_ref(struct mad_device *d, int *held) {
++    if (d && mad_child_devref_on()) { InterlockedIncrement(&d->refs); *held = 1; }
++}
++static ULONG STDMETHODCALLTYPE device_Release(ID3D12Device *This);
+ 
+ /* ---- fence ---------------------------------------------------------------
+  * A completed value plus a list of waiters. The design requires immediate
+@@ -2076,6 +2096,7 @@
+     UINT64 executed;
+     UINT64 rejected;
+     struct mad_device *device;
++    int dev_ref;   /* ml-erE342: holds a reference on device (mad_dev_ref) */
+     /* Command buffers submitted but not yet known complete. A fence signal must
+      * wait for these, otherwise it reports GPU work finished that has only been
+      * submitted -- which is the difference between a fence and a counter. */
+@@ -2189,7 +2210,11 @@
+         d3d12_log("[madeira-d3d12] destroyed %s\n", q->name);
+         DeleteCriticalSection(&q->submit_lock);   /* ml1021 */
+         free(q->ring_parked);   /* madeira-bcd ring-share: emptied by the flush above */
+-        free(q);
++        {   /* ml-erE342: the device goes last */
++            int dref = q->dev_ref;
++            free(q);
++            if (dref && d) device_Release((ID3D12Device *)d);
++        }
+     }
+     return (ULONG)r;
+ }
+@@ -11052,7 +11077,7 @@
+     int ok = 0;
+     if (!d->retire_thread) {
+         if (!d->retire_wake) d->retire_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+-        if (d->retire_wake) d->retire_thread = CreateThread(NULL, 0, mad_retire_worker, d, 0, NULL);
++        if (d->retire_wake) d->retire_thread = CreateThread(NULL, 0, mad_retire_worker, d, 0, &d->retire_tid);   /* ml-erE342: tid */
+         if (!d->retire_thread) return 0;
+     }
+     EnterCriticalSection(&d->fence_lock);
+@@ -11152,7 +11177,7 @@
+     EnterCriticalSection(&d->fence_lock);
+     if (!d->fence_thread) {
+         d->fence_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+-        d->fence_thread = d->fence_wake ? CreateThread(NULL, 0, mad_fence_worker, d, 0, NULL) : NULL;
++        d->fence_thread = d->fence_wake ? CreateThread(NULL, 0, mad_fence_worker, d, 0, &d->fence_tid) : NULL;   /* ml-erE342: tid */
+     }
+     if (d->fence_thread && mad_grow((void **)&d->fence_jobs, &d->fence_jobs_cap, d->nfence_jobs + 1, sizeof *d->fence_jobs)) {
+         job = &d->fence_jobs[d->nfence_jobs++];
+@@ -12080,9 +12105,21 @@
+     }
+     return v;
+ }
++/* ml-erE342: the last child can now go on the fence or retire worker (an
++ * occlusion resolve releases its destination there), and teardown waits for
++ * both workers: run it on a thread of its own instead. */
++static DWORD WINAPI mad_dev_release_later(void *arg) { device_Release((ID3D12Device *)arg); return 0; }
+ static ULONG STDMETHODCALLTYPE device_Release(ID3D12Device *This) {
+     struct mad_device *d = (struct mad_device *)This;
+     LONG n = InterlockedDecrement(&d->refs);
++    if (n == 0 && ((d->fence_thread && d->fence_tid == GetCurrentThreadId()) ||
++                   (d->retire_thread && d->retire_tid == GetCurrentThreadId()))) {   /* ml-erE342 */
++        HANDLE t;
++        InterlockedIncrement(&d->refs);   /* the new thread drops it */
++        t = CreateThread(NULL, 0, mad_dev_release_later, d, 0, NULL);
++        if (t) { CloseHandle(t); return 0; }
++        n = InterlockedDecrement(&d->refs);   /* no thread: tear down here, as before */
++    }
+     if (n == 0) { mad_pd_purge(This);   /* ml1143 */
+         /* ml1064: the fence worker holds a raw pointer to this device (ph-rdr31
+          * re-created the device on the way back to the menu and destroyed the old
+@@ -12172,6 +12209,7 @@
+                       "races a list being encoded)\n");
+     }
+     q->device = (struct mad_device *)This;
++    mad_dev_ref(q->device, &q->dev_ref);   /* ml-erE342: dropped by queue_Release */
+     {
+         struct mad_device *d = (struct mad_device *)This;
+         EnterCriticalSection(&d->live_lock);
+@@ -14863,7 +14901,11 @@
+             }
+             if (!queued) { static unsigned said; if (said++ < 4) d3d12_log("[madeira-d3d12] ml1154 could not queue a buffer's storage for release; leaked %p\n", r->own_mem); }
+         }
+-        free(r);
++        {   /* ml-erE342: the device goes last */
++            struct mad_device *dref = r->dev_ref ? r->owner : NULL;
++            free(r);
++            if (dref) device_Release((ID3D12Device *)dref);
++        }
+     }
+     return (ULONG)n;
+ }
+@@ -15028,6 +15070,7 @@
+ struct mad_memheap {
+     ID3D12HeapVtbl *vtbl; LONG refs; const IID *iid; const char *name;
+     struct mad_device *device;
++    int dev_ref;   /* ml-erE342: holds a reference on device (mad_dev_ref) */
+     D3D12_HEAP_DESC desc;
+     obj_handle_t mtl;   /* ml1145: the Metal placement heap, or 0 */
+     SRWLOCK pl_lock; struct mad_resource **pl; unsigned npl, pl_cap; unsigned serial;   /* madeira-bcd: what is placed in it */
+@@ -15229,7 +15272,8 @@
+                           (unsigned)desc->Flags, ph ? " placed" : "", mad_full_mips(desc), (unsigned)r->tex_mips,
+                           desc->MipLevels ? "" : "; GetDesc answers 0 (madeira.cfg mip0-full = 1 resolves it)");
+         }
+-        hr = res_QI((ID3D12Resource *)r, riid, out);
++        mad_dev_ref(d, &r->dev_ref);   /* ml-erE342: dropped by res_Release, also when the QI below fails */
++    hr = res_QI((ID3D12Resource *)r, riid, out);
+         if (FAILED(hr)) mad_refuse_log(desc, heap_type, "interface not answered");
+         res_Release((ID3D12Resource *)r);
+         return hr;
+@@ -15336,6 +15380,7 @@
+             return E_FAIL;
+         }
+     }
++    mad_dev_ref(d, &r->dev_ref);   /* ml-erE342: dropped by res_Release, also when the QI below fails */
+     hr = res_QI((ID3D12Resource *)r, riid, out);
+         if (FAILED(hr)) mad_refuse_log(desc, heap_type, "interface not answered");
+     res_Release((ID3D12Resource *)r);
+@@ -15393,7 +15438,11 @@
+             mad_mheap_reclaim(hd, 0);
+         }
+         free(h->pl);   /* madeira-bcd: placed registry (every placed resource is gone by now) */
+-        free(o);
++        {   /* ml-erE342: the device goes last */
++            struct mad_device *dref = h->dev_ref ? h->device : NULL;
++            free(o);
++            if (dref) device_Release((ID3D12Device *)dref);
++        }
+     }
+     return (ULONG)n;
+ }
+@@ -15428,6 +15477,7 @@
+     h->vtbl = &g_memheap_vtbl; h->refs = 1; h->iid = &IID_ID3D12Heap; h->name = "Heap";
+     h->serial = (unsigned)InterlockedIncrement(&g_heap_serial);   /* madeira-bcd */
+     h->device = (struct mad_device *)This;
++    mad_dev_ref(h->device, &h->dev_ref);   /* ml-erE342: dropped by memheap_Release */
+     h->desc = *desc;
+     {   /* ml1145 */
+         static int backing = -1; static unsigned said_b;

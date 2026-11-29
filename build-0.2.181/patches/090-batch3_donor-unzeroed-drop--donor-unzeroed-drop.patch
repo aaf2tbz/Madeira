@@ -1,0 +1,32 @@
+diff -ru a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:11.173660417 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-28 18:55:27.988376188 +0000
+@@ -25246,9 +25246,25 @@
+         }
+         else
+         {
+-            static int said;
+-            if (said++ < 4) dprintf( 2, "[swap] ml2021 donor pool: no window for zeroing %zu bytes at pool offset %llu; the range is reused unzeroed\n",
+-                                     len, (unsigned long long)off );
++            /* ml-erE027: a range that could not be zeroed went back on the free list and the next
++             * take handed it out with the old tenant's bytes (Windows hands out committed memory
++             * as zeros). Now it is left out of the free list and counted as lost, like a range that
++             * finds the free list full. env.MADEIRA_DONOR_UNZEROED_DROP = 0 reuses it as before. */
++            static int said, drop = -1;
++            if (drop < 0)
++            {
++                const char *e = getenv( "MADEIRA_DONOR_UNZEROED_DROP" );
++                drop = !(e && !strcmp( e, "0" ));
++            }
++            if (said++ < 4) dprintf( 2, "[swap] ml2021 donor pool: no window for zeroing %zu bytes at pool offset %llu; %s\n",
++                                     len, (unsigned long long)off,
++                                     drop ? "ml-erE027 the range is not reused (counted as lost)" : "the range is reused unzeroed" );
++            if (drop)
++            {
++                ios_donor_bytes -= len;
++                ios_donor_lost += len;
++                return;
++            }
+         }
+     }
+     ios_donor_bytes -= len;
