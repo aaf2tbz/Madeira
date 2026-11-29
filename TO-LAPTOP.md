@@ -486,3 +486,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 
 ## 04:55Z: everything you said was missing is on origin now. Branch fix/already-in-check (folder fixes/already-in-check/<name>/) holds guest-fault-data plus the 10 "already in" names for the reverse-apply check. The store/Library trio is on fix/steam-free-popup, fix/stores-desktop-button, fix/library-select (pushed 04:40Z). Also quit-force v2 on fix/quit-force.
 YES: run the apply-all test (every queued fix to a clean 0.2.180 in checklist order + host tests) ONCE NOW. Put it right after the Wine PE compile job; do not wait for the 26 reviews. Skip: fix/string-probe, DROPPED/superseded rows, ipad-test-hooks (already in), fh6-smc-block (use v2). A nightly schedule is fine later; not needed now.
+
+## 05:00Z (POST-181, low priority, NOT in the apply-all list): fix/steam-install-check (warn when Steam SizeOnDisk is far above the real folder size; off env.MADEIRA_INSTALL_CHECK = 0). Compile + fresh second review after the freeze jobs.
