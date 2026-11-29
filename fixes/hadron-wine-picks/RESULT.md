@@ -16,3 +16,8 @@ All four patch wine/dlls/ntdll/unix/virtual.c and signal_arm64.c. Madeira does n
 - Collisions: no other queued branch touches usr2_handler or syscall_dispatcher_return_slowpath (bo3-stp-sd-emul, fh6-keep-jit-regs, pp-unix-fixes, oversize-reserve-min-mb are elsewhere in the file).
 
 (Same patches as on fix/vkd3d-kk-null-and-raw-view: checked byte for byte; only CHECK.md is new.)
+
+
+## Wine PE compile (2026-11-29T04:36Z, laptop)
+Syntax-only compile with llvm-mingw clang (Wine's own headers, widl-generated COM headers; script ~/madeira-laptop-tools/pe.sh), each file before and after the patch on 0.2.180-og.
+OUT: all four patches touch wine/dlls/ntdll/unix/*.c, which Madeira does not build (see above); nothing PE to compile.
