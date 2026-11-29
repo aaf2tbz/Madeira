@@ -1,0 +1,23 @@
+# REVIEW steam-layout-import
+- Self-check: parse-only (tree-sitter: Library 2 = 2, new file 0). No compile, no device test. Python twin matches the Swift on Valve's WASD template.
+- Fresh subagent review (Nov 27): one must-fix, applied: "active modeshift" was treated as active. Nice-to-haves applied: switch_bindings fallback, one-line xinput count, preset name in the summary, correct error text, edge before click, fileImporter on the Section. Not applied: none.
+- Reviewer found no compile problems and no infinite loops on malformed input (unterminated string, stray braces, empty file). Known quirk: input nested deeper than 40 levels mis-parses without crashing.
+- Behaviour to know: replaces the whole binds table; inputs the layout leaves out fall back to the template defaults.
+
+## Second review (Claude API, Nov 28 2026)
+Independent pass by claude-opus-5-5 (adaptive thinking) from the patch, README/REVIEW and excerpts of the 0.2.180 source. It had no compiler and no device, so 'unproven' means not shown by the text it saw. Its source excerpts were incomplete for Wine/FEX/build files, so 'applies' claims are replaced by the real `patch --dry-run` result below.
+Apply check (patch --dry-run on merged 0.2.180 tree): steam-layout-import.diff: FAIL:  can't find file to patch at input line 3
+Apply check inconclusive: patch path root differs from the tree (pb/, build/ or app/ prefix); the laptop apply-all test decides.
+Verdict: FIX_FIRST; off switch: present.
+- BLOCKER: The core code is missing from the reviewed patch. The diff calls SteamLayoutImport.on, .convert and .summary, but the new file that defines them is not in steam-layout-import.diff. Without it the converter, the env read for the off switch, and the type of layout.binds cannot be reviewed, and Library.swift will not compile. Nothing shows the new file being added to the Xcode target either. | evidence: +        if SteamLayoutImport.on {   /   README: "Files: files/SteamLayoutImport.swift (new), files/Library.swift (3 hunks...)" | fix: Put SteamLayoutImport.swift into the diff (or the apply script) together with its project/target membership. Then re-submit it for review, including how MADEIRA_STEAM_LAYOUT_IMPORT is read.
+- process item: The patch is neither compiled nor proven to apply to 0.2.180. No 0.2.180 excerpt of Library.swift was available, so the hunk context at lines 4061/4089/4098 cannot be checked. The README also contradicts itself on which base it was diffed against. Compile risks that cannot be checked here: `binds = 
+- process item: The new env key has no config catalog entry. Other queued patches are required to register their MADEIRA_* keys, and this patch adds no catalog line for MADEIRA_STEAM_LAYOUT_IMPORT.
+- note: The default is safe for Black Ops 3 and Overwatch 2. The change only adds UI on the binds page, which the README says appears only in "Keyboard and mouse" mode, and nothing changes until the user picks a file. That the page is gated on this mode is unproven from the excerpts.
+- note: Importing silently overwrites any custom binds the user already has, with no confirmation and no undo. Reset only returns to defaults (`func reset() { binds = nil; mouseVertical = nil }`), not to the user's previous binds. Consider a confirmation dialog.
+- note: The file is decoded as UTF-8 only: `String(decoding: data, as: UTF8.self)`. A UTF-16 VDF, or one saved with a BOM, would decode to garbage or fail to parse. Strip the BOM, or detect UTF-16.
+- note: A file over the size limit gets a misleading message: `data.count < 2_000_000 else { return "That file could not be read." }`. It should say the file is too large.
+- note: `allowedContentTypes: [.item]` accepts any file. This is acceptable because convert() rejects non-layouts, but a .vdf/plain-text UTType would be friendlier.
+- note: If ControllerBindsPage, or a parent view, already attaches a .fileImporter, SwiftUI may honour only one of them. Whether one exists is unproven from the excerpts.
+- conflict: Steam Input port (steam-sdl3-x64 and later pieces): the Nov 28 decision keeps steam-layout-import for Keyboard-and-mouse mode only, and in that mode the fork turns Steam Input off. The two approaches stay separated only if that gating holds, which is unproven here.
+- conflict: ubisoft-farcry pad 0005 and the 0.2.180 pad patches are listed as overlapping steam-layout-import. This diff touches only the ControllerBindsPage UI in Library.swift, so a line-level clash is unlikely, but the laptop apply-all must confirm it.
+- conflict: Duplicate config key check: MADEIRA_STEAM_LAYOUT_IMPORT does not appear in any other queued patch's notes. It should still be included in the apply-all duplicate-key scan.
