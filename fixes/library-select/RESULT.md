@@ -13,3 +13,5 @@ Review: PASS WITH NOTES
 
 ## Laptop fix (2026-11-29T05:44Z): library-select.fix2.patch
 Apply AFTER library-select.diff (patch -p1 from the Madeira root). Fixes note 1: a Library delete no longer leaves Storage's saved "Also delete the program's folder" on. LibrarySelect keeps the value it had before the Library delete and puts it back when the removal ends (storage.running true -> false, after deleteNow has read it) or when the sheet is cancelled. Same ordering the existing onDismiss already relies on (Delete dismisses, then deleteNow on the next main-queue turn sets running before onDismiss). Typecheck: see below.
+
+Typecheck (2026-11-29T05:50Z): whole app on 0.2.180 with delphi-x87, unity-vdcfg, quit-force-2, the store trio, library-select.fix2, steam-pin-client and dock-client-reseed rev 2: only the Squeeze baseline error.
