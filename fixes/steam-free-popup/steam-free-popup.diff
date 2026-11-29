@@ -1,0 +1,81 @@
+--- orig/SteamGames.swift	2026-11-28 21:30:56.097470000 +0000
++++ files/SteamGames.swift	2026-11-28 21:32:07.853872822 +0000
+@@ -513,6 +513,9 @@
+     @State private var addingFree = false
+     @State private var freeResult: String?
+ 
++    /// env.MADEIRA_FREE_GAME_SHEET = 0: Add a Free Game asks in an alert again, as in 0.2.180. Read once.
++    static let freeSheet = MadeiraConfig.flag("MADEIRA_FREE_GAME_SHEET")
++
+     /// MADEIRA_LIBRARY_COLLAPSE=0: the section titles do not collapse.
+     /// (new-look) Never in the new look: a store's page always shows its games.
+     static var collapsible: Bool { false }
+@@ -713,7 +716,24 @@
+             LibraryStoreSheets.shared.steamGame = nil
+             selected = SteamGameSelection(id: game.id)
+         }
+-        .alert(L("Add a Free Game"), isPresented: $askingFree) {
++        // Add a Free Game: Apple's form sheet (Cancel and Add in the bar, the field in a grouped row).
++        // The old alert put a text field in a glass popup that overflowed on iOS 27 (Cameron, Nov 28).
++        // env.MADEIRA_FREE_GAME_SHEET = 0 brings the alert back.
++        .sheet(isPresented: Binding(get: { askingFree && Self.freeSheet }, set: { askingFree = $0 })) {
++            FreeGameSheet(text: $freeText) { text in
++                guard !addingFree else { return }
++                askingFree = false
++                addingFree = true
++                Task { @MainActor in
++                    let answer = await steam.addFreeGame(text)
++                    // Let the sheet finish closing first: an alert shown while it dismisses is dropped.
++                    try? await Task.sleep(for: .milliseconds(500))
++                    freeResult = answer
++                    addingFree = false
++                }
++            }
++        }
++        .alert(L("Add a Free Game"), isPresented: Binding(get: { askingFree && !Self.freeSheet }, set: { askingFree = $0 })) {
+             TextField(L("App ID or store link"), text: $freeText)
+                 .textInputAutocapitalization(.never)
+                 .autocorrectionDisabled()
+@@ -781,6 +801,42 @@
+     }
+ }
+ 
++/// Add a Free Game's question: Apple's form in a medium sheet. The field sits in a grouped row with
++/// the explanation under it; Cancel and Add are in the navigation bar, so nothing lines up by hand.
++struct FreeGameSheet: View {
++    @Binding var text: String
++    let add: (String) -> Void
++    @Environment(\.dismiss) private var dismiss
++    @FocusState private var focused: Bool
++    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
++    var body: some View {
++        NavigationStack {
++            Form {
++                Section {
++                    TextField(L("App ID or store link"), text: $text)
++                        .textInputAutocapitalization(.never)
++                        .autocorrectionDisabled()
++                        .keyboardType(.URL)
++                        .submitLabel(.done)
++                        .focused($focused)
++                        .onSubmit { if !trimmed.isEmpty { add(text) } }
++                } footer: {
++                    Text(L("A free-to-play Steam game you have never added, such as Team Fortress 2 (440). Steam adds it to your account."))
++                }
++            }
++            .navigationTitle(L("Add a Free Game"))
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
++                ToolbarItem(placement: .confirmationAction) { Button(L("Add")) { add(text) }.disabled(trimmed.isEmpty) }
++            }
++        }
++        .presentationDetents([.medium])
++        .padSheet()
++        .task { try? await Task.sleep(for: .milliseconds(250)); focused = true }
++    }
++}
++
+ /// The signed-out Steam section's invitation to sign in.
+ struct SteamSignInCard: View {
+     var signIn: () -> Void
