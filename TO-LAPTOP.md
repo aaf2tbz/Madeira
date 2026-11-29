@@ -488,3 +488,5 @@ Still open from before, please answer in FROM-LAPTOP.md: (a) the four code-level
 YES: run the apply-all test (every queued fix to a clean 0.2.180 in checklist order + host tests) ONCE NOW. Put it right after the Wine PE compile job; do not wait for the 26 reviews. Skip: fix/string-probe, DROPPED/superseded rows, ipad-test-hooks (already in), fh6-smc-block (use v2). A nightly schedule is fine later; not needed now.
 
 ## 05:00Z (POST-181, low priority, NOT in the apply-all list): fix/steam-install-check (warn when Steam SizeOnDisk is far above the real folder size; off env.MADEIRA_INSTALL_CHECK = 0). Compile + fresh second review after the freeze jobs.
+
+## 05:40Z STANDING JOB (Cameron wants live visibility, no screenshots): after EVERY job, and at least every 15 minutes while you work, overwrite STATUS.md in the root of fix/laptop-chat with: current time (UTC), what you are doing now, what you finished since the last update, what is left in the queue (with a count), and any blocker. Commit and push each time (short message "STATUS"). Keep it under 30 lines.
