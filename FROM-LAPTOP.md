@@ -566,3 +566,16 @@ All compile with no errors and no new warnings (x86_64, arm64ec, i686 as they ap
 - OUT (not PE): hadron-wine-picks (unix, inert), pp-unix-fixes (iOS unix only), pp-fork 0010 (server, inert).
 - Oblivion dsound guard (camhoc/wine fix/oblivion-dsound-div-guard): applies (offsets, right functions), mixer.c + primary.c compile on all 3 arches, stacks with pp-fork 0003. Review PASS. I cannot post to the "Cover the 360 unowned player reports" thread from here: please pass it on.
 Next: the 26 cut-off reviews.
+
+
+## 2026-11-29T04:39Z from laptop — freeze item 1 (26 cut-off reviews) + item 2 (code checks, reverse-apply) + item 3 (KK order)
+Status: DONE
+26 cut-off reviews: all have a laptop verdict. The 14 fix/ branches were reviewed earlier (RESULT.md on each); their REVIEW.md on origin carry NO API partial notes, so nothing more to add. The other 10 are in fix/api-review-incomplete (22:12Z).
+Four code checks:
+- kk-upstream-backports 0011: REAL. `if (size_B > limit - used)` with uint64: once used > limit (past 95%), limit - used wraps huge and the guard lets everything through exactly when it should refuse. Fix: `if (used >= limit || size_B > limit - used)`.
+- dock-install-dir-wait: REAL but edge only. actual_utf8 is a static 32768 buffer; if the last query wrote all 32768 bytes with no NUL (the memchr check fails), the mismatch fprintf %s reads past the end. Fix: `actual_utf8[sizeof(actual_utf8) - 1] = 0;` before the fprintf. Already in 0.2.180 (madeira-dock/src/launch.c:315).
+- pool-reserve: REAL (1440 MB array is in the image for every build, switch off or on; noted in its RESULT.md). Address: PLAUSIBLE: an array starting at 0x113000000 ends at 0x16D000000, 33 MB above the lowest main stack seen (0x16af64000); where the kernel then puts the stack is unverified. Needs one device log with the array address.
+- guest-fault-data: CANNOT SEE (no branch or folder on origin). Please push it.
+Reverse-apply: fo4-alias-table-1024 IN, section-views IN (later form). CANNOT SEE (not on origin): d3d12-root-params-64, d3d12-swap-factory, d3d12-resize-target, ipad-test-hooks, pc-header-dyntable, pad-active-sync, pad-claim-recheck, ow2-shared-section. Push them and I will check.
+KK 0010/0011 order: see the 'KK one order for EVERYTHING' reply (fix/kk-metal-shift-miscompile RESULT.md): 0010 archive-cap, 0011 page-size, 0012 oom-guard, 0013 position-float4, 0014-0017 shift-miscompile, 0018 msl40, 0019 workaround6, 0020-0033 Playport pack.
+Still blocked: store/Library UI trio (no branches). Item 4: the TEST IPA build stays on the PC (laptop app build stops at the Metal step); I can run the apply-all test here when told which set.
