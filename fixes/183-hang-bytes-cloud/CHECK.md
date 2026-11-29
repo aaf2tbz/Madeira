@@ -1,0 +1,2 @@
+Two 183 feature picks. (1) hang-dump-code-bytes: ntdll-unix server_ios.c, ml876 [thread-sample] gains code=<24 bytes>, off MADEIRA_TS_CODE_BYTES=0; patch -p1 on 0.2.180. (2) steam-cloud-pattern-siblings: SteamCloud.swift + SwiftSteam/Library/SteamAppInfo.swift, "*.*" matches extensionless files, ufs siblings uploaded, off env.MADEIRA_CLOUD_PATTERN_FIX = 0; git apply on 0.2.181 app source (laptop has 0.2.180: report misses).
+Laptop: apply, typecheck the Swift (xtool), second review, RESULT.md. Server_ios.c cannot be compiled on the laptop: read it carefully.
