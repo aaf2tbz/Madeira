@@ -15,3 +15,8 @@ Review: PASS WITH NOTES
 Apply AFTER library-select.diff (patch -p1 from the Madeira root). Fixes note 1: a Library delete no longer leaves Storage's saved "Also delete the program's folder" on. LibrarySelect keeps the value it had before the Library delete and puts it back when the removal ends (storage.running true -> false, after deleteNow has read it) or when the sheet is cancelled. Same ordering the existing onDismiss already relies on (Delete dismisses, then deleteNow on the next main-queue turn sets running before onDismiss). Typecheck: see below.
 
 Typecheck (2026-11-29T05:50Z): whole app on 0.2.180 with delphi-x87, unity-vdcfg, quit-force-2, the store trio, library-select.fix2, steam-pin-client and dock-client-reseed rev 2: only the Squeeze baseline error.
+
+
+## Host test follow-ups (2026-11-29T05:56Z, laptop)
+The apply-all test showed these tests going stale with this fix (they assert the old text or copy code without the new symbol). Test-only patches, `patch -p1` from the Madeira root, each passes (exit 0) on the apply-all tree: tests-check-new-look.patch. App code unchanged.
+Side note: in Select mode a pinch can still mark a game (the pinch guard only covers opening one). Minor.
