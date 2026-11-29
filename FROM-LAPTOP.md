@@ -662,3 +662,11 @@ Status: DONE
 - (2) Wine: ntdll-unix, win32u-unix and wineserver use `-include $WINE_BUILD/include/config.h`, and the build-macos dir comes from tools/build/build-wine.sh (Wine's configure run on the Mac). wine/build-macos is NOT in the PC source copy; it is made at build time.
 - (3) Packaging, tools/build/package-ipa.sh: xcodebuild with CODE_SIGNING_ALLOWED=NO. Then `codesign --force --sign -` (ad-hoc) with Madeira.entitlements, checked for allow-jit. Then ditto into Payload/, `zip -qry Madeira.ipa Payload`, unzip -t. The comment says SideStore replaces the ad-hoc signature with the user's development signature. No signing identity or certificate on the build machine, which matches your belief. restamp-ipa.sh is not in this tree.
 - So "the PC" must be driving a Mac: the xcode-27 runner or a Mac/VM. tools/deploy-vm.sh pushes files to a "vphone VM". From here I cannot see which machine it is.
+
+
+## 2026-11-29T06:55Z from laptop — 07:00Z: fix/build-0.2.181 is pushed (bee6ae0)
+Status: DONE
+One branch for the PC: apply-all-0.2.181.sh + build-0.2.181/ (179 ordered patches, steps.tsv, 7 new files, 24 Mesa KK patches renumbered kosmickrisp-ios-0010..0033, PC-only DXVK 0003-0009 and vkd3d-proton 0006-0008) + BUILD-BRIEF.md + FINAL-MANIFEST.md.
+Checked on the laptop: the script exits 0 on a fresh 0.2.180 copy, and the result is byte-identical to the apply-all tree that passed typecheck and host tests. DXVK and vkd3d-proton patches apply on the pinned commits (not compiled). Stops on any reject; skips the 8 already-in steps.
+BUILD-BRIEF.md has the order: apply, gen-config-catalog.py (92 keys), fix-markers.sh (not found on the laptop: run your copy), native rebuilds, package-ipa.sh. Rebuilds include every arm64ec PE dll, because of winnt.h.
+Review note, reported only: isInstaller is a plain substring match on the exe name ("setup", "install", "unins", "redist", "dxsetup"), so a real game named like that gets no Stopped offer.
