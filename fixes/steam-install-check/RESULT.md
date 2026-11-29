@@ -15,3 +15,16 @@ Checked: SteamInstallFiles.sizeOnDisk exists, MadeiraDock game.library is drive-
 4. Logical file sizes vs SizeOnDisk: fine for the 70 % / 1 GB threshold.
 
 Off: env.MADEIRA_INSTALL_CHECK = 0 (walk not run). Not run on a device.
+
+
+## -2 (2026-11-29T21:21Z, laptop; for build 182, base 0.2.181): steam-install-check-2.patch
+- The folder walk now runs in Task.detached; Play continues by itself when it finishes. Each game is checked once per app run, whatever the answer. A second Play during the walk is ignored and logged.
+- A walk that gives up (2 s / 300,000 entries) is logged as `[install-check] app=N not checked: ...` and is not repeated.
+- A missing or empty common/<installdir> now counts as 0 found, so it warns. An unreadable folder gives "not checked".
+- The doc comments are on the right declarations.
+- Swift typecheck: 0 new errors.
+- Independent review: PASS WITH NOTES.
+  - The first checked Play logs one extra "did not start" LogRuns entry, because launchLibraryEntry runs twice.
+  - Unreadable subfolders and symlinked files can undercount.
+  - The 2 s cap is checked between entries.
+  - Needs a ConfigCatalog regen (env.MADEIRA_INSTALL_CHECK).
