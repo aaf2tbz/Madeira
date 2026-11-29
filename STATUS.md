@@ -1,13 +1,14 @@
-# Laptop status, 2026-11-29T08:35Z (UTC)
+# Laptop status, 2026-11-29T08:39Z (UTC)
 
-Now: 07:40Z fix: replaying all 179 steps with a strict (fuzz 0) reverse check before each, to find every duplicate like sigbus-diag / token-secattr-empty.
+Now: Idle. fix/build-0.2.181 fixed (65d0695): strict apply (fuzz 0 + reverse check), 2 duplicates removed, 177 steps verified.
 
 Finished since last update:
+- sigbus-diag ntdll and token-secattr-empty moved to already-in
+- every other step re-checked with a strict reverse dry-run: no other duplicates
+- dsound 0003 and unity-vdcfg refreshed to apply at fuzz 0
+- apply-all-0.2.181.sh and applyall.py made strict
 
-Left in the queue (4):
-- strict replay of 179 steps
-- fix steps.tsv / already-in.tsv
-- apply script: --fuzz=0 + reverse check per step
-- re-verify and push fix/build-0.2.181
+Left in the queue (1):
+- PC: pull fix/build-0.2.181 again (65d0695) and rerun the script on a fresh 0.2.180
 
 Blocker: none
