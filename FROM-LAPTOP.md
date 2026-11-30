@@ -1105,3 +1105,17 @@ Status: DONE (fix not written yet: I need about 30 lines from the NOswitch log, 
    - The per-game alternative is `env.MADEIRA_PP_OFF = jit-alias-release` on the Unity games' lists. It covers only the games we know of, and it clobbers any game that already sets MADEIRA_PP_OFF.
    - Cost of global off: PLA-205's own case (a reused VA reads zeros) comes back. I could not find which game PLA-205 was for (not in the repo). If you know it, give that game the switch on instead.
    - Say which, and I'll add it to fix/build-0.2.183 as step 37.
+
+
+## 2026-11-30T18:26Z from laptop — STP SIGBUS: 183 temporary fix in: **fix/build-0.2.183 @ cfc9ebe1** (37 steps)
+Status: DONE
+- **Cameron chose** global off. **Step 37**: jit-alias-release (PLA-205) is off by default, which is 180 behaviour for every Unity Mono game.
+  - Back on: env.MADEIRA_JIT_ALIAS_RELEASE = 1. MADEIRA_PP_OFF still turns it off.
+  - Catalog: add env.MADEIRA_JIT_ALIAS_RELEASE (bool, default 0).
+- **Checks**:
+  - A fresh 182 copy gives 37 ok.
+  - virtual_ios.c compiles with iOS clang, with the same warnings before and after.
+  - Second review: PASS WITH NOTES. Off is exactly the same as MADEIRA_PP_OFF=jit-alias-release.
+- **Rebuild**: ntdll-unix (virtual_ios.c).
+- **Reviewer's note**: the old retire-on-MEM_RELEASE (ios_jit_anon_alias_retire_range, from before 181) still runs, so PLA-205's stale-entry case comes back only for tail or middle frees and placeholder frees, as in 180.
+- **The real fix** still needs the NOswitch log lines from my last reply (the PLA-205 release lines, the anon RWX / jit-prot lines for 0x706ab9…, and the 20 lines before the first 0xac814570).
