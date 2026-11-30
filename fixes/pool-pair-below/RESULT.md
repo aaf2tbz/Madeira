@@ -36,3 +36,29 @@ A helper such as `ios_jit_rx_in_pool(a)` that also excludes the hole (the native
 ## Swift notes
 - Opt-in and scoped (pool-split + windowHeld + no pair above + pairBelowOn). gapMayHoldWindow defaults to false.
 - The fallback comment "A alone is as large as the single run" is only true when the largest run is the one below the window (true for Requiem, not in general).
+
+
+## 2026-11-30T04:31Z: re-review WITH pool-pair-below-native.patch — **WHOLE-BUILD ITEM (FEX rebuild, ntdll-unix rebuild)**
+
+**Verdict: FAIL as sent → PASS WITH NOTES with the laptop's follow-up.** Ship **pool-pair-below-native-182.patch** instead of pool-pair-below-native.patch.
+
+- **Apply**: pool-pair-below.patch, pool-pair-below-catalog.patch: OK on 182. pool-pair-below-native.patch: 7 of 8 hunks OK. Hunk 8 (signal_arm64_ios.c in_pool_rx at ~7022) FAILS on 182: its context line is from 0.2.180 (`fa >= 0x7C00000000ULL`; 181 has `ios_in_fex_arena( fa )`). It is rebased by hand in -182.
+- **Tests**: check-pool-pair-below.py PASS; check-pool-pair-below-native.py PASS (after the hunk 8 fix).
+- **Builds**, with both patches on 182, which already has halo step 05 and atomic-byte step 06:
+  - FEX ARM64EC (libarm64ecfex.dll) and WOW64 (libwow64fex.dll): both link, 0 errors, no warnings in Arm64.cpp.
+  - ntdll-unix virtual_ios.c, signal_arm64_ios.c, server_ios.c: iOS clang syntax compile, warning sets identical to 182, 0 errors.
+- **Segment size**: ntdll-unix objects virtual_ios/signal_arm64_ios/server_ios: __bss/__data/__common/__thread_bss identical before and after (+0). FEX: function-local `static uint64_t HoleOff[2], HoleEnd[2]` = +32 bytes .bss in FEXCore. No static arrays added.
+- **Second review, round 1** (on native.patch): FAIL. It found five sites still using the plain [rx, rx+size) test:
+  - **dangerous**: signal_arm64_ios.c [ec-bounce-pool] NtContinue/set-context resume (~9380): a resume to game.exe+X skipped the emulation bounce, so x64 bytes ran natively.
+  - **dangerous**: the SIGBUS store fallback (~16276): raw store into the hole's PROT_NONE RW alias.
+  - ios_store_split_crossing (~3439): a page-crossing store into the exe was refused.
+  - the x18 trampoline (~11704) and the subfloor skip (~14208).
+- **Laptop follow-up (in -182)**:
+  - Those five, plus round 2's three: the SIGBUS virtual_handle_fault repair gate (~16371; exe guard/write-watch faults were excluded from repair), and the ml1276/ml1283 Mach-path split-store emulators (~6102, ~6194).
+  - All use ios_jit_rx_in_pool. Unused size locals were removed.
+- **Second review, round 2** (fresh reviewer, on the first five): PASS WITH NOTES. Each change is correct, and with no hole or only the default stack hole behaviour is unchanged, except that stack/placeholder addresses no longer get the PROT_NONE alias (strictly better).
+  - Remaining plain range tests (signal_arm64_ios.c 1215, 7596, 9305, 9525, 10228, 12326, 12335, 16147, 16470; server_ios.c 1875, 3771; virtual_ios.c 40596; FEX Core.cpp 2397) were classified log/guard-only or "ours" checks.
+  - 9305/9525 dereference a pc in the top half of the span (a pre-existing risk).
+  - The last three fixes (6102/6194/16371) are the same pattern as reviewed ones, but have not had their own independent pass.
+- **Default-case note (affects every game)**: pool-split is on by default, so WINE_IOS_JIT_HOLE (the main stack plus placeholders) is often set. With this patch, faults at those addresses stop being redirected into the PROT_NONE alias. The reviewer judged that a fix, not a risk. It still makes the native patch a whole-build change for everyone, not just opt-in.
+- FEX learns the hole from WINE_IOS_JIT_HOLE/HOLE2 (ContentView.swift:3700, inherited by children). FEX skips ntdll's validation of those values, and `Probed = true` before the parse widens an existing first-call race slightly.
