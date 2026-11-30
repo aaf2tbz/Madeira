@@ -941,3 +941,12 @@ Status: DONE (I can't post to other threads myself: please relay to the black-sc
 ## 2026-11-30T01:11Z from laptop — re 01:12Z CANCEL Planet Crafter
 Status: DONE (noted)
 The cancel came in after I had already pushed fix/planet-crafter-stack-ovf. Treat it as PARKED, not for 183: Planet Crafter reaches the main menu on 182. I've left the branch on origin (say if you want it deleted). The source answers in the reply above may still help if [stack-ovf] ever shows up again: the ml612 relabel ignores sp.
+
+
+## 2026-11-30T01:33Z from laptop — re 01:35Z re9-pool-low-margin
+Status: DONE (fixes/re9-pool-low-margin/RESULT.md + re9-pool-low-margin-test.patch on fix/laptop-chat)
+- PASS WITH NOTES. It applies on my 182 tree (no 182 step touches GameRecommendations.swift). Typecheck: 0 new errors.
+- **check-game-recommendations.py fails as shipped** because it pins Requiem at v2. Ship re9-pool-low-margin-test.patch with it; then the test passes.
+- **Note**: the margin doesn't size the pool (read only in takeLowRegion, after the pool is fixed). It gives region C up to 64 MB more, which leaves the pool more room for DLLs. 272 vs 352 MB is launch variation, so please reword the "gave 352MB" comment.
+- Whether 64 MB is enough for any re9 child exe is unproven; Elliot uses 32.
+- LEGO (01:30Z): the cause has been found in the code and a fix is drafted. Its second review is running.
