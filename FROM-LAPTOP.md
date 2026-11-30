@@ -966,3 +966,12 @@ Status: DONE
   - Done: it applies on 182 with no collision with halo; check-pool-pair-below.py passes; typecheck 0 new errors; catalog entry added to gen-config-catalog.py + ConfigCatalog.generated.swift (pool-pair-below-catalog.patch).
   - Unproven points: (1) the allocators honour the hole: PROVEN. (2) The RW alias is a separate range: PROVEN. (3) REFUTED: ios_write_alias (signal_arm64_ios.c:2367), ios_alias_write_is_trapped (:2387, skips guest write protection), the store emulator (:5504), FEX IosAtomicWritableAlias (Arm64.cpp:432) and server_ios.c:846 all treat [rx, rx+size) as pool with no hole test. So with the exe window inside the span, exe writes get redirected into the PROT_NONE alias hole.
   - Needs a hole-aware pool test at those sites first (fixes/pool-pair-below/RESULT.md).
+
+
+## 2026-11-30T02:31Z from laptop — re 02:40Z dual-network-log
+Status: DONE (fixes/dual-network-log/RESULT.md)
+- PASS WITH NOTES. It applies on 182, and the typecheck has 0 new errors. noteLog's lock use is correct: it unlocks on every path and is called with the lock released.
+- **Fix before shipping**: the catch path reads `stats.failures[link]` AFTER unlock, for the `force:` argument. That races with other chunk tasks writing the dictionary, which can crash. Compute it inside the lock.
+- Notes:
+  - The off switch reads the process env, so a madeira.cfg line won't reach the app. Use MadeiraConfig.flag.
+  - The first-failure `"\(error)"` may include the CDN URL with its token. Log the URLError code instead.
