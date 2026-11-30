@@ -1,0 +1,65 @@
+diff --git a/app/Madeira/ExternalDrives.swift b/app/Madeira/ExternalDrives.swift
+index b949a8ad..296e9b30 100644
+--- a/app/Madeira/ExternalDrives.swift
++++ b/app/Madeira/ExternalDrives.swift
+@@ -85,14 +85,23 @@ final class ExternalDrives: ObservableObject {
+         if let loadFailure { throw loadFailure }
+         try Self.validate(list)
+         try JSONEncoder().encode(list).write(to: Self.store, options: .atomic)
+-        folders = list
++        onMain { self.folders = list }
++    }
++
++    /// 183 review fix (external-launch-async): mountAll and add now run on their own threads, and SwiftUI must see
++    /// @Published changes on the main thread. Runs `f` there (at once when already on it). Never called with
++    /// openGate held by the main thread: with the switch on, the main thread never takes openGate.
++    private func onMain(_ f: () -> Void) {
++        if Thread.isMainThread { f() } else { DispatchQueue.main.sync(execute: f) }
+     }
+ 
+     private func publishOpened() {
+-        let next = Dictionary(uniqueKeysWithValues: folders.compactMap { folder in
+-            mounted[folder.id].map { (folder.name, (root: $0, identity: folder.libraryID)) }
+-        })
+-        Self.lock.lock(); Self.opened = next; Self.verifiedAt = [:]; Self.lock.unlock()
++        onMain {
++            let next = Dictionary(uniqueKeysWithValues: self.folders.compactMap { folder in
++                self.mounted[folder.id].map { (folder.name, (root: $0, identity: folder.libraryID)) }
++            })
++            Self.lock.lock(); Self.opened = next; Self.verifiedAt = [:]; Self.lock.unlock()
++        }
+     }
+ 
+     static func externalRoot(for relative: String, cached: Bool = false) throws -> (root: URL, identity: String?)? {
+@@ -188,7 +197,7 @@ final class ExternalDrives: ObservableObject {
+             let folder = folders[i]
+             LogStore.shared.log("[external] \(folder.name): checking")         // external-mount-wait: before validateRoot of an already-open drive
+             if let root = mounted[folder.id], (try? Self.validateRoot(root, identity: folder.libraryID)) != nil { continue }
+-            mounted.removeValue(forKey: folder.id)?.stopAccessingSecurityScopedResource()
++            onMain { self.mounted.removeValue(forKey: folder.id)?.stopAccessingSecurityScopedResource() }
+             LogStore.shared.log("[external] \(folder.name): opening")          // external-mount-wait: shows where a stuck open stops
+             do {
+                 var stale = false
+@@ -198,7 +207,7 @@ final class ExternalDrives: ObservableObject {
+                     try Self.validateRoot(url, identity: folder.libraryID)
+                     try link(folder, to: url, owned: true)
+                     if stale { next[i].bookmark = try url.bookmarkData() }
+-                    mounted[folder.id] = url
++                    onMain { self.mounted[folder.id] = url }
+                     LogStore.shared.log("[external] \(folder.name): opened")
+                 } catch { url.stopAccessingSecurityScopedResource(); throw error }
+             } catch {
+@@ -523,11 +532,11 @@ final class ExternalDrives: ObservableObject {
+             try Self.validate(folders + [folder])
+             try link(folder, to: url, owned: false)
+             do { try save(folders + [folder]) } catch { unlink(folder); throw error }
+-            mounted[folder.id] = url
++            onMain { self.mounted[folder.id] = url }
+         } catch { url.stopAccessingSecurityScopedResource(); throw error }
+         publishOpened()
+         // The two-level search (off the main thread) decides, when it ends, whether this folder gets a "no Steam games" note.
+-        if Self.deepSearchOn { notePending.insert(folder.id) }
++        if Self.deepSearchOn { onMain { _ = self.notePending.insert(folder.id) } }
+         refreshSteam()
+         LogStore.shared.log("[external] added \(letter.uppercased()): \(name) -> \(url.path)")
+     }

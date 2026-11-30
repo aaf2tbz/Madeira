@@ -1,0 +1,25 @@
+diff --git a/app/Madeira/GameRecommendationsApply.swift b/app/Madeira/GameRecommendationsApply.swift
+index 4f42325c..c6d5c147 100644
+--- a/app/Madeira/GameRecommendationsApply.swift
++++ b/app/Madeira/GameRecommendationsApply.swift
+@@ -122,8 +122,9 @@ extension GameRecommendations {
+         let text = file.text
+         let values = GameProfile.parse(text)
+         guard values["pool-low"] == "1", values["env.MADEIRA_X64_IMAGE_NOCOPY"] == "1" else { return }
++        // 183 review fix: spaces, tabs and a CRLF line end all count, so a line written by hand is matched too.
+         var lines = text.components(separatedBy: "\n").filter {
+-            $0.replacingOccurrences(of: " ", with: "") != "env.MADEIRA_X64_IMAGE_NOCOPY=1"
++            $0.filter { !$0.isWhitespace } != "env.MADEIRA_X64_IMAGE_NOCOPY=1"
+         }
+         if values["env.MADEIRA_JIT_POOL_AUTO"] == nil {
+             while lines.last == "" { lines.removeLast() }
+@@ -131,7 +132,8 @@ extension GameRecommendations {
+         }
+         let out = lines.joined(separator: "\n")
+         file.text = out
+-        guard file.text.contains("MADEIRA_X64_IMAGE_NOCOPY") == false else {
++        // 183 review fix: check the parsed value, not the text, so a comment that names the key is no false error.
++        guard GameProfile.parse(file.text)["env.MADEIRA_X64_IMAGE_NOCOPY"] != "1" else {
+             LogStore.shared.log("[strip-nocopy] \(title): could not rewrite its config", level: .error)
+             return
+         }

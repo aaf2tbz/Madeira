@@ -1,0 +1,48 @@
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index 52e4e81b..73e9effe 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -2501,9 +2501,10 @@ extension GameRecommendations {
+     /// MADEIRA_CEF_PA_EXES gives it Social Club's layout-2 PartitionAlloc/V8 room (MADEIRA_SC_PA_POOLS = 2), and
+     /// MADEIRA_CEF_CMDLINE lets CEF read the --single-process switch MADEIRA_CHILD_ARGS adds, since the
+     /// 512 GB address space holds one Chromium, not its gpu/utility/renderer children. Version 1 was ported on
+-    /// 2026-10-26 from a community list and stopped in chrome_elf.dll.
++    /// 2026-10-26 from a community list and stopped in chrome_elf.dll. Version 3 (2026-11-30) adds -gfx dx11: on
++    /// 0.2.182 the launcher once started the game with -gfx vk, which aborts (no fillModeNonSolid). Not device-tested.
+     static let beamngDrive = GameRecommendation(
+-        id: "beamng-drive", title: "BeamNG.drive", version: 2,
++        id: "beamng-drive", title: "BeamNG.drive", version: 3,
+         config: """
+         # Madeira's recommended settings for BeamNG.drive.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+@@ -2514,7 +2515,7 @@ extension GameRecommendations {
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         env.MADEIRA_SC_PA_POOLS = 2
+         env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe
+-        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
++        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe -gfx dx11 --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
+         env.MADEIRA_CEF_CMDLINE = 1
+         # The defaults this list was tested with (upstream's differ).
+         env.MADEIRA_FREE_DELAY_MS = 2000
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index 06a4422a..99051887 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -502,7 +502,7 @@ assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches
+ # variant or app-side switches, and no MADEIRA_SPAWN_SWAP (its engine code is not in this tree).
+ for ident in MERGED:
+     p = presets[ident]
+-    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded') else 1), ident
++    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem', 'beamng-drive') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded') else 1), ident
+     assert not any(line.startswith(('env.MADEIRA_WINTYPES', 'env.MADEIRA_OPTIN_DLLS', 'env.MADEIRA_D3D8 ',
+                                     'env.MADEIRA_STEAM_IDENTITY', 'env.MADEIRA_MFC_DOCK', 'pool-split-retry'))
+                    for line in p['lines']), (ident, p['lines'])
+@@ -519,7 +519,7 @@ assert ('        case "redprelauncher.exe":\n' in lists_src
+         and 'return fileExists(folder + "\\\\bin\\\\x64\\\\Cyberpunk2077.exe") ? cyberpunk2077 : nil\n' in lists_src)
+ assert presets['beamng-drive']['tested'][-4:] == [
+     'env.MADEIRA_SC_PA_POOLS = 2', 'env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe',
+-    'env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless '
++    'env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe -gfx dx11 --single-process --js-flags=--jitless '
+     '--disable-features=PartitionAllocBackupRefPtr', 'env.MADEIRA_CEF_CMDLINE = 1'], presets['beamng-drive']['lines']
+ print('PASS: RDR2 (Steam) is the owner\'s 463 list plus the 466, 467, 470, 472, 475, 476, 480 and 514 test lines (v10), line for line with its switches (720 lines of this screen), and outside Steam the same without the Dock lines, with the ec-hook reporter off (v1); GTA V Enhanced keeps its tested lines (the v2 stamped orphan-lock line is the default now, ml-er9) and, from Steam, the VC++ engine block (v3), GoW its tested lines; Horizon Zero Dawn has build 491\'s proven list plus build 494\'s frame-rate switches (v16), GoT the owner\'s build 515 list (v3); every other game and the Desktop the standard list (v3)')
+ 

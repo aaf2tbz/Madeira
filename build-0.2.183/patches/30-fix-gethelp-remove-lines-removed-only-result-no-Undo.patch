@@ -1,0 +1,56 @@
+diff --git a/app/Madeira/AutoTune.swift b/app/Madeira/AutoTune.swift
+index 3b1492a8..8a308849 100644
+--- a/app/Madeira/AutoTune.swift
++++ b/app/Madeira/AutoTune.swift
+@@ -176,7 +176,7 @@ enum AutoTune {
+         case .added:
+             s.trial = .init(rule: rule.id, appliedAt: Date())
+             LogStore.shared.log("[auto-tune] trying \(rule.id) for \(title) at the next start")
+-        case .already, .failed:
++        case .already, .failed, .removed:
+             s.tried.append(rule.id)
+             LogStore.shared.log("[auto-tune] \(rule.id) for \(title): nothing was added", level: .error)
+         }
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+index b3378575..3bbea405 100644
+--- a/app/Madeira/GetHelpView.swift
++++ b/app/Madeira/GetHelpView.swift
+@@ -277,7 +277,11 @@ enum GetHelp {
+         else { try? FileManager.default.removeItem(at: url) }
+     }
+ 
+-    enum Applied { case added(Int), already, failed }
++    /// removed(n): only lines were taken out (get-help-remove); Undo cannot bring them back, so no Undo is offered.
++    enum Applied { case added(Int), removed(Int), already, failed
++        /// added or removed: the game's config changed (fix-check asks after the next play).
++        var changedConfig: Bool { switch self { case .added, .removed: return true; default: return false } }
++    }
+ 
+     /// (get-help-remove) Takes the lines out of the game's own config (never madeira.cfg). Returns how many lines went;
+     /// 0 when none matched or the config could not be written. Undo Get Help does not bring them back: the comment
+@@ -1888,6 +1892,9 @@ struct GetHelpSheet: View {
+                 }
+             }
+             .font(.subheadline)
++        case .removed(let n)?:
++            Label(String(format: L("Removed %d line(s) from %@ (Undo cannot bring them back: see the comment rows)"), n, target.title),
++                  systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+         case .already?:
+             Label("This game already has these settings.", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+         case .failed?:
+@@ -2086,11 +2093,12 @@ struct GetHelpSheet: View {
+         if case .answer(let answer) = phase { gone = GetHelp.removeLines(removals(answer), windowsPath: windowsPath, title: target.title) }
+         var result = GetHelp.apply(lines, steamStarts: program?.program, steamApp: entry?.steamAppID,
+                                    windowsPath: windowsPath, title: target.title)
+-        // The removal worked even when there was nothing to add (or the add failed): count it.
+-        if gone > 0 { switch result { case .already, .failed: result = .added(gone); default: break } }
++        // 183 review fix: a removal with nothing added is reported as .removed, not .added: "Undo" would not bring
++        // the removed lines back, and would reverse an older, unrelated Get Help record instead.
++        if gone > 0 { switch result { case .already, .failed: result = .removed(gone); default: break } }
+         applied = result
+         // (fix-check) Ask after the next play whether it worked.
+-        if case .added = result, case .answer(let answer) = phase, let id = answer.request_id {
++        if result.changedConfig, case .answer(let answer) = phase, let id = answer.request_id {
+             GetHelp.watchFix(requestID: id, windowsPath: windowsPath, title: target.title)
+         }
+         return result

@@ -1,0 +1,123 @@
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index 8a1989ce..50f55871 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -1415,8 +1415,13 @@ enum GameRecommendations {
+     /// process needs MADEIRA_SC_PA_POOLS = 2 and MADEIRA_CEF_PA_EXES = its exe. Version 3 had dropped
+     /// the pool layout for the 32-bit client; the 64-bit one is a Chromium host like BeamNG's. Unproven
+     /// until a device run: delete both lines to go back to version 6.
++    /// Version 8 (log 0.2.182, 2026-11-30, LEGO Star Wars TCS from inside Big Picture): with layout 2 the 32-bit
++    /// band fits two 4 GB slots and the session holds one placeholder; band pressure (ml2030) handed it back to the
++    /// kernel after two SteamService.exe runs, a 16 KB mapping took its base, and every later 32-bit program
++    /// (the game, SteamService.exe) failed 'guest-window-reserve' (0x54F). MADEIRA_WOW_PLACEHOLDER_KEEP = 1 keeps
++    /// the last idle placeholder for this session only; the same game from the Library is unchanged.
+     static let steamBigPicture = GameRecommendation(
+-        id: "steam-big-picture", title: "Steam Big Picture", version: 7,
++        id: "steam-big-picture", title: "Steam Big Picture", version: 8,
+         config: """
+         # Madeira's recommended settings for Steam Big Picture.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+@@ -1435,6 +1440,7 @@ enum GameRecommendations {
+         env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1
+         env.MADEIRA_SC_PA_POOLS = 2
+         env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe
++        env.MADEIRA_WOW_PLACEHOLDER_KEEP = 1
+         env.MADEIRA_CEF_VERBOSE = 0
+         env.MADEIRA_SRW_HANG_KILL_S = 40
+         env.MADEIRA_TOUCH_MOUSE = 1
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 7295e53a..68ef49e7 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -16754,13 +16754,27 @@ static unsigned long long ios_wow_band_free_bytes( mach_vm_address_t lo, mach_vm
+  * down exited windows whose threads are gone (the same reclaim a booting 32-bit
+  * process runs) and hand every unadopted placeholder back to the kernel.  A
+  * 32-bit program started after that takes a fresh slot if the band has one.
+- * MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps the placeholders. */
++ * MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps the placeholders.
++ *
++ * With MADEIRA_WOW_PLACEHOLDER_KEEP=1 (off by default; the Steam Big Picture
++ * list sets it) the LAST idle placeholder is kept. Not by default: the 2026-10-28
++ * sessions ml2030 exists for (a Dock 64-bit game holding one placeholder, a 32-bit
++ * helper's window) need that one released. Under band pressure a freed 4 GB hole is filled at once, so "a fresh
++ * slot if the band has one" never comes true: with env.MADEIRA_SC_PA_POOLS = 2
++ * the band is [0x7100000000, 0x73ffff0000), two slots, the session's one
++ * placeholder at 0x7200000000, and the PartitionAlloc pools over every spill
++ * slot. Device log (0.2.182, Steam Big Picture): two SteamService.exe runs
++ * adopted B=0x7200000000, then the slot had no placeholder and a 16 KB RW
++ * mapping at its base, and LEGO Star Wars TCS and every later SteamService.exe
++ * failed 'guest-window-reserve' 0xc0000017. */
+ void ios_wow_pressure_tick( unsigned cycle )
+ {
+     static long threshold_mb = -1;
++    static int keep_last = -1;
+     unsigned long long free_bytes;
+     ULONG_PTR floor, ceil;
+     unsigned released = 0;
++    int kept = 0;
+ 
+     if (threshold_mb < 0)
+     {
+@@ -16768,6 +16782,11 @@ void ios_wow_pressure_tick( unsigned cycle )
+         threshold_mb = (env && *env) ? strtol( env, NULL, 10 ) : 256;
+         if (threshold_mb < 0) threshold_mb = 0;
+     }
++    if (keep_last < 0)
++    {
++        const char *env = getenv( "MADEIRA_WOW_PLACEHOLDER_KEEP" );   /* 1: band pressure (ml2030) keeps the last idle 32-bit window placeholder for the next 32-bit program; unset/0 (default): every idle one is handed back, as in 0.2.181. Set by the Steam Big Picture list only. */
++        keep_last = env && env[0] == '1';
++    }
+     if (!threshold_mb || !ios_wow_placeholder_count || (cycle % 5)) return;
+ 
+     ios_wow_band( &floor, &ceil );
+@@ -16781,13 +16800,26 @@ void ios_wow_pressure_tick( unsigned cycle )
+     {
+         ULONG_PTR base = 0;
+         sigset_t sigset;
+-        unsigned i;
++        unsigned i, idle = 0;
+ 
+         pthread_mutex_lock( &ios_wow_mutex );
++        for (i = 0; i < ios_wow_placeholder_count; i++)
++            if (!ios_wow_placeholders[i].adopted && !ios_wow_slot_at_base( ios_wow_placeholders[i].base )) idle++;
+         for (i = 0; i < ios_wow_placeholder_count; i++)
+         {
+             if (ios_wow_placeholders[i].adopted || ios_wow_slot_at_base( ios_wow_placeholders[i].base ))
+                 continue;
++            if (keep_last && idle == 1)
++            {
++                static unsigned kept_said;
++                if (kept_said++ < 4)
++                    dprintf( 2, "[wow-window] ml2030 band free %llu MB (under %ld MB): kept the last idle placeholder "
++                                "B=%p..%p for the next 32-bit program (MADEIRA_WOW_PLACEHOLDER_KEEP=1)\n",
++                             free_bytes >> 20, threshold_mb, (void *)ios_wow_placeholders[i].base,
++                             (void *)(ios_wow_placeholders[i].base + IOS_WOW_WINDOW_SIZE) );
++                kept = 1;
++                break;
++            }
+             base = ios_wow_placeholders[i].base;
+             ios_wow_placeholders[i] = ios_wow_placeholders[--ios_wow_placeholder_count];
+             memset( &ios_wow_placeholders[ios_wow_placeholder_count], 0, sizeof(ios_wow_placeholders[0]) );
+@@ -16806,7 +16838,7 @@ void ios_wow_pressure_tick( unsigned cycle )
+                     "handed back to the kernel (MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps it)\n",
+                  free_bytes >> 20, threshold_mb, (void *)base, (void *)(base + IOS_WOW_WINDOW_SIZE) );
+     }
+-    if (!released)
++    if (!released && !kept)
+     {
+         static unsigned said;
+         if (said++ < 4)
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index 61c54ee7..c67e5a04 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -149,7 +149,8 @@ assert 'if bigPicture == true { Self.writeBigPictureBatch() }' in library \
+ # (version 4's MADEIRA_JITLESS = 0 froze the UI: every store to its pool-aliased code space was emulated).
+ bp = presets['steam-big-picture']
+ # big-picture-64bit (version 7): Valve's client is 64-bit now; its web helper is a Chromium host and gets layout 2.
+-assert bp['version'] == 7 and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
++# lego-bp-wow-window (version 8): the session keeps its last idle 32-bit window placeholder.
++assert bp['version'] == 8 and 'env.MADEIRA_WOW_PLACEHOLDER_KEEP = 1' in bp['lines'] and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
+     and not any(l.startswith('env.MADEIRA_JITLESS') for l in bp['lines']) and 'env.MADEIRA_CEF_VERBOSE = 0' in bp['lines'] \
+     and 'env.MADEIRA_SC_PA_POOLS = 2' in bp['lines'] and 'env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe' in bp['lines'], bp
+ # ml2230: Big Picture's libraryfolders.vdf (config/ and steamapps/) gets Madeira's Steam library and the drives'

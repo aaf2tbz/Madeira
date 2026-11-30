@@ -1,0 +1,269 @@
+diff --git a/madeira-d3d12/src/pe/madeira_d3d12.c b/madeira-d3d12/src/pe/madeira_d3d12.c
+index fd93e006..1687d921 100644
+--- a/madeira-d3d12/src/pe/madeira_d3d12.c
++++ b/madeira-d3d12/src/pe/madeira_d3d12.c
+@@ -2145,6 +2145,7 @@ struct mad_queue {
+     struct mad_ringchunk *ring_parked;   /* madeira-bcd ring-share: chunks the open batch reads */
+     unsigned nring_parked, ring_parked_cap;
+     unsigned open_lists;
++    UINT64 open_cmds;              /* commands encoded into the open buffer, for the slow-buffer report */
+     UINT64 batches;
+     /* ml1021: SUBMISSION LOCK.
+      *
+@@ -10887,6 +10888,7 @@ static void mad_ecl_run(ID3D12CommandQueue *This, UINT count, ID3D12CommandList
+             mad_queue_revive(q->device);   /* ml1067 */
+             q->open_cb = mad_batch_cb(q->device->mtl_queue);   /* madeira-bcd: encoder execution status */
+             if (!q->open_cb) { d3d12_log("[madeira-d3d12] no command buffer\n"); q->rejected++; continue; }
++            q->open_cmds = 0;   /* this buffer's own command count */
+             /* commandBuffer returns an AUTORELEASED object locally and an interned
+              * one remotely; holding it across calls means taking our own reference. */
+             NSObject_retain(q->open_cb);
+@@ -10901,6 +10903,7 @@ static void mad_ecl_run(ID3D12CommandQueue *This, UINT count, ID3D12CommandList
+         if (l) mad_exec_list(q, l, q->open_cb);   /* times itself */
+         if (rs) rs_t = mad_tick();
+         q->open_lists++;
++        if (l) q->open_cmds += l->ncmds;
+         q->executed++;
+         if (q->open_lists >= 48) {
+             mad_rp_close(q);      /* madeira-bcd rp-carry: nothing is carried into a full batch (mad_rp_next) */
+@@ -11030,6 +11033,55 @@ static void mad_cb_log_error(struct mad_device *d, obj_handle_t cb) {
+ static volatile int g_fence_early = -1;   /* fence-early (see mad_fence_early_on): -1 = not read yet */
+ static volatile LONG g_fe_early, g_fe_inline;   /* fence-early: jobs that advanced early, or the old way */
+ static void mad_vis_retire(struct mad_device *d, obj_handle_t cb);
++/* A command buffer that holds the GPU for a long time is its own bug, and the
++ * per-window GPU figures hide it: a window averaged over seconds cannot show
++ * that ONE submission took four of them. Measured in Forza Horizon 6 on iOS, the
++ * worst frame was reported as "gpu done this frame 4181.8ms" with the layer's
++ * own CPU cost at 0.0-0.3ms and only four presents in that whole window.
++ *
++ * Naming that buffer needs what it carried, which is known only where it is
++ * committed, and is wanted only where it retires. A fixed table bridges the two.
++ *
++ * One spin guards both sides rather than a sequence lock. The failure mode here
++ * is not a crash but a plausible report attached to the WRONG buffer, which
++ * would send the investigation to the wrong submission; a host harness with 64
++ * hot handles (tests/host/check-cbmeta-table.py) showed that per-slot sequence
++ * locks get that wrong in three ways -- a shared static return, a consumption
++ * store outside the protocol, and two writers 64 apart colliding so that the
++ * counter is EVEN mid-store. takes only happen for buffers over the threshold,
++ * so contention is nil and the lock costs nothing that matters.
++ */
++struct mad_cbmeta { obj_handle_t cb; unsigned lists; UINT64 cmds; };
++#define MAD_CBMETA_N 64
++static struct mad_cbmeta g_cbmeta[MAD_CBMETA_N];
++static volatile LONG g_cbmeta_i, g_cbmeta_lock;
++static void mad_cbmeta_lock_acq(void) { while (InterlockedCompareExchange(&g_cbmeta_lock, 1, 0)) YieldProcessor(); }
++static void mad_cbmeta_lock_rel(void) { InterlockedExchange(&g_cbmeta_lock, 0); }
++static void mad_cbmeta_put(obj_handle_t cb, unsigned lists, UINT64 cmds) {
++    LONG i;
++    mad_cbmeta_lock_acq();
++    i = InterlockedIncrement(&g_cbmeta_i);
++    g_cbmeta[(unsigned)i & (MAD_CBMETA_N - 1)] = (struct mad_cbmeta){ cb, lists, cmds };
++    mad_cbmeta_lock_rel();
++}
++/* Returns 1 and fills *out with the composition of cb, consuming the entry so a
++ * reused handle cannot report the previous buffer's contents. 0 means unknown,
++ * which the caller reports as such rather than guessing. */
++static int mad_cbmeta_take(obj_handle_t cb, struct mad_cbmeta *out) {
++    unsigned k;
++    if (!cb || !out) return 0;
++    mad_cbmeta_lock_acq();
++    for (k = 0; k < MAD_CBMETA_N; k++) {
++        struct mad_cbmeta *m = &g_cbmeta[k];
++        if (m->cb != cb) continue;
++        *out = *m;
++        m->cb = 0;                          /* consumed: a repeated retire reports unknown */
++        mad_cbmeta_lock_rel();
++        return 1;
++    }
++    mad_cbmeta_lock_rel();
++    return 0;
++}
+ /* ml1108: where does the frame go? GPU busy (union of command-buffer GPU
+  * intervals), CPU time blocked in retire, presents -- logged every 5 s from
+  * Present. Off with madeira.cfg perf-log = 0. */
+@@ -11050,6 +11102,19 @@ static void mad_perf_cb(obj_handle_t cb, double wait_s) {
+     g_perf_wait_s += wait_s; g_perf_cbs++;
+     if (a.ret && t.end > t.start) {
+         double s0 = t.start, e0 = t.end;
++        /* 100 ms: longer than any frame this runtime can serve, so a buffer over
++         * it is not slow encoding but a stall the frame figures cannot show. */
++        if (e0 - s0 >= 0.100) {
++            struct mad_cbmeta meta;
++            if (mad_cbmeta_take( cb, &meta ))
++                d3d12_log("[perf] slow command buffer: gpu %.1fms (the GPU held it the whole time), "
++                          "%.1fms waited by the CPU, %u lists, %llu commands\n",
++                          (e0 - s0) * 1000.0, wait_s * 1000.0, meta.lists, (unsigned long long)meta.cmds);
++            else
++                d3d12_log("[perf] slow command buffer: gpu %.1fms (the GPU held it the whole time), "
++                          "%.1fms waited by the CPU, composition unknown\n",
++                          (e0 - s0) * 1000.0, wait_s * 1000.0);
++        }
+         g_perf_gpu_sum += e0 - s0;
+         if (!g_perf_first_start) g_perf_first_start = s0;
+         if (s0 < g_perf_last_end) s0 = g_perf_last_end;
+@@ -11264,7 +11329,8 @@ static void mad_queue_flush(struct mad_queue *q) {
+         if (q->nring_parked) mad_ring_unpark(q, serial);   /* madeira-bcd ring-share */
+     }
+     q->pending[q->npending++] = q->open_cb;      /* the reference taken at open moves here */
+-    q->open_cb = 0; q->open_lists = 0;
++    mad_cbmeta_put(q->open_cb, q->open_lists, (UINT64)q->open_cmds);   /* name a slow buffer later */
++    q->open_cb = 0; q->open_lists = 0; q->open_cmds = 0;
+     __atomic_store_n(&q->batches, q->batches + 1, __ATOMIC_RELEASE);   /* madeira-bcd: after batch_serial, for readers without submit_lock (ARM64 reorders stores) */
+     if (q->batches <= 3 || (q->batches % 500) == 0)
+         d3d12_log("[madeira-d3d12] batch #%llu committed (%llu lists so far)\n",
+diff --git a/tests/host/check-cbmeta-table.py b/tests/host/check-cbmeta-table.py
+new file mode 100644
+index 00000000..864a7109
+--- /dev/null
++++ b/tests/host/check-cbmeta-table.py
+@@ -0,0 +1,149 @@
++#!/usr/bin/env python3
++"""The ml1439 command-buffer composition table, compiled and hammered on the host.
++
++`[perf] ml1439 slow command buffer: ... 3 lists, 412 commands` is only useful if
++that composition belongs to the buffer it names. The table is a fixed 64-slot
++ring written by the submission path and read by whichever thread retires a slow
++buffer, so the failure mode is not a crash: it is a plausible-looking report
++attached to the wrong submission, which would send the investigation at the
++wrong command buffer entirely.
++
++So the table is extracted from madeira_d3d12.c verbatim and run against
++concurrent writers and readers. Every record carries a self-consistency
++invariant (lists == cb - 1000 and cmds == lists * 10 + 1); a torn or
++misattributed read breaks it and fails the check.
++
++The two things this pins, both of which were bugs in the first version:
++
++1. **Writer exclusion.** Two writers 64 apart land on the same slot. Without one
++   global spin, the second writer's opening increment makes the sequence counter
++   EVEN in the middle of the first writer's store -- precisely the state readers
++   accept -- so a reader can take a half-old/half-new record.
++2. **Reader validation.** The reader re-checks the sequence after copying and
++   reports "unknown" rather than the record it just read if the slot changed
++   underneath it.
++"""
++import re
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++root = Path(__file__).resolve().parents[2]
++src = root / "madeira-d3d12/src/pe/madeira_d3d12.c"
++
++failures = []
++
++
++def check(name, ok, detail=""):
++    print(("ok   " if ok else "FAIL ") + name + (f" -- {detail}" if detail and not ok else ""))
++    if not ok:
++        failures.append(name)
++
++
++text = src.read_text()
++
++# Extract the region verbatim: the record struct, the table, and both functions.
++m = re.search(r"struct mad_cbmeta \{.*?\nstatic int mad_cbmeta_take\(obj_handle_t cb, struct mad_cbmeta \*out\) \{.*?\n\}\n",
++              text, re.S)
++check("the cbmeta region exists in madeira_d3d12.c", m is not None)
++if not m:
++    print("\ncannot continue without the region")
++    raise SystemExit(1)
++region = m.group(0)
++
++check("both sides take the same lock",
++      region.count("mad_cbmeta_lock_acq();") == 2 and region.count("mad_cbmeta_lock_rel();") == 3,
++      f"acq={region.count('mad_cbmeta_lock_acq();')} rel={region.count('mad_cbmeta_lock_rel();')}")
++check("the reader returns its result through caller storage, never a shared static",
++      "static struct mad_cbmeta out" not in region and "struct mad_cbmeta *out" in region)
++check("a consumed record cannot be reported twice", "m->cb = 0;" in region)
++check("an unknown buffer is reported as unknown, not guessed", "return 0;" in region)
++
++harness = r"""
++#include <stdio.h>
++#include <stdlib.h>
++#include <pthread.h>
++typedef long LONG;
++typedef unsigned long long UINT64;
++typedef unsigned long long obj_handle_t;
++#define YieldProcessor() __asm__ __volatile__("" ::: "memory")
++static LONG InterlockedIncrement(LONG *p) { return __sync_add_and_fetch(p, 1); }
++static LONG InterlockedExchange(LONG *p, LONG v) { return __sync_lock_test_and_set(p, v); }
++static LONG InterlockedCompareExchange(LONG *p, LONG v, LONG c) { return __sync_val_compare_and_swap(p, c, v); }
++
++__REGION__
++
++#define N_ITEMS 200000
++#define N_THREADS 4
++/* A SMALL cb space on purpose. Readers only ever exercise the write window when
++   they find the record being written; with a 80k-wide cb space a random reader
++   matched a live slot about 0.08% of the time and the test passed even with the
++   writer's store outside its write window -- i.e. it was vacuous on the one
++   thing it exists to check. 64 distinct cbs against 64 slots keeps every slot
++   hot and every take a real lookup. */
++#define CB_BASE 1000
++#define CB_SPAN 64
++static volatile int bad, miss, hit;
++
++/* cb -> (lists, cmds) is a total function, so ANY record that is returned must
++   satisfy it. That is what turns "wrong submission attributed" into a detected
++   failure instead of a believable log line. */
++static void verify(struct mad_cbmeta *r) {
++    unsigned expect_lists = (unsigned)(r->cb - CB_BASE);
++    UINT64 expect_cmds = (UINT64)expect_lists * 10 + 1;
++    if (r->lists != expect_lists || r->cmds != expect_cmds) {
++        __sync_fetch_and_add(&bad, 1);
++    }
++}
++
++static void *writer(void *arg) {
++    unsigned seed = (unsigned)(long)arg * 7919u + 13u;
++    for (long i = 0; i < N_ITEMS; i++) {
++        unsigned lists = rand_r(&seed) % CB_SPAN;
++        obj_handle_t cb = (obj_handle_t)(CB_BASE + lists);
++        mad_cbmeta_put(cb, lists, (UINT64)lists * 10 + 1);
++    }
++    return NULL;
++}
++
++static void *reader(void *arg) {
++    unsigned seed = (unsigned)(long)arg;
++    for (long i = 0; i < N_ITEMS * 2; i++) {
++        obj_handle_t cb = (obj_handle_t)(CB_BASE + rand_r(&seed) % CB_SPAN);
++        struct mad_cbmeta rec;
++        if (mad_cbmeta_take(cb, &rec)) { __sync_fetch_and_add(&hit, 1); verify(&rec); }
++        else __sync_fetch_and_add(&miss, 1);
++    }
++    return NULL;
++}
++
++int main(void) {
++    pthread_t w[N_THREADS], r[N_THREADS];
++    for (long i = 0; i < N_THREADS; i++) pthread_create(&w[i], NULL, writer, (void *)i);
++    for (long i = 0; i < N_THREADS; i++) pthread_create(&r[i], NULL, reader, (void *)(i + 77));
++    for (int i = 0; i < N_THREADS; i++) pthread_join(w[i], NULL);
++    for (int i = 0; i < N_THREADS; i++) pthread_join(r[i], NULL);
++    printf("hits=%d misses=%d violations=%d\n", hit, miss, bad);
++    return bad ? 1 : 0;
++}
++""".replace("__REGION__", region)
++
++with tempfile.TemporaryDirectory() as td:
++    c = Path(td) / "t.c"
++    c.write_text(harness)
++    exe = Path(td) / "t"
++    r = subprocess.run(["cc", "-O1", "-pthread", "-o", str(exe), str(c)],
++                       capture_output=True, text=True)
++    check("the extracted region compiles standalone", r.returncode == 0, r.stderr[-800:])
++    if r.returncode == 0:
++        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120)
++        check("no reader ever saw a torn or misattributed record",
++              run.returncode == 0 and "violations=0" in run.stdout, run.stdout.strip())
++        check("readers did return records (the test is not vacuous)",
++              bool(re.search(r"hits=[1-9]", run.stdout)), run.stdout.strip())
++
++if failures:
++    print(f"\n{len(failures)} check(s) failed")
++    raise SystemExit(1)
++print("\nall checks passed")

@@ -1,0 +1,38 @@
+diff --git a/app/Madeira/GameRecommendations.swift b/app/Madeira/GameRecommendations.swift
+index 50f55871..52e4e81b 100644
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@ -2904,16 +2904,19 @@ extension GameRecommendations {
+ 
+     /// Resident Evil Requiem (Steam App ID 3764200). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its
+     /// version 2); not device-tested here.
++    /// requiem-pool-low-margin (version 3): with the 576MB window the pool shrinks to 272MB and the game process cannot load steamclient64.dll
++    /// ("Unable to initialize SteamAPI"; [jit-pool] EXHAUSTED on MSWSOCK.dll, c0000017). pool-low-margin = 64 gave 352MB and the client loaded (iPhone, 0.2.182, 2026-11-30).
+     /// Pool sizing (requiem-pool-low): re9.exe needs 575MB, so 576 (592 wasted 16MB of address space). The 1152MB pool
+     /// cannot fit beside it, so region C takes the free run below the window for FEX's code buffers (pool-low = 0 turns it off).
+     static let residentEvilRequiem = GameRecommendation(
+-        id: "resident-evil-requiem", title: "Resident Evil Requiem", version: 2,
++        id: "resident-evil-requiem", title: "Resident Evil Requiem", version: 3,
+         config: """
+         # Madeira's recommended settings for Resident Evil Requiem.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+         env.MADEIRA_EC_HOOK_TRACE = 0
+         exe-window-mb = 576
+         pool-low = 1
++        pool-low-margin = 64
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         d3d12-pso-cached-blob = 1
+         # The defaults this list was tested with (upstream's differ).
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index c67e5a04..06a4422a 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -502,7 +502,7 @@ assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches
+ # variant or app-side switches, and no MADEIRA_SPAWN_SWAP (its engine code is not in this tree).
+ for ident in MERGED:
+     p = presets[ident]
+-    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'resident-evil-requiem', 'grounded') else 1), ident
++    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded') else 1), ident
+     assert not any(line.startswith(('env.MADEIRA_WINTYPES', 'env.MADEIRA_OPTIN_DLLS', 'env.MADEIRA_D3D8 ',
+                                     'env.MADEIRA_STEAM_IDENTITY', 'env.MADEIRA_MFC_DOCK', 'pool-split-retry'))
+                    for line in p['lines']), (ident, p['lines'])
