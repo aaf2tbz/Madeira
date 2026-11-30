@@ -1,0 +1,572 @@
+diff --git a/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp b/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
+index b55bb297..32cca0ec 100644
+--- a/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
++++ b/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
+@@ -420,6 +420,7 @@ static uint64_t IosAtomicWritableAlias(uint64_t Addr, uint64_t Size = 16) {
+    * forwarded because they are WINE-prefixed). Read once. */
+   static uint64_t RxBase = 0;
+   static uint64_t RxSize = 0;
++  static uint64_t HoleOff[2] = {0, 0}, HoleEnd[2] = {0, 0};   // pool-pair-below: WINE_IOS_JIT_HOLE / HOLE2 "<off>:<end>" (hex pool offsets)
+   static bool Probed = false;
+   if (!Probed) {
+     Probed = true;
+@@ -427,9 +428,23 @@ static uint64_t IosAtomicWritableAlias(uint64_t Addr, uint64_t Size = 16) {
+     const char* SzEnv = getenv("WINE_IOS_JIT_SIZE");
+     RxBase = RxEnv ? strtoull(RxEnv, nullptr, 16) : 0;
+     RxSize = SzEnv ? strtoull(SzEnv, nullptr, 16) : 0;
++    const char* HoleNames[2] = {"WINE_IOS_JIT_HOLE", "WINE_IOS_JIT_HOLE2"};
++    for (int h = 0; h < 2; ++h) {
++      const char* Env = getenv(HoleNames[h]);
++      char* Colon = nullptr;
++      if (Env) {
++        HoleOff[h] = strtoull(Env, &Colon, 16);
++        HoleEnd[h] = (Colon && *Colon == ':') ? strtoull(Colon + 1, nullptr, 16) : 0;
++        if (HoleEnd[h] <= HoleOff[h]) { HoleOff[h] = HoleEnd[h] = 0; }
++      }
++    }
+   }
++  /* pool-pair-below: with the exe window inside the pool's hole an address in [RxBase, RxBase + RxSize) may be a
++   * plain image address, not pool memory: the hole part is not the pool. */
++  const uint64_t PoolOff = Addr - RxBase;
++  const bool InHole = RxBase && Addr >= RxBase && ((PoolOff - HoleOff[0] < HoleEnd[0] - HoleOff[0]) || (PoolOff - HoleOff[1] < HoleEnd[1] - HoleOff[1]));
+   /* ml656: not the fixed pool -> try the anonymous alias table before giving up. */
+-  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize) {
++  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize || InHole) {
+     const uint64_t Rw = IosMonoResolveRW(Addr, Size ? Size : 16);
+     if (Rw) {
+       static unsigned n;
+diff --git a/app/Madeira/ConfigCatalog.generated.swift b/app/Madeira/ConfigCatalog.generated.swift
+index 3670628b..18b6f843 100644
+--- a/app/Madeira/ConfigCatalog.generated.swift
++++ b/app/Madeira/ConfigCatalog.generated.swift
+@@ -756,6 +756,7 @@ extension ConfigCatalog {
+         ConfigOption(key: "pool-mid", title: "Split JIT pool: use the free run between the regions", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "With pool-split on: when another mapping sits between the pool's two regions and leaves a free run of 64 MB or more there, that run becomes a third debugger region in the same pool (RDR2 build 470: 604 MB pool, a 71 MB mapping and 213 MB free between the regions; the DLL copies ran out and the game failed with ERR_GFX_INIT). Only from what the two regions left of the pool size; costs that region's size in memory. Off by default (RDR2's list turns it on); read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift", "build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "pool-page-fit", title: "Fit split pool regions to memory pages", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "With pool-split on: fit regions A/B to 16 KB pages instead of 16 MB steps, retaining small remainders in free runs without increasing the requested pool budget. With pool-low on, also fit region C to pages while preserving pool-low-margin. Costs the additional pages in memory. Off by default; read at launch, the game's own file wins. Restart Madeira and enable JIT again after changing it.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "pool-pair", title: "Split JIT pool: prefer two runs above the window", kind: .bool, defaultValue: "1", category: "Memory & JIT pool", note: "With pool-split on: the pool takes two runs above the 0x140000000 executable window when together they are larger than the single run it would get -- whether that run lies below the window, where the pool cannot split (GTA V: 368 + 320 MB instead of 464 MB), or is the higher of two runs above it (The Adventures of Elliot: 240 + 288 MB instead of 288 MB). Falls back to the single run if the placement misses. On by default; 0 turns it off. Read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
++        ConfigOption(key: "pool-pair-below", title: "Split JIT pool: a run below the window plus one above", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Opt-in, with pool-split on: when no pair of runs above the 0x140000000 executable window beats the single run, region A is a free run below the window and region B the largest run above it, with the window inside the pool's hole (WINE_IOS_JIT_HOLE; ntdll never hands out those offsets). Used only when A + B beats the single pool by 64 MB or more; with pool-mid the run between can become region M; pool-low does nothing in this layout. Resident Evil Requiem 182 model: 352 + 272 MB instead of 352 MB. Unproven on device. Off by default; read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "pool-split", title: "Split JIT pool around the main thread's stack", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "1: when the pool would shrink below its size (pool, 896 MB by default) because the main thread's stack splits the only executable band, the free run above the stack becomes a second debugger region and both form one pool (about 880 MB instead of 560-630 MB). Costs the second region's size in memory. Off by default; read at launch, the game's own file wins.", choices: [], sources: ["app/Madeira/StikJITHelper.swift"]),
+         ConfigOption(key: "swap-images", title: "Swap tier: pure-x64 DLLs and programs in the file", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note: "Default off. 1: the sections of pure-x64 images (with env.MADEIRA_X64_IMAGE_NOCOPY = 1: libcef.dll, steamclient64.dll, launchers, the game exe) move to the swap tier's file once they are read, so they stop counting against the memory limit (iOS writes them back and may drop them). Needs swap-mb. Page edges shared with a neighbouring section stay in memory. Set it in the game's own file; read at session start.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "swap-mb", title: "Swap tier size", kind: .choice, defaultValue: "0", category: "Memory & JIT pool", note: "Moves game data to a file on this device's storage when memory runs short, up to this size. Off by default; read at launch.", choices: [("", "Off"), ("1024", "1 GB"), ("2048", "2 GB"), ("3072", "3 GB"), ("4096", "4 GB")], sources: ["app/Madeira/WineProcessBridge.m"]),
+diff --git a/app/Madeira/StikJITHelper.swift b/app/Madeira/StikJITHelper.swift
+index fc08f8a1..f50bf376 100644
+--- a/app/Madeira/StikJITHelper.swift
++++ b/app/Madeira/StikJITHelper.swift
+@@ -621,6 +621,9 @@ enum StikJITHelper {
+         // pool would have had, for the check after the request.
+         var pairA: (base: vm_address_t, size: vm_address_t)? = nil
+         var pairSingle = 0
++        var pairBelow = false   // pool-pair-below: A below the window, B above it
++        let pairBelowOn = ["1", "on", "true", "yes"].contains((MadeiraConfig.gameValue("pool-pair-below")
++            ?? MadeiraConfig.get("pool-pair-below") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+         let earlyPoolBase = vm_address_t(madeira_early_pool_base)
+         let earlyPoolSize = vm_address_t(madeira_early_pool_size)
+         if earlyPoolBase != 0 && earlyPoolReleased {
+@@ -828,9 +831,43 @@ enum StikJITHelper {
+                             bestB = (base: bRun.base, size: bFit)
+                         }
+                     }
++                    // [pool-pair-below] OPT-IN (`pool-pair-below = 1` in the game's file or madeira.cfg; default off): when no
++                    // pair above the window beats the single run, take region A BELOW the window and B above it, the window
++                    // lying in the hole between them (RE Requiem 182: 364MB below + 286MB above = 650MB, against 352MB). Region A
++                    // is a run below the window, B is as takeSecondRegion picks it (the largest run above A, which must lie
++                    // above the window), and pool-mid = 1 may still add the run between them. The pair is used only when it
++                    // beats the single run by 64MB or more; the placement checks and the fallback below are the pool-pair ones.
++                    if pairA == nil && pairBelowOn {
++                        let winEnd = exeWinBase + exeWinSize
++                        for run in holes where run.base + run.size <= exeWinBase {
++                            let aFit = min(poolRunSize(available: run.size, wanted: vm_address_t(poolSize), pageFit: pageFit),
++                                           vm_address_t(poolSize))
++                            guard aFit >= 64 << 20, aFit < vm_address_t(poolSize) else { continue }
++                            let aEnd = run.base + aFit
++                            var bRun: (base: vm_address_t, size: vm_address_t) = (base: aEnd, size: run.base + run.size - aEnd)
++                            for h in holes where h.base > run.base && h.base < ceiling && min(h.base + h.size, ceiling) - h.base > bRun.size {
++                                bRun = (base: h.base, size: min(h.base + h.size, ceiling) - h.base)
++                            }
++                            guard bRun.base >= winEnd else { continue }
++                            let bFit = poolRunSize(available: bRun.size, wanted: vm_address_t(poolSize) - aFit, pageFit: pageFit)
++                            if bFit >= 64 << 20 && aFit + bFit >= singleFit + 64 << 20 && aFit + bFit > best {
++                                best = aFit + bFit
++                                pairA = (base: run.base, size: aFit)
++                                bestB = (base: bRun.base, size: bFit)
++                                pairBelow = true
++                            }
++                        }
++                        if pairBelow {
++                            LogStore.shared.log(String(format: "[pool-pair-below] A=0x%lx+%luMB below the window, B=0x%lx+%luMB above it, "
++                                + "total=%luMB (single best was %luMB at 0x%lx; pool-pair-below = 0 turns this off)",
++                                Int(pairA!.base), Int(pairA!.size >> 20), Int(bestB.base), Int(bestB.size >> 20),
++                                Int(best >> 20), Int(singleFit >> 20), Int(s.base)), level: .success)
++                        }
++                    }
+                     if let pa = pairA {
+                         pairSingle = Int(singleFit)
+                         poolSize = Int(pa.size)
++                        if !pairBelow {
+                         LogStore.shared.log(String(format: "[pool-split] ml1036 pair above the window: A=0x%lx+%luMB B=0x%lx+%luMB "
+                             + "total=%luMB (single best was %luMB at 0x%lx, %@; "
+                             + "pool-pair = 0 turns this off)",
+@@ -839,6 +876,7 @@ enum StikJITHelper {
+                             s.base + s.size <= exeWinBase ? "below the window, where the pool cannot split"
+                                                           : "above the window, with a run below it the split could not reach"),
+                             level: .success)
++                        }
+                         if best < 500 << 20 {
+                             LogStore.shared.log("⚠️ SMALL JIT POOL (\(best >> 20)MB) on this launch: expect ~1 s freezes in heavy games. "
+                                 + "Quit and relaunch the app for a smooth session.", level: .error)
+@@ -960,7 +998,7 @@ enum StikJITHelper {
+             let got = vm_address_t(bitPattern: p)
+             if got == pa.base {
+                 pairSecond = takeSecondRegion(above: got + vm_address_t(poolSize), want: requestedPoolSize - poolSize, pageFit: pageFit,
+-                                              exeWindow: (exeWinBase, exeWinSize))
++                                              exeWindow: (exeWinBase, exeWinSize), gapMayHoldWindow: pairBelow)
+             }
+             if let second = pairSecond {
+                 let midNote = poolMid.map { String(format: ", region M 0x%lx+%luMB (pool-mid)", Int($0.base), Int($0.size >> 20)) } ?? ""
+@@ -974,7 +1012,9 @@ enum StikJITHelper {
+                     : String(format: "region A landed at 0x%lx, not 0x%lx", Int(got), Int(pa.base))
+                 LogStore.shared.log("[pool-split] ml1036 pair FAILED: \(why) — falling back to the single-region "
+                     + "\(pairSingle >> 20)MB pool", level: .error)
+-                if pairSingle > poolSize {
++                // pool-pair-below: when A sits at its run and only B was not taken, A alone is as large as the single
++                // run (the same run), and the replacement request would have to fit around A: keep A, B stays refused.
++                if pairSingle > poolSize && !(pairBelow && got == pa.base) {
+                     // A region that missed A's run may sit in the hole the single pool
+                     // needs: give it back first. Region A at its run stays held until the
+                     // replacement is good (it cannot be in the way: it is above the window).
+@@ -1544,7 +1584,8 @@ enum StikJITHelper {
+     /// nothing else lands inside the pool's span. Returns nil, holding nothing,
+     /// when no run qualifies or the region landed anywhere else.
+     private static func takeSecondRegion(above aEnd: vm_address_t, want: Int, pageFit: Bool,
+-                                         exeWindow: (base: vm_address_t, size: vm_address_t))
++                                         exeWindow: (base: vm_address_t, size: vm_address_t),
++                                         gapMayHoldWindow: Bool = false)
+         -> (base: vm_address_t, size: vm_address_t)? {
+         guard want > 0 else { return nil }
+         let ceiling: vm_address_t = 0x180000000           // SHARED_REGION_BASE_ARM64
+@@ -1558,7 +1599,9 @@ enum StikJITHelper {
+         let size = poolRunSize(available: best.size, wanted: vm_address_t(want), pageFit: pageFit)
+         // The part between the regions must never hold the executable window:
+         // the fixed-base main image would then sit inside the pool's span.
+-        let gapHitsWindow = aEnd < exeWindow.base + exeWindow.size && best.base > exeWindow.base
++        // pool-pair-below (opt-in, `pool-pair-below = 1`): the pool is deliberately split around the window,
++        // region A below it and B above it; the window then lies in WINE_IOS_JIT_HOLE, which ntdll never hands out.
++        let gapHitsWindow = !gapMayHoldWindow && aEnd < exeWindow.base + exeWindow.size && best.base > exeWindow.base
+         guard size >= 64 << 20, !gapHitsWindow else {
+             LogStore.shared.log("[pool-split] free runs above the pool: \(desc) — "
+                 + (gapHitsWindow ? "the gap would hold the executable window" : "none fits 64MB")
+@@ -1580,7 +1623,7 @@ enum StikJITHelper {
+             return nil
+         }
+         let b = vm_address_t(bitPattern: p)
+-        if b < aEnd || b + size > ceiling || (aEnd < exeWindow.base + exeWindow.size && b > exeWindow.base) {
++        if b < aEnd || b + size > ceiling || (!gapMayHoldWindow && aEnd < exeWindow.base + exeWindow.size && b > exeWindow.base) {
+             let dkr = vm_deallocate(mach_task_self_, b, vm_size_t(size))
+             LogStore.shared.log(String(format: "[pool-split] the second region landed at 0x%lx, not in the run at 0x%lx — "
+                 + "released (kr=%d); the pool stays one region", Int(b), Int(best.base), dkr), level: .error)
+diff --git a/build/fex-patches/0031-fexcore-pool-hole-alias.patch b/build/fex-patches/0031-fexcore-pool-hole-alias.patch
+new file mode 100644
+index 00000000..a177756f
+--- /dev/null
++++ b/build/fex-patches/0031-fexcore-pool-hole-alias.patch
+@@ -0,0 +1,37 @@
++diff --git a/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp b/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
++index b55bb297..32cca0ec 100644
++--- a/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
+++++ b/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
++@@ -420,6 +420,7 @@ static uint64_t IosAtomicWritableAlias(uint64_t Addr, uint64_t Size = 16) {
++    * forwarded because they are WINE-prefixed). Read once. */
++   static uint64_t RxBase = 0;
++   static uint64_t RxSize = 0;
+++  static uint64_t HoleOff[2] = {0, 0}, HoleEnd[2] = {0, 0};   // pool-pair-below: WINE_IOS_JIT_HOLE / HOLE2 "<off>:<end>" (hex pool offsets)
++   static bool Probed = false;
++   if (!Probed) {
++     Probed = true;
++@@ -427,9 +428,23 @@ static uint64_t IosAtomicWritableAlias(uint64_t Addr, uint64_t Size = 16) {
++     const char* SzEnv = getenv("WINE_IOS_JIT_SIZE");
++     RxBase = RxEnv ? strtoull(RxEnv, nullptr, 16) : 0;
++     RxSize = SzEnv ? strtoull(SzEnv, nullptr, 16) : 0;
+++    const char* HoleNames[2] = {"WINE_IOS_JIT_HOLE", "WINE_IOS_JIT_HOLE2"};
+++    for (int h = 0; h < 2; ++h) {
+++      const char* Env = getenv(HoleNames[h]);
+++      char* Colon = nullptr;
+++      if (Env) {
+++        HoleOff[h] = strtoull(Env, &Colon, 16);
+++        HoleEnd[h] = (Colon && *Colon == ':') ? strtoull(Colon + 1, nullptr, 16) : 0;
+++        if (HoleEnd[h] <= HoleOff[h]) { HoleOff[h] = HoleEnd[h] = 0; }
+++      }
+++    }
++   }
+++  /* pool-pair-below: with the exe window inside the pool's hole an address in [RxBase, RxBase + RxSize) may be a
+++   * plain image address, not pool memory: the hole part is not the pool. */
+++  const uint64_t PoolOff = Addr - RxBase;
+++  const bool InHole = RxBase && Addr >= RxBase && ((PoolOff - HoleOff[0] < HoleEnd[0] - HoleOff[0]) || (PoolOff - HoleOff[1] < HoleEnd[1] - HoleOff[1]));
++   /* ml656: not the fixed pool -> try the anonymous alias table before giving up. */
++-  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize) {
+++  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize || InHole) {
++     const uint64_t Rw = IosMonoResolveRW(Addr, Size ? Size : 16);
++     if (Rw) {
++       static unsigned n;
+diff --git a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+index f9dc0ee6..e1ed9c21 100644
+--- a/build/ntdll-unix/server_ios.c
++++ b/build/ntdll-unix/server_ios.c
+@@ -814,6 +814,7 @@ static BOOL read_reply_data( void *buffer, size_t size )
+  * that is only partly writable), the drain waits for bytes that never come; the alias case never takes this path. */
+ extern void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
+ extern size_t ios_jit_pool_size_global;
++extern int ios_jit_rx_in_pool( uintptr_t a );   /* pool-pair-below: in the span and not in a hole */
+ extern uintptr_t ios_jit_anon_alias_lookup( uintptr_t addr );
+ extern void ios_jit_anon_alias_note_write( unsigned long long addr );
+ 
+@@ -844,7 +845,7 @@ static uintptr_t ios_reply_rw_alias( uintptr_t addr )
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global, rw = (uintptr_t)ios_jit_rw_base_global;
+     size_t size = ios_jit_pool_size_global;
+ 
+-    if (rx && rw && size && addr >= rx && addr - rx < size)
++    if (rx && rw && size && ios_jit_rx_in_pool( addr ))
+     {
+         uintptr_t page = addr & ~(uintptr_t)(IOS_REPLY_PAGE - 1);
+         if (ios_reply_own_writable() && ios_reply_host_writable( page, IOS_REPLY_PAGE )) return 0;   /* ml2230 */
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index 86b46609..113a6844 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -182,6 +182,8 @@ extern volatile int madeira_diag_enabled;
+  * this file that decides handling asks these as well; both are 0 without it. */
+ extern int ios_jit_low_contains( uintptr_t a );
+ extern int ios_jit_low_rw_contains( uintptr_t a );
++/* pool-pair-below: in the pool's RX span and not in a hole (virtual_ios.c); the exe window can sit in the hole */
++extern int ios_jit_rx_in_pool( uintptr_t a );
+ extern uintptr_t ios_jit_low_rx_global;
+ extern size_t ios_jit_low_size_global;
+ 
+@@ -2365,7 +2367,8 @@ static uintptr_t ios_write_alias( uintptr_t addr )
+     uintptr_t rw = (uintptr_t)ios_jit_rw_base_global;
+     size_t size = ios_jit_pool_size_global;
+ 
+-    if (rx && rw && ((addr >= rx && addr - rx < size) || ios_jit_low_contains( addr )))
++    (void)size;
++    if (rx && rw && (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )))
+         return rw + (addr - rx);
+     return ios_jit_anon_alias_lookup( addr );
+ }
+@@ -2384,7 +2387,8 @@ static int ios_alias_write_is_trapped( uintptr_t addr )
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+     int prot;
+ 
+-    if ((rx && addr >= rx && addr - rx < ios_jit_pool_size_global) || ios_jit_low_contains( addr )) return 0;
++    if (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )) return 0;   /* pool-pair-below: a hole is not pool */
++    (void)rx;
+     prot = ios_page_expected_prot( (const void *)addr );
+     return prot >= 0 && !(prot & PROT_WRITE);
+ }
+@@ -3099,7 +3103,7 @@ static int ios_fault_pc_is_jit( uint64_t pc )
+     extern size_t ios_jit_pool_size_global;
+     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
+ 
+-    return (rx && pc >= rx && pc < rx + ios_jit_pool_size_global) || ios_jit_low_contains( (uintptr_t)pc );
++    return (rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( (uintptr_t)pc );   /* pool-pair-below */
+ }
+ 
+ /* A checked read (mach_vm_read_overwrite): 1 when all len bytes at addr were read. Never faults. */
+@@ -3432,7 +3436,8 @@ int ios_store_split_crossing( uint32_t insn, arm_thread_state64_t *st,
+         unsigned len = bytes - done;
+         a = ea + done;
+         if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
+-        part_rw[parts] = (rx && rw && len <= sz && a >= rx && a - rx <= sz - len)
++        part_rw[parts] = (rx && rw && len <= sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
++                           ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below: not a hole */
+                          ? rw + (a - rx) : ios_write_alias( (uintptr_t)a );
+         if (part_rw[parts] && ios_write_alias( a + len - 1 ) != part_rw[parts] + len - 1)
+             return -1;
+@@ -4261,7 +4266,8 @@ static void *ios_mach_exception_thread( void *arg )
+                     /* madeira-bcd pool-low: region C is pool code too (nothing there
+                      * is an image, so this branch does nothing for it -- as for the
+                      * tail -- instead of trying an image translation) */
+-                    if ((fault_pc >= jit_rx && fault_pc < jit_rx + jit_sz) ||
++                    (void)jit_rx; (void)jit_sz;
++                    if (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
+                         ios_jit_low_contains( (uintptr_t)fault_pc ))
+                     {
+                         /* Exec fault IN JIT pool — only fixable if in .text (x18 issue) */
+@@ -4836,7 +4842,7 @@ static void *ios_mach_exception_thread( void *arg )
+ 
+                 /* madeira-bcd pool-low: FEX code in region C is backpatched the same
+                  * way; its alias is at the same distance, so rw + (pc - rx) holds. */
+-                if (rx && rw && sz && ((fault_pc >= rx && fault_pc < rx + sz) ||
++                if (rx && rw && sz && (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
+                                        ios_jit_low_contains( (uintptr_t)fault_pc )))
+                 {
+                     uintptr_t rw_pc = rw + (fault_pc - rx);
+@@ -5502,7 +5508,7 @@ static void *ios_mach_exception_thread( void *arg )
+                  * keeps the bounds checks below to C's own extent. */
+                 int in_low = rx && rw && sz && ios_jit_low_contains( (uintptr_t)fault_addr );
+                 int in_jit = (rx && rw && sz &&
+-                              fault_addr >= rx && fault_addr < rx + sz) || in_low;
++                              ios_jit_rx_in_pool( (uintptr_t)fault_addr )) || in_low;   /* pool-pair-below: not a hole */
+                 if (in_jit) {
+                     rw_addr = rw + (fault_addr - rx);
+                 } else {
+@@ -6093,7 +6099,8 @@ static void *ios_mach_exception_thread( void *arg )
+                                 unsigned len = bytes - done;
+                                 a = ea + done;
+                                 if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
+-                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
++                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
++                                                  ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below */
+                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
+                                 if (!part_rw[parts]) break;
+                                 if (honor_guest_prot && ios_er_split_trap_on() &&
+@@ -6185,7 +6192,8 @@ static void *ios_mach_exception_thread( void *arg )
+                                 unsigned len = bytes - done;
+                                 a = ea + done;
+                                 if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
+-                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
++                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
++                                                  ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below */
+                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
+                                 if (!part_rw[parts]) break;
+                                 if (honor_guest_prot && ios_er_split_trap_on() &&
+@@ -7019,7 +7027,7 @@ wx_done: ;
+                     extern void *ios_jit_rx_base_global;
+                     extern size_t ios_jit_pool_size_global;
+                     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
+-                    int in_pool_rx = (rx && fa >= rx && fa < rx + ios_jit_pool_size_global) ||
++                    int in_pool_rx = (rx && ios_jit_rx_in_pool( (uintptr_t)fa )) ||
+                                      ios_jit_low_contains( (uintptr_t)fa );   /* madeira-bcd pool-low */
+                     int in_band    = ios_in_fex_arena( fa );   /* ml1298b */
+ 
+@@ -9377,7 +9385,7 @@ NTSTATUS signal_set_full_context( CONTEXT *context )
+         /* madeira-bcd pool-low: FEX's code buffers in region C are pool code
+          * too -- a resume there bounced through the emulation dispatcher would
+          * make the guest "execute" FEX's own code. */
+-        if ((rx && psz && frame->pc >= rx && frame->pc < rx + psz) ||
++        if ((rx && psz && ios_jit_rx_in_pool( (uintptr_t)frame->pc )) ||   /* pool-pair-below: a hole (exe window) is guest code */
+             ios_jit_low_contains( (uintptr_t)frame->pc ))
+         {
+             static int bounce_saved;
+@@ -11696,11 +11704,10 @@ static inline void ios_fixup_x18_for_return( ucontext_t *context )
+ 
+     uintptr_t pc = PC_sig(context);
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+-    size_t sz = ios_jit_pool_size_global;
+ 
+     /* madeira-bcd pool-low: FEX code in region C needs x18 back exactly like
+      * the pool tail's */
+-    if ((rx && pc >= rx && pc < rx + sz) || ios_jit_low_contains( pc ))
++    if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( pc ))
+     {
+         REGn_sig(17, context) = pc;
+         PC_sig(context) = (uintptr_t)ios_my_trampoline;
+@@ -11715,8 +11722,7 @@ static inline void ios_track_signal( int sig, ucontext_t *context )
+     ios_signal_last = sig;
+     uintptr_t pc = PC_sig(context);
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+-    size_t sz = ios_jit_pool_size_global;
+-    if ((rx && pc >= rx && pc < rx + sz) || ios_jit_low_contains( pc ))   /* madeira-bcd pool-low */
++    if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( pc ))   /* madeira-bcd pool-low */
+         ios_signal_in_pe++;
+ }
+ 
+@@ -14200,14 +14206,13 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+         extern size_t ios_jit_pool_size_global;
+         uintptr_t sg_pc = (uintptr_t)PC_sig(context);
+         uintptr_t sg_rx = (uintptr_t)ios_jit_rx_base_global;
+-        size_t sg_sz = ios_jit_pool_size_global;
+ 
+         /* ml939: only for a NON-pool PC. A pool PC has to resume through the
+          * x18 trampoline, which clobbers x17 = FEX's callret stack pointer, so
+          * servicing it here would trade a clean fault for silent FEX-state
+          * corruption -- measured in ml938. Those come through the Mach handler
+          * instead, which sets thread state directly. */
+-        if (!(sg_rx && sg_pc >= sg_rx && sg_pc < sg_rx + sg_sz) &&
++        if (!(sg_rx && ios_jit_rx_in_pool( (uintptr_t)sg_pc )) &&   /* pool-pair-below */
+             !ios_jit_low_contains( sg_pc ) &&   /* madeira-bcd pool-low: region C is a pool PC too */
+             ios_subfloor_service( context, siginfo->si_addr, "segv", ios_jit_current_peb() ))
+         {
+@@ -16138,8 +16143,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+          * data bytes for thousands of faults. Log diagnostics and crash. */
+         {
+             uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+-            size_t pool_sz = ios_jit_pool_size_global;
+-            if ((rx && (uintptr_t)pc >= rx && (uintptr_t)pc < rx + pool_sz) ||
++            if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) ||   /* pool-pair-below: an exe page in the pool hole is not pool */
+                 ios_jit_low_contains( (uintptr_t)pc ))   /* madeira-bcd pool-low */
+             {
+                 extern volatile uint64_t g_wine_return_pc;
+@@ -16272,7 +16276,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+ 
+         /* madeira-bcd pool-low: a store into region C goes through its alias at
+          * the same distance (rw_addr below holds for it unchanged) */
+-        if ((rx && fault >= rx && fault < rx + pool_sz) || (rx && rw && ios_jit_low_contains( fault )))
++        if ((rx && ios_jit_rx_in_pool( (uintptr_t)fault )) || (rx && rw && ios_jit_low_contains( fault )))   /* pool-pair-below: the hole's RW alias is PROT_NONE */
+         {
+             uintptr_t rw_addr = fault - rx + rw;
+             uint32_t insn = *(uint32_t *)(uintptr_t)PC_sig(bus_ctx);
+@@ -16365,7 +16369,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+          *
+          * Order: wine repair first; then a safe readability probe decides
+          * honest-AV (unreadable) vs genuine-alignment 80000002 (readable). */
+-        if (!is_exec_fault && !(rx && fault >= rx && fault < rx + pool_sz) &&
++        if (!is_exec_fault && !(rx && ios_jit_rx_in_pool( (uintptr_t)fault )) &&   /* pool-pair-below: a hole fault is repaired like any other */
+             !(rx && rw && ios_jit_low_contains( fault )))   /* madeira-bcd pool-low */
+         {
+             EXCEPTION_RECORD vrec = { EXCEPTION_ACCESS_VIOLATION };
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 4af80f92..817fdae1 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -4738,6 +4738,18 @@ void ios_pool_va_warn( const char *who, const void *addr, size_t size )
+ void *ios_jit_rx_base_global = NULL;
+ void *ios_jit_rw_base_global = NULL;
+ size_t ios_jit_pool_size_global = 0;
++
++/* pool-pair-below: 1 for an address in the pool's RX span [rx, rx + size) that is NOT in a hole (WINE_IOS_JIT_HOLE /
++ * HOLE2, the native bounds, not the _eff ones). With `pool-pair-below = 1` the executable window lies inside the
++ * span's big hole, so "inside [rx, rx + size)" no longer means "pool memory": the hot paths in signal_arm64_ios.c and
++ * server_ios.c ask this instead. Without a hole it is exactly the old range test. Lock-free, async-signal-safe. */
++int ios_jit_rx_in_pool( uintptr_t a )
++{
++    uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
++
++    if (!rx || a < rx || a - rx >= ios_jit_pool_size_global) return 0;
++    return !IOS_POOL_IN_HOLE( a - rx );
++}
+ unsigned long long ios_last_footprint_mb = 0;   /* ml668: latest phys_footprint MB (decl above) */
+ int ios_fast_footprint = 0;                    /* ml670: set when d3d11 loads */
+ 
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 2670a501..9a97ffbd 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -1142,6 +1142,9 @@ OVERLAY = {
+                         "of two runs above it (The Adventures of Elliot: 240 + 288 MB instead of 288 MB). Falls back to "
+                         "the single run if the placement misses. On by default; 0 turns it off. Read at launch, the "
+                         "game's own file wins."},
++    "pool-pair-below": {"category": "Memory & JIT pool", "title": "Split JIT pool: a run below the window plus one above",
++                "kind": "bool", "default": "0",
++                "note": "Opt-in, with pool-split on: when no pair of runs above the 0x140000000 executable window beats the single run, region A is a free run below the window and region B the largest run above it, with the window inside the pool's hole (WINE_IOS_JIT_HOLE; ntdll never hands out those offsets). Used only when A + B beats the single pool by 64 MB or more; with pool-mid the run between can become region M; pool-low does nothing in this layout. Resident Evil Requiem 182 model: 352 + 272 MB instead of 352 MB. Unproven on device. Off by default; read at launch, the game's own file wins."},
+     "pool-mid": {"category": "Memory & JIT pool", "title": "Split JIT pool: use the free run between the regions",
+                 "kind": "bool", "default": "0",
+                 "note": "With pool-split on: when another mapping sits between the pool's two regions and leaves a "
+diff --git a/tests/host/check-pool-pair-below-native.py b/tests/host/check-pool-pair-below-native.py
+new file mode 100644
+index 00000000..1f8b0921
+--- /dev/null
++++ b/tests/host/check-pool-pair-below-native.py
+@@ -0,0 +1,54 @@
++#!/usr/bin/env python3
++"""pool-pair-below native side: ios_jit_rx_in_pool (virtual_ios.c) is the range test minus the hole(s); the sites the
++laptop review named use it. Compiles the production helper + IOS_POOL_IN_HOLE with a mock; textual checks on the sites.
++Run from a tree that has build/ntdll-unix and FEX (0.2.180 layout, patch applied). Needs python3 and a C compiler."""
++import subprocess, sys, tempfile
++from pathlib import Path
++root = Path(__file__).resolve().parents[2]
++v = (root / 'build/ntdll-unix/virtual_ios.c').read_text()
++sig = (root / 'build/ntdll-unix/signal_arm64_ios.c').read_text()
++srv = (root / 'build/ntdll-unix/server_ios.c').read_text()
++fex = (root / 'FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp').read_text()
++mac = v[v.index('#define IOS_POOL_IN_HOLE(o)'):]
++mac = mac[:mac.index('\n\n')]
++fn = v[v.index('int ios_jit_rx_in_pool( uintptr_t a )'):]
++fn = fn[:fn.index('\nunsigned long long ios_last_footprint_mb')]
++prog = '''#include <stdint.h>
++#include <stddef.h>
++#include <stdio.h>
++#include <stdlib.h>
++static size_t ios_jit_hole_off, ios_jit_hole_end, ios_jit_hole2_off, ios_jit_hole2_end;
++void *ios_jit_rx_base_global; size_t ios_jit_pool_size_global;
++''' + mac + '\n' + fn + '''
++int main(void) {
++    ios_jit_rx_base_global = (void *)0x129400000ul; ios_jit_pool_size_global = 0x56800000ul;   /* 1384MB span */
++    uintptr_t rx = 0x129400000ul;
++    /* no hole: exactly the old test */
++    if (!ios_jit_rx_in_pool(rx) || !ios_jit_rx_in_pool(rx + 0x567fffffUL) || ios_jit_rx_in_pool(rx - 1) || ios_jit_rx_in_pool(rx + 0x56800000UL)) return 1;
++    /* hole [364MB, 364MB+738MB): the exe window at 0x140000000 is inside it */
++    ios_jit_hole_off = 364ul << 20; ios_jit_hole_end = (364ul + 738ul) << 20;
++    if (ios_jit_rx_in_pool(0x140000000ul)) return 2;
++    if (ios_jit_rx_in_pool(0x164000000ul)) return 3;
++    if (!ios_jit_rx_in_pool(rx + (100ul << 20))) return 4;
++    if (!ios_jit_rx_in_pool(rx + ios_jit_hole_end) || !ios_jit_rx_in_pool(rx + ios_jit_pool_size_global - 1)) return 5;
++    if (ios_jit_rx_in_pool(rx + ios_jit_hole_off) || !ios_jit_rx_in_pool(rx + ios_jit_hole_off - 1)) return 6;
++    /* pool-mid hole 2 */
++    ios_jit_hole_end = (364ul + 500ul) << 20; ios_jit_hole2_off = (364ul + 621ul) << 20; ios_jit_hole2_end = (364ul + 738ul) << 20;
++    if (ios_jit_rx_in_pool(rx + ios_jit_hole2_off) || !ios_jit_rx_in_pool(rx + ios_jit_hole_end + 1)) return 7;
++    puts("ok"); return 0;
++}
++'''
++with tempfile.TemporaryDirectory() as t:
++    c = Path(t) / 'p.c'; c.write_text(prog); exe = Path(t) / 'p'
++    r = subprocess.run(['cc', '-O1', '-g', '-fsanitize=address,undefined', '-o', str(exe), str(c)], capture_output=True, text=True)
++    assert r.returncode == 0, r.stderr
++    r = subprocess.run([str(exe)], capture_output=True, text=True)
++    assert r.returncode == 0 and 'ok' in r.stdout, (r.returncode, r.stdout, r.stderr)
++print('PASS: ios_jit_rx_in_pool = the old range test without a hole; the exe window and the hole edges are not pool with one')
++assert sig.count('ios_jit_rx_in_pool(') >= 8, sig.count('ios_jit_rx_in_pool(')
++for old in ['(addr >= rx && addr - rx < size) || ios_jit_low_contains( addr )', '(rx && addr >= rx && addr - rx < ios_jit_pool_size_global) || ios_jit_low_contains( addr )',
++            'fault_addr >= rx && fault_addr < rx + sz)) || in_low']:
++    assert old not in sig, old
++assert 'ios_jit_rx_in_pool( addr )' in srv and 'addr >= rx && addr - rx < size)\n    {' not in srv
++assert 'WINE_IOS_JIT_HOLE2' in fex and '|| InHole)' in fex
++print('PASS: ios_write_alias, ios_alias_write_is_trapped, the store emulator, exec-fault branches, server reply alias and FEX atomic alias test the hole')
+diff --git a/tests/host/check-pool-pair-below.py b/tests/host/check-pool-pair-below.py
+new file mode 100644
+index 00000000..eb085538
+--- /dev/null
++++ b/tests/host/check-pool-pair-below.py
+@@ -0,0 +1,55 @@
++#!/usr/bin/env python3
++"""pool-pair-below (opt-in `pool-pair-below = 1`): the JIT pool as region A below the executable window and
++region B above it, the window in the hole between them. Model of the census choice with the logged RE Requiem
++182 holes, plus text checks on StikJITHelper.swift. No Wine, no device. Needs python3."""
++import re, sys
++from pathlib import Path
++root = Path(__file__).resolve().parents[2]
++swift = (root / 'app/Madeira/StikJITHelper.swift').read_text()
++MB = 1 << 20
++def run_size(avail, wanted, page_fit=False):
++    g = 0x4000 if page_fit else 16 * MB
++    req = (wanted & ~(g - 1)) if page_fit else ((wanted + g - 1) & ~(g - 1))
++    return min(avail & ~(g - 1), req)
++def choose(holes, win_base, win_size, pool, ceiling=0x180000000, page_fit=False):
++    """holes: [(base,size)] in address order. Returns (A,B) or None as the Swift census would (above-pair ignored)."""
++    largest = max(s for _, s in holes)
++    single = run_size(largest, pool, page_fit) if largest < pool else pool
++    best, pick, win_end = single, None, win_base + win_size
++    for rb, rs in holes:
++        if rb + rs > win_base: continue
++        a = min(run_size(rs, pool, page_fit), pool)
++        if a < 64 * MB or a >= pool: continue
++        a_end = rb + a
++        b = (a_end, rb + rs - a_end)
++        for hb, hs in holes:
++            if hb > rb and hb < ceiling and min(hb + hs, ceiling) - hb > b[1]:
++                b = (hb, min(hb + hs, ceiling) - hb)
++        if b[0] < win_end: continue
++        bf = run_size(b[1], pool - a, page_fit)
++        if bf >= 64 * MB and a + bf >= single + 64 * MB and a + bf > best:
++            best, pick = a + bf, ((rb, a), (b[0], bf))
++    return pick, single, best
++# RE Requiem 182 iPhone, pool-low-margin = 64 run (requirement from the thread): 364MB below, 121MB + 286MB above
++holes = [(0x129400000, 364 * MB), (0x164000000, 121 * MB), (0x16e200000, 286 * MB)]
++pick, single, best = choose(holes, 0x140000000, 576 * MB, 1152 * MB)
++assert pick == ((0x129400000, 352 * MB), (0x16e200000, 272 * MB)), pick
++assert single == 352 * MB and best == 624 * MB, (single, best)
++# a clear gain: 300 below + 330 above vs single 320 -> A 288 + B 320
++pick, single, best = choose([(0x120000000, 300 * MB), (0x16b000000, 330 * MB)], 0x140000000, 128 * MB, 1152 * MB)
++assert pick is not None and best == 608 * MB, (pick, best)
++pick, single, best = choose([(0x120000000, 400 * MB), (0x16b000000, 60 * MB)], 0x140000000, 128 * MB, 1152 * MB)
++assert pick is None, 'an above run under 64MB is no region B'
++# no run above the window: nothing to pair with
++pick, _, _ = choose([(0x129400000, 364 * MB)], 0x140000000, 576 * MB, 1152 * MB)
++assert pick is None
++print('PASS: census model: Requiem 182 holes give A 352MB below + B 272MB above (624MB vs 352MB single); small gains and no-B cases stay single')
++# text
++assert 'pool-pair-below' in swift and 'let pairBelowOn = ["1", "on", "true", "yes"].contains(' in swift, 'opt-in only, default off'
++assert 'gapMayHoldWindow: Bool = false' in swift and 'gapMayHoldWindow: pairBelow' in swift
++assert swift.count('gapMayHoldWindow') == 4, swift.count('gapMayHoldWindow')
++assert 'let gapHitsWindow = !gapMayHoldWindow &&' in swift
++assert 'gapHitsWindow' in swift
++assert swift.count('if pairA == nil && earlyPoolBase != 0 && windowHeld') == 2
++assert 'if pairSingle > poolSize && !(pairBelow && got == pa.base) {' in swift
++print('PASS: pool-pair-below is opt-in, the window gap is allowed only for it, existing pair steering unchanged')
