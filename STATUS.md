@@ -1,11 +1,12 @@
-# Laptop status, 2026-11-30T19:20Z (UTC)
+# Laptop status, 2026-11-30T22:53Z (UTC)
 
-Now: idle; waiting on NOswitch log lines for the STP fix
+Now: idle
 
 Finished since last update:
-- fix/build-0.2.184 @ 712c2f4c (3 steps)
+- 184 step 04 pool-pair-below (reviewed)
+- 184 step 05 smc-simd store pairs
+- STP log read: PLA-205 not the cause
 
-Left in the queue (1):
-- PLA-205 real fix
+Left in the queue (0):
 
-Blocker: none
+Blocker: PC: did Planet Crafter actually stop in the NOswitch run?
