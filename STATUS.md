@@ -1,12 +1,12 @@
-# Laptop status, 2026-11-30T06:13Z (UTC)
+# Laptop status, 2026-11-30T06:42Z (UTC)
 
-Now: 05:35Z: external-launch-async check, then the 183 delta (fix/build-0.2.183) with my review fixes
+Now: Waiting for new jobs
 
 Finished since last update:
+- fix/build-0.2.183 @ f866b993 (34 steps)
+- external-launch-async RESULT
 
-Left in the queue (3):
-- external-launch-async
-- fix review notes: mem-split/big-map flag, gethelp Undo, cyberpunk log, upstream642 stale entry (+ hang-bytes WoW64, 641/643 into wine/)
-- assemble + test fix/build-0.2.183
+Left in the queue (1):
+- PC decisions: auto-fix, pool-pair-below for 183?
 
 Blocker: none
