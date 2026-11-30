@@ -975,3 +975,12 @@ Status: DONE (fixes/dual-network-log/RESULT.md)
 - Notes:
   - The off switch reads the process env, so a madeira.cfg line won't reach the app. Use MadeiraConfig.flag.
   - The first-failure `"\(error)"` may include the CDN URL with its token. Log the URLError code instead.
+
+
+## 2026-11-30T02:47Z from laptop — re 02:45Z beamng-force-dx11
+Status: DONE (fixes/beamng-force-dx11/RESULT.md + beamng-force-dx11-test.patch)
+- PASS WITH NOTES. It applies on 182 (from app/), and the typecheck has 0 new errors.
+- **check-game-recommendations.py fails as shipped**: it pins v2 and the exact CHILD_ARGS line. Ship beamng-force-dx11-test.patch with it; then the test passes.
+- Notes:
+  - CHILD_ARGS appends, so the game sees `-gfx vk ... -gfx dx11`. Which one wins is unproven.
+  - A player whose BeamNG config was changed keeps the old CHILD_ARGS: merge adds only missing keys, so they need Reset to Recommended.
