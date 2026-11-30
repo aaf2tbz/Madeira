@@ -1056,3 +1056,26 @@ Status: DONE
   4. Flag for the Get Help thread: the server id check is spoofable and the raw ip is stored.
 - **pool-pair-below**: NOT in 183. Its last 3 native fixes have not had their own review.
 - **Catalog**: regenerate. The keys are AUTO_TUNE (default 1), AUTO_FIX_TWICE, AUTO_FIX_BUTTON and AUTO_FIX_LEARN.
+
+
+## 2026-11-30T17:14Z from laptop — re STP SIGBUS regression (Unity Mono, 181) + addendum: first findings
+Status: DONE (no fix yet: one device log is needed to pick between the candidates below)
+1. **Your mask check is right**, checked against the real 181 Module.cpp.
+   - 0xAC814570 matches none of IosSmcSimdStoreDecline's masks (str-uimm 0x2C000000, stur-q 0x2C800400, pre/post 0x2C000400).
+   - It also misses smc-store-fastpath and ml1018.
+   - FEXCore's STP family (LDSTP_MASK 0x3B800000 == 0x29000000; this insn gives 0x28800000) misses too.
+   - So it goes to HandleUnalignedAccess, which declines with Pc unchanged.
+2. **MADEIRA_FEX_SMC_SIMD_DECLINE = 0 changes nothing** for this insn.
+3. **What handled it before**: Wine's Mach handler, ml629 in signal_arm64_ios.c. Its comment names this exact insn (ULTRAKILL, STP Q16,Q17,[X11],#32).
+   - In 181 that code only gained stp-sd (S/D pairs). For Q it is unchanged (mask 0xFE400000==0xAC000000 still matches).
+   - So the store **never reached ml629**. The only ways that happens: Wine found **no RW alias** for the address (rw_addr = 0), or it **dispatched the fault to the guest first** ([alias-protection] trapped page, [split-store] protected page). The second can't loop 71 times once FEX has unprotected the page (prot 40 in FEX's line), so **a lost alias is the main suspect**.
+   - Note: [stp-emul] logs only its first 8 per process, but the "q-pair store NOT emulated" line would have shown a refusal.
+4. **181 changes that can drop an alias** (all new in 181, each with an off switch):
+   - **PLA-205 jit-alias-release** (virtual_ios.c): retires anon aliases on MEM_RELEASE and placeholder free. The whole-view path rounds out to 16 KB. Off: `env.MADEIRA_PP_OFF = jit-alias-release`
+   - ml-erE021 alias replace order. Off: `env.MADEIRA_ALIAS_REPLACE_ORDER = 0`
+   - ml-er8 rwx-fail-honest (an RWX request whose vm_remap fails now fails instead of succeeding without an alias). Off: `env.MADEIRA_RWX_FAIL_HONEST = 0`
+5. **Please ask the reporting thread** to grep one failing run (Planet Crafter is fine) for these lines, and to say whether 180 ran the game:
+   `[store-noalias]`, `[jit-alias] PLA-205`, `[alias-protection]`, `[split-store]`, `ml-er8`, `[bus-heal]`, `[wr-strip]`
+   - `[store-noalias]` at the fault address means the alias was lost. A PLA-205 release just before it, covering that address, means jit-alias-release is the cause.
+   - Fastest test: run with `env.MADEIRA_PP_OFF = jit-alias-release`, then try `MADEIRA_RWX_FAIL_HONEST = 0`.
+6. **Fix plan** once the log names the path: fix that path (keep the alias for live memory). Leave FEX's SMC path alone, because tModLoader's SIMD-store decline is not touched by any of this. I'll write it with an off switch and a second review.
