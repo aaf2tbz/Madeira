@@ -29,3 +29,13 @@ Rule 16 retest group (games/README.md#cef-big-picture): only games that add the 
 
 ## Also retest: Cyberpunk 2077 (added Nov 30 by coordinator)
 183 dies on `[jit-pool] EXHAUSTED ... want=0x4a3c000 bump=0x1f868000/0x38000000` then `cyberpunk2077.exe status=0xc0000135` (zip cyberpunk-load-2026-11-30-b.zip, not read by this thread). The ask is a 74 MB image for the game itself, so a helper-only cap helps only if helpers hold the tail in that run. Check its `[jit-pool] tail BIG` lines before adding the config lines; unproven either way.
+
+## Part 2 (Cyberpunk): NOCOPY for named exes only, added Nov 30
+Evidence (Cyberpunk thread, run b on 183, games/pages/cyberpunk-2077.notes.md line 33; zip not read by this thread): `[pool-img-top]` copies before the game exe: cpLauncher.exe 88.1 MiB, libxess_fg.dll 43.5, shell32 38.8, video64 26.4, kernelbase 25.2, steamclient64 24.8; pool 632 MB; then `[jit-pool] EXHAUSTED ... want=0x4a3c000` and `cyberpunk2077.exe status=0xc0000135`. Global `env.MADEIRA_X64_IMAGE_NOCOPY = 1` crashes the launcher (`PocoFoundation.dll+0x27cfe ... redprelauncher.exe`, 181, proven before/after), so it can't be used.
+No existing switch limits NOCOPY to one exe (only the global switch and JIT-pool auto).
+- New switch, OFF by default: `env.MADEIRA_X64_IMAGE_NOCOPY_EXES = Cyberpunk2077.exe` (case-insensitive comma list of image file names, exe or dll). An image whose name is in the list is mapped the way the global NOCOPY maps it; all other images keep the copy. With the global switch on, the list changes nothing.
+- Log once per image: `[nocopy-exes] rev=nocopy-exes-1 <name> mapped without a pool copy`.
+- Same file area as the global NOCOPY check; reuse it, don't add a new path.
+- Retest, Cyberpunk's own config adds `env.MADEIRA_X64_IMAGE_NOCOPY_EXES = Cyberpunk2077.exe`. Pass = no EXHAUSTED for cyberpunk2077.exe, the launcher still starts (no PocoFoundation fault), it reaches the intro and then gameplay.
+- Unproven: whether the game exe itself runs without a copy (the launcher didn't).
+Both parts are in one folder because they are the same failure class (pool spent before the program that needs it). They are separate switches and can ship apart.
