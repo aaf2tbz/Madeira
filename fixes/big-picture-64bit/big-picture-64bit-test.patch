@@ -1,0 +1,17 @@
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index 2910bf0f..61c54ee7 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -148,9 +148,10 @@ assert 'if bigPicture == true { Self.writeBigPictureBatch() }' in library \
+ # ml2230 (version 4, logs 111-112): CEF's verbose log is off. Version 5 (logs 113-114): V8 is interpreted again
+ # (version 4's MADEIRA_JITLESS = 0 froze the UI: every store to its pool-aliased code space was emulated).
+ bp = presets['steam-big-picture']
+-assert bp['version'] == 6 and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
++# big-picture-64bit (version 7): Valve's client is 64-bit now; its web helper is a Chromium host and gets layout 2.
++assert bp['version'] == 7 and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
+     and not any(l.startswith('env.MADEIRA_JITLESS') for l in bp['lines']) and 'env.MADEIRA_CEF_VERBOSE = 0' in bp['lines'] \
+-    and not any(l.startswith('env.MADEIRA_SC_PA_POOLS') for l in bp['lines']), bp
++    and 'env.MADEIRA_SC_PA_POOLS = 2' in bp['lines'] and 'env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe' in bp['lines'], bp
+ # ml2230: Big Picture's libraryfolders.vdf (config/ and steamapps/) gets Madeira's Steam library and the drives'
+ # libraries beside its own entries, before each start (env.MADEIRA_BIG_PICTURE_LIBRARIES = 0 leaves them alone).
+ assert 'listMadeiraLibraries(in: folder)' in library \

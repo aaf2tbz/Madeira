@@ -13,3 +13,7 @@
   - Steam still starts some 32-bit helpers (for example gldriverquery.exe, steamerrorreporter.exe). Under layout 2 they may hit `[wow-window] REJECTED` / BOOT FAILED 'guest-window-reserve' (the Visual C++ case of 2026-10-03). Watch for that in the retest.
   - The steamsysinfo/gldriverquery 0xc0000005 crashes may be this. Unproven: I don't have the 182 log here.
 - **Rest of the log**: not checked, because the 182 Big Picture log isn't on the laptop. Push it (or the relevant lines) to fix/laptop-chat and I'll look.
+
+
+## 2026-11-30T01:57Z addendum: host test
+tests/host/check-game-recommendations.py FAILS with this patch: it pins Big Picture at v6 and asserts no SC_PA_POOLS line (I missed this at 01:05Z, sorry). big-picture-64bit-test.patch updates the pin to v7 and checks both new lines. With it the test passes.
