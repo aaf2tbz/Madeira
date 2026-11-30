@@ -1,12 +1,11 @@
-# Laptop status, 2026-11-29T23:58Z (UTC)
+# Laptop status, 2026-11-30T00:04Z (UTC)
 
-Now: kcb-table (OW2): applies on 181 and on 182's 6 steps, ntdll-unix compiles (no new warnings); second review running
+Now: fix/build-0.2.182 @ 184c2315: 7 steps (kcb-table added). Now: 22:50Z 183 batch
 
 Finished since last update:
-- fix/build-0.2.182 @ e7211cc5 (wine-linux OUT, 6 steps)
+- kcb-table step 07 in 182 @ 184c2315, 7 ok on fresh 181
 
-Left in the queue (2):
-- kcb-table review -> step 07 if PASS
-- 22:50Z 183 batch
+Left in the queue (1):
+- 22:50Z 183 batch report
 
 Blocker: none
