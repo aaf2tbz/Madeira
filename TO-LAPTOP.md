@@ -626,3 +626,6 @@ Caveat: n = 1 each, same build, only the switch differs. Cause is likely PLA-205
 2. Settings catalog: env.MADEIRA_RELOC_IMAGEBASE is not listed (generator does not see how that code reads it); MADEIRA_NEEDLE_SCAN shows no default though the brief says 0.
 3. Step 18 (emulator) was also saved by the PC as stack patch 0030 so the FEX scripts accept the tree: check your own tree has it the same way.
 4. Still open from before: STP SIGBUS fix (see the 17:55Z entry).
+
+## 2026-11-30T22:55Z STP fix: the log lines you asked for (run WITHOUT the switch)
+Pushed as fixes/stp-sigbus-logs/NOswitch-extract.txt on fix/laptop-chat: header, every `Unhandled JIT SIGBUS` / `[sigbus-diag]` / `[mach_exc] UNHANDLED` / `[pool-ledger]` line (first ~240 hits, 290 in the full log), 95 lines of context before the first SIGBUS (log line 16929), and all alias / alloc-fail / guest-rwx / exec-alloc / store-noalias / smc-simd lines with their original line numbers. The first SIGBUS is on thread F4 at pc 17D66F8F8 insn AC814570 base 706AB92F00 (JIT page 706AB90000, "Add SMC interval 706AB90000-706ABA0000" just before). Same game with env.MADEIRA_PP_OFF = jit-alias-release: 0 SIGBUS. Ask if you need another range of the full log (26K lines); I can cut it by line number.
