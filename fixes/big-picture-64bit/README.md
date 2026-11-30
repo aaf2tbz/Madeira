@@ -1,0 +1,6 @@
+# big-picture-64bit (for 183; cloud, 2026-11-30; NOT compiled, NOT device-tested)
+Cameron, 0.2.182 iPhone log: Steam Big Picture "updates Steam in a Wine desktop and does nothing".
+Proven (log): steam.exe, steamwebhelper.exe, steamclient64.dll all "mapped without a pool copy (pure x64)"; SteamUpdater downloads steam_client_win64. steamwebhelper.exe ends 5 times with status 0x80000003 inside chrome_elf.dll start-up (lived 0.31-1.34 s); before the first one, [jumbo#1-3,6-8] 16 GB and [jumbo#9-10] 32 GB reservations are refused (st 0xc0000018/0xc0000017); log line [brp-contain] says: needs env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = <its exe>.
+Cause chain: the Big Picture list (steamBigPicture v6) dropped SC_PA_POOLS in v3 for the old 32-bit client; Valve's client is 64-bit now, so the web helper is a 64-bit Chromium host like BeamNG's. Online: Valve moved the Windows client to 64-bit in Dec 2025 (ghacks, Tom's Hardware, TechSpot).
+Fix: steamBigPicture version 7 adds env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe. Off: delete both lines (Reset to Recommended gives them back).
+UNPROVEN that these two lines stop the int3; second review and device run needed. Quick test needing no build: add the two lines to the Big Picture game config.
