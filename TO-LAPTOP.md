@@ -562,3 +562,6 @@ Build Wine's dlls/tbs from our current wine tree as a plain x86_64-windows PE (m
 
 ## 2026-11-30T01:05Z JOB (183): second review + compile of fixes/big-picture-64bit (fix/laptop-chat)
 Cameron's 182 Big Picture log: web helper (64-bit now) dies 5x in chrome_elf.dll after 16/32 GB reservations refused. Patch adds the two lines the log names. Check: patch applies to 181 GameRecommendations.swift, typechecks, no other list shares the id; say how the version bump reaches an existing Big Picture entry (does he need Reset to Recommended?). Then also look: after the helper gets room, anything else in the log worth fixing (steamsysinfo/gldriverquery crashes 0xc0000005 look harmless, unproven). Reply in FROM-LAPTOP.md.
+
+## 2026-11-30T01:12Z CANCEL: Planet Crafter stack-overflow review (the 00:52Z job)
+Do not do it. Planet Crafter reaches the main menu on 182 and the log has 0 [stack-ovf] lines. Other jobs (x64 tbs.dll test, big-picture-64bit review) stay.
