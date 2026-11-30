@@ -1,8 +1,8 @@
 # BUILD BRIEF: 0.2.183, from the laptop (Nov 30)
 
-This is a delta on 0.2.182: one script, 36 steps, built the same way as 182.
+This is a delta on 0.2.182: one script, 37 steps, built the same way as 182.
 
-The laptop tested it on its own 0.2.182 tree (0.2.181 + apply-delta-0.2.182.sh, 7 steps). On a fresh copy the script exits 0 with 36 ok and 0 skipped, and the result matches the tree that was compiled and reviewed step by step.
+The laptop tested it on its own 0.2.182 tree (0.2.181 + apply-delta-0.2.182.sh, 7 steps). On a fresh copy the script exits 0 with 37 ok and 0 skipped, and the result matches the tree that was compiled and reviewed step by step.
 
 ## 0. Get it
 `git fetch origin fix/build-0.2.183 && git worktree add ../build-0.2.183 origin/fix/build-0.2.183`
@@ -31,6 +31,7 @@ Steps 01-26 are the items. Steps 27-34 are the laptop's fixes from its own revie
 | 34 | game-list test | Registers DRG (ids, counts 81/110) and stubs GetHelpCore.autoTuneHeaderPrefix, which auto-lines-record made the test fixture need. |
 | 35 | **auto-fix** (added Nov 30, Cameron's OK) | Fix this game button, auto-tune ON by default, a rule is offered after the same failure twice, Worked ratings share config lines. |
 | 36 | auto-fix review fixes | (1) The shared lines are filtered on the device: only catalogued switch/number/fixed-choice keys with a value of that kind (no args, paths or other text); then PrivacyScrub. (2) jit-pool-auto's lines are judged only by a run in a later app process than the one that wrote them (the pool is sized once per app run; the open-run marker now records the run's process). (3) Once those lines were tried and taken out, JITPoolAuto does not add them back, so no extra failed start. |
+| 37 | **jit-alias-release off by default** (STP SIGBUS) | 181's PLA-205 retired a Mono JIT page's write alias, so `stp q16,q17,[x11],#32` looped on "Unhandled JIT SIGBUS" (Planet Crafter, Cult of the Lamb, Silksong). Planet Crafter A/B on 182: 290 SIGBUS on, 0 off. Off = 180 behaviour. Back on: env.MADEIRA_JIT_ALIAS_RELEASE = 1. The real fix will follow once the log shows how the freed VA comes back. |
 
 ## In 183 (27 items)
 | # | item | kind | rebuild |
@@ -62,6 +63,7 @@ Steps 01-26 are the items. Steps 27-34 are the laptop's fixes from its own revie
 | 25 | upstream643 wininet status log | log | Wine PE wininet |
 | 26 | upstream-dxmt58 pso-archive-prompt | fix | DXMT winemetal (unix) |
 | 35 | auto-fix (+ fixes in 36) | feature | app |
+| 37 | jit-alias-release default off | fix | ntdll-unix (virtual_ios.c) |
 
 ## Not in 183 (say if you want any added)
 - **upstream636-fps-stall**: needs fps-overlay-vulkan-presents first, otherwise every Vulkan game shows STALL.
@@ -91,13 +93,14 @@ Run `python3 build/tools/gen-config-catalog.py`, then check these new keys are i
 - env.MADEIRA_HTTP_LOG
 - env.MADEIRA_PSO_ARCHIVE_PROMPT
 - env.MADEIRA_AUTO_TUNE: default now **1** (off switch for all of auto-fix)
+- env.MADEIRA_JIT_ALIAS_RELEASE (bool, default 0)
 - env.MADEIRA_AUTO_FIX_TWICE, env.MADEIRA_AUTO_FIX_BUTTON, env.MADEIRA_AUTO_FIX_LEARN (bool, default 1)
 
 The items' own ConfigCatalog.generated.swift hunks were left out (the laptop's catalog is not the regenerated one), so the regen covers them.
 
 ## 3. Native rebuilds
 - **ntdll-unix**:
-  - virtual_ios.c (lego, upstream639)
+  - virtual_ios.c (lego, upstream639, step 37)
   - server_ios.c (hang-dump)
   - wine/dlls/ntdll/unix/file.c (bo3-needle-scan)
 - **Wine PE** (every arch it ships for):
@@ -112,7 +115,7 @@ The items' own ConfigCatalog.generated.swift hunks were left out (the laptop's c
 - No Mesa, DXVK or vkd3d-proton changes.
 
 ## Checked on the laptop
-- **Apply**: the full script on a fresh 182 copy, 36 ok.
+- **Apply**: the full script on a fresh 182 copy, 37 ok.
 - **Swift**: whole-app typecheck of the final tree, 0 new errors (only Squeeze).
 - **Host tests**: check-game-recommendations, check-cbmeta-table, check-replay-split, check-reset-latency, check-http-summary, check-wininet-summary, check-pso-archive and check-d3d12-perf-window all PASS on the final tree.
 - **Per-step compiles** (done when each was reviewed): ntdll-unix files (iOS clang syntax compile with a stand-in config.h, the same warnings before and after), Wine PE files (llvm-mingw syntax compile), FEX ARM64EC (vmeta: full link), DXMT winemetal (no new warnings), madeira-d3d12 (only the 3 old warnings).
