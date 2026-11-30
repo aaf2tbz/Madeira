@@ -16,3 +16,12 @@ Applied on 0.2.181 (the laptop's 181 tree) in the 22:50Z batch order, together w
    - No server test.
 7. Threading OK (main). AutoFixSection.body reads files on every redraw (minor).
 Catalog: env.MADEIRA_AUTO_TUNE (default 0 → 1), MADEIRA_AUTO_FIX_TWICE, MADEIRA_AUTO_FIX_BUTTON, MADEIRA_AUTO_FIX_LEARN. KillList can only switch them off once they are in the catalog as .bool.
+
+
+## In 183 (2026-11-30T16:26Z, laptop)
+Added to fix/build-0.2.183 as step 35, with step 36 holding the laptop's fixes. The second review of 36 is PASS WITH NOTES.
+- **Privacy**: the lines are now filtered on the device before anything is sent. Only catalogued bool, int or choice keys with a matching value pass. Int means an Int or 0x plus hex. args, paths and unknown keys never pass. install_id is the random per-install UUID.
+- **Pool lines**: a run in the same app process as the write no longer judges them. The open-run marker stores the run's process (auto-tune-proc). JITPoolAuto does not add them back after a takeOut, so there is no extra failed start.
+- **Off switch**: env.MADEIRA_AUTO_TUNE = 0 (MadeiraConfig.flag) turns off all of it.
+- **Server** (not fixed here): the id check is spoofable and the raw ip is stored.
+- **Note**: `tried` is never cleared. After a takeOut or Undo, the pool lines stay off for that game.
