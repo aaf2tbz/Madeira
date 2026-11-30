@@ -1,11 +1,11 @@
-# Laptop status, 2026-11-30T17:15Z (UTC)
+# Laptop status, 2026-11-30T18:15Z (UTC)
 
-Now: waiting on STP regression device log
+Now: waiting: NOswitch log lines for PLA-205 fix; 183 temp option decision
 
 Finished since last update:
-- STP regression: FEX ruled out, alias-loss candidates sent
+- STP A/B analysed
 
 Left in the queue (1):
-- STP fix after log
+- PLA-205 real fix
 
 Blocker: none
