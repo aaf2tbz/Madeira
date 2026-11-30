@@ -1,0 +1,145 @@
+diff --git a/app/Madeira/AutoTune.swift b/app/Madeira/AutoTune.swift
+index 91888918..be53088c 100644
+--- a/app/Madeira/AutoTune.swift
++++ b/app/Madeira/AutoTune.swift
+@@ -23,6 +23,24 @@ enum AutoTune {
+     /// (auto-fix) env.MADEIRA_AUTO_FIX_TWICE = 0: offer a rule the first time a run fits it, not the second.
+     static let needTwice = MadeiraConfig.flag("MADEIRA_AUTO_FIX_TWICE", fallback: true)
+ 
++    /// (auto-fix) When this app process started. The JIT pool is sized once per process, so jit-pool-auto's lines
++    /// only take effect after Madeira is reopened: a run in the same process must not judge them. nil if the
++    /// kernel does not say (then every later run judges, as before).
++    static let processStarted: Date? = {
++        var kp = kinfo_proc()
++        var size = MemoryLayout<kinfo_proc>.stride
++        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
++        guard sysctl(&mib, 4, &kp, &size, nil, 0) == 0, kp.kp_proc.p_un.__p_starttime.tv_sec > 0 else { return nil }
++        let tv = kp.kp_proc.p_un.__p_starttime
++        return Date(timeIntervalSince1970: Double(tv.tv_sec) + Double(tv.tv_usec) / 1_000_000)
++    }()
++
++    /// (auto-fix) True when this game tried rule `id` and it came out again (a failed trial, Undo, or the player
++    /// took the lines out). JITPoolAuto then does not write the same lines back by itself.
++    static func triedAndOut(_ id: String, windowsPath: String) -> Bool {
++        enabled && state(windowsPath).tried.contains(id)
++    }
++
+     private static let queue = DispatchQueue(label: "madeira.auto-tune", qos: .utility)
+     /// "<offset> <start time>" in one value, so a reader never pairs one run's offset with another's time.
+     private static let markKey = "autoTune.runMark"
+@@ -75,7 +93,9 @@ enum AutoTune {
+     /// For madeira-trail-open.txt (LogTrail.Session.saveMarker): this run's log position.
+     static func markerLines() -> [String] {
+         guard enabled, let m = mark() else { return [] }
++        // (auto-fix) auto-tune-proc: the app process this run ran in, for a run judged after Madeira is reopened.
+         return ["auto-tune-offset=\(m.offset)", "auto-tune-at=\(m.at)"]
++            + (processStarted.map { ["auto-tune-proc=\($0.timeIntervalSince1970)"] } ?? [])
+     }
+ 
+     /// This run's start in the log, only when play() marked this run (within 10 s of its start).
+@@ -95,7 +115,7 @@ enum AutoTune {
+         // Now, before GetHelpCenter.gameFinished's main-queue block can end Get Help's own check.
+         let busy = GetHelp.fixChecks[windowsPath] != nil
+         judge(title: title, windowsPath: windowsPath, started: started, seconds: seconds, windowShown: windowShown,
+-              ending: ending, log: url, offset: offset, getHelpBusy: busy)
++              ending: ending, log: url, offset: offset, getHelpBusy: busy, runProcess: processStarted)
+     }
+ 
+     /// LogTrail.reportLastRun: Madeira closed while the game ran in the foreground; its log is now madeira-log.prev.txt.
+@@ -107,11 +127,13 @@ enum AutoTune {
+             return
+         }
+         judge(title: title, windowsPath: windowsPath, started: Date(timeIntervalSince1970: at), seconds: 0, windowShown: false,
+-              ending: .killed, log: url, offset: offset, getHelpBusy: GetHelp.fixChecks[windowsPath] != nil)
++              ending: .killed, log: url, offset: offset, getHelpBusy: GetHelp.fixChecks[windowsPath] != nil,
++              runProcess: fields["auto-tune-proc"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) })
+     }
+ 
+     private static func judge(title: String, windowsPath: String, started: Date, seconds: Double, windowShown: Bool,
+-                              ending: AutoTuneCore.Ending, log url: URL, offset: UInt64, getHelpBusy busy: Bool) {
++                              ending: AutoTuneCore.Ending, log url: URL, offset: UInt64, getHelpBusy busy: Bool,
++                              runProcess: Date?) {
+         let rules = Self.rules
+         queue.async {
+             let scan = AutoTuneCore.scan(fileAt: url, from: offset, rules: rules)
+@@ -124,7 +146,12 @@ enum AutoTune {
+                     LogStore.shared.log("[auto-tune] \(trial.rule) for \(title): its lines were taken out already; not judged")
+                 }
+                 // 1. A fix that was tried: the run after its Apply judges it.
+-                if let trial = s.trial, started > trial.appliedAt {
++                // (auto-fix) runProcess: when the app process the judged run ran in started (nil: not known, judge as before).
++                if let trial = s.trial, started > trial.appliedAt, rules.first(where: { $0.id == trial.rule })?.auto == true,
++                   let runProcess, runProcess <= trial.appliedAt {
++                    // (auto-fix) The run was in the app process that wrote the lines: its pool kept the old size.
++                    LogStore.shared.log("[auto-fix] \(trial.rule) for \(title): not judged yet; it applies after Madeira is reopened")
++                } else if let trial = s.trial, started > trial.appliedAt {
+                     let rule = rules.first { $0.id == trial.rule }
+                     switch AutoTuneCore.verdict(trial, rule: rule, ending: ending, seconds: seconds, windowShown: windowShown, scan: scan) {
+                     case .keep:
+diff --git a/app/Madeira/ConfigCatalog.swift b/app/Madeira/ConfigCatalog.swift
+index 28b0ce22..f346491f 100644
+--- a/app/Madeira/ConfigCatalog.swift
++++ b/app/Madeira/ConfigCatalog.swift
+@@ -36,6 +36,23 @@ enum ConfigCatalog {
+         return generated.map(\.category).filter { seen.insert($0).inserted }
+     }()
+     static let keys = Set(generated.map(\.key))
++    private static let byKey = Dictionary(generated.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
++
++    /// (auto-fix-learn) True when "key = value" may leave the device: the key is catalogued as a switch, a number
++    /// or a fixed choice, and the value fits that kind. Free-text keys (args, paths, names...) and unknown keys never do.
++    static func shareable(key: String, value: String) -> Bool {
++        guard let o = byKey[key] else { return false }
++        let v = value.trimmingCharacters(in: .whitespaces)
++        switch o.kind {
++        case .bool: return ["0", "1", "true", "false", "yes", "no", "on", "off"].contains(v.lowercased())
++        case .int:
++            if v.count <= 12, Int(v) != nil { return true }
++            let hex = v.lowercased()
++            return hex.hasPrefix("0x") && (3...18).contains(hex.count) && hex.dropFirst(2).allSatisfy { $0.isASCII && $0.isHexDigit }
++        case .choice: return o.choices.contains { $0.value == v }
++        case .text: return false
++        }
++    }
+ }
+ 
+ /// Settings › All settings: every catalogued option, editable in place.
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+index 6c7dd229..77768a42 100644
+--- a/app/Madeira/GetHelpView.swift
++++ b/app/Madeira/GetHelpView.swift
+@@ -695,12 +695,14 @@ struct PlainDetails: View {
+                                    "problems": problems, "ran_seconds": Int(ask.seconds), "build": BuildStamp.text,
+                                    "device": LogRuns.device, "config_hash": hash]
+         // (auto-fix-learn) A "worked" after 60 s or more also sends this game's own config lines ("key = value", at
+-        // most 12, comments and the PrivacyScrub'd text only); the server keeps only known per-game keys and counts
+-        // this device once toward the shared-configs review. env.MADEIRA_AUTO_FIX_LEARN = 0: not sent.
++        // most 12). Filtered here, before anything is sent: only catalogued switch / number / fixed-choice keys with a
++        // value of that kind (ConfigCatalog.shareable); free text such as args or paths never leaves the device. Then
++        // PrivacyScrub'd as well. install_id is the random per-install UUID Get Help already sends (no hardware id).
++        // The server counts this device once toward the shared-configs review. env.MADEIRA_AUTO_FIX_LEARN = 0: not sent.
+         if answer == "worked", ask.seconds >= 60, MadeiraConfig.flag("MADEIRA_AUTO_FIX_LEARN") {
+             // Not the auto-fixer's own lines (pool-split, NOCOPY...): those are Madeira's, and were once wrong (Cyberpunk).
+             let own = Set(AutoTune.addedLines(ask.windowsPath).compactMap { $0.split(separator: "=").first.map { String($0).trimmingCharacters(in: .whitespaces) } })
+-            let lines = GameProfile.parse(cfg).filter { !own.contains($0.key) }.sorted { $0.key < $1.key }.prefix(12).map { "\($0.key) = \($0.value)" }
++            let lines = GameProfile.parse(cfg).filter { !own.contains($0.key) && ConfigCatalog.shareable(key: $0.key, value: $0.value) }.sorted { $0.key < $1.key }.prefix(12).map { "\($0.key) = \($0.value)" }
+             if !lines.isEmpty { body["lines"] = lines.map { PrivacyScrub.line($0) }; body["install_id"] = GetHelp.installID }
+         }
+         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+diff --git a/app/Madeira/LibraryBCD.swift b/app/Madeira/LibraryBCD.swift
+index c82d52b1..1fd05c83 100644
+--- a/app/Madeira/LibraryBCD.swift
++++ b/app/Madeira/LibraryBCD.swift
+@@ -323,6 +323,12 @@ enum JITPoolAuto {
+             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; automatic settings are off (MADEIRA_JIT_POOL_AUTO=0)")
+             return false
+         }
++        // (auto-fix) The lines were tried for this game and came out again (the next run still failed, or Undo):
++        // do not write them back, or the player gets one more failed start and the lines for good.
++        if AutoTune.triedAndOut("jit-pool-auto", windowsPath: windowsPath) {
++            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its lines were tried and taken out again, so they are not added back")
++            return false
++        }
+         // (auto-lines-record) Write through Get Help's shared writer as auto-tune rule "jit-pool-auto", so the record
+         // knows these two lines are Madeira's (Reset to clean state and an AutoTune takeOut can take them out, and Get Help
+         // can see who added them). env.MADEIRA_JIT_POOL_AUTO_RECORD = 0: the old direct write below, no record.

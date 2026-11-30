@@ -1,8 +1,8 @@
 # BUILD BRIEF: 0.2.183, from the laptop (Nov 30)
 
-This is a delta on 0.2.182: one script, 34 steps, built the same way as 182.
+This is a delta on 0.2.182: one script, 36 steps, built the same way as 182.
 
-The laptop tested it on its own 0.2.182 tree (0.2.181 + apply-delta-0.2.182.sh, 7 steps). On a fresh copy the script exits 0 with 34 ok and 0 skipped, and the result matches the tree that was compiled and reviewed step by step.
+The laptop tested it on its own 0.2.182 tree (0.2.181 + apply-delta-0.2.182.sh, 7 steps). On a fresh copy the script exits 0 with 36 ok and 0 skipped, and the result matches the tree that was compiled and reviewed step by step.
 
 ## 0. Get it
 `git fetch origin fix/build-0.2.183 && git worktree add ../build-0.2.183 origin/fix/build-0.2.183`
@@ -29,8 +29,10 @@ Steps 01-26 are the items. Steps 27-34 are the laptop's fixes from its own revie
 | 32 | external-launch-async | The @Published writes (folders, mounted, notePending) and publishOpened now run on main (DispatchQueue.main.sync off main). No deadlock found. |
 | 33 | drg-dx11-recommended | The DRG list ends with the standard "tested defaults" block, like every list (the game-list test requires it). |
 | 34 | game-list test | Registers DRG (ids, counts 81/110) and stubs GetHelpCore.autoTuneHeaderPrefix, which auto-lines-record made the test fixture need. |
+| 35 | **auto-fix** (added Nov 30, Cameron's OK) | Fix this game button, auto-tune ON by default, a rule is offered after the same failure twice, Worked ratings share config lines. |
+| 36 | auto-fix review fixes | (1) The shared lines are filtered on the device: only catalogued switch/number/fixed-choice keys with a value of that kind (no args, paths or other text); then PrivacyScrub. (2) jit-pool-auto's lines are judged only by a run in a later app process than the one that wrote them (the pool is sized once per app run; the open-run marker now records the run's process). (3) Once those lines were tried and taken out, JITPoolAuto does not add them back, so no extra failed start. |
 
-## In 183 (26 items)
+## In 183 (27 items)
 | # | item | kind | rebuild |
 |---|---|---|---|
 | 01 | dual-network-log (v2) | log | app |
@@ -59,9 +61,9 @@ Steps 01-26 are the items. Steps 27-34 are the laptop's fixes from its own revie
 | 24 | upstream642 slow cmdbuf log | log | madeira-d3d12 |
 | 25 | upstream643 wininet status log | log | Wine PE wininet |
 | 26 | upstream-dxmt58 pso-archive-prompt | fix | DXMT winemetal (unix) |
+| 35 | auto-fix (+ fixes in 36) | feature | app |
 
 ## Not in 183 (say if you want any added)
-- **auto-fix**: needs your decision. It turns MADEIRA_AUTO_TUNE on by default, and its server/privacy notes are open.
 - **upstream636-fps-stall**: needs fps-overlay-vulkan-presents first, otherwise every Vulkan game shows STALL.
 - **pool-pair-below** (+ native-182): a whole-build item (FEX + ntdll). The last 3 native fixes have not had their own review. Add it as its own step if wanted.
 - **menu-button-log** and **ffxv-compile-restart**: no patch yet.
@@ -88,6 +90,8 @@ Run `python3 build/tools/gen-config-catalog.py`, then check these new keys are i
 - env.MADEIRA_POOL_IMG_TOP
 - env.MADEIRA_HTTP_LOG
 - env.MADEIRA_PSO_ARCHIVE_PROMPT
+- env.MADEIRA_AUTO_TUNE: default now **1** (off switch for all of auto-fix)
+- env.MADEIRA_AUTO_FIX_TWICE, env.MADEIRA_AUTO_FIX_BUTTON, env.MADEIRA_AUTO_FIX_LEARN (bool, default 1)
 
 The items' own ConfigCatalog.generated.swift hunks were left out (the laptop's catalog is not the regenerated one), so the regen covers them.
 
@@ -104,11 +108,11 @@ The items' own ConfigCatalog.generated.swift hunks were left out (the laptop's c
 - **FEX ARM64EC + WOW64**: vmeta-load-fence (Core.cpp, OpcodeDispatcher.h, ARM64EC Module.cpp).
 - **DXMT**: winemetal_unix.c (dxmt58).
 - **madeira-d3d12 PE**: upstream640 and 642.
-- **App** (Swift): steps 01-12, 15, 19 and the fixes.
+- **App** (Swift): steps 01-12, 15, 19, 35 and the fixes.
 - No Mesa, DXVK or vkd3d-proton changes.
 
 ## Checked on the laptop
-- **Apply**: the full script on a fresh 182 copy, 34 ok.
+- **Apply**: the full script on a fresh 182 copy, 36 ok.
 - **Swift**: whole-app typecheck of the final tree, 0 new errors (only Squeeze).
 - **Host tests**: check-game-recommendations, check-cbmeta-table, check-replay-split, check-reset-latency, check-http-summary, check-wininet-summary, check-pso-archive and check-d3d12-perf-window all PASS on the final tree.
 - **Per-step compiles** (done when each was reviewed): ntdll-unix files (iOS clang syntax compile with a stand-in config.h, the same warnings before and after), Wine PE files (llvm-mingw syntax compile), FEX ARM64EC (vmeta: full link), DXMT winemetal (no new warnings), madeira-d3d12 (only the 3 old warnings).
@@ -118,6 +122,7 @@ The items' own ConfigCatalog.generated.swift hunks were left out (the laptop's c
 - App build / Metal step and device runs.
 - Linking dbgcore (it needs the configured Wine tree).
 - The whole host-test suite: an earlier run was stopped for low memory.
+- auto-fix's server part (fixes/auto-fix/server/, the Get Help worker) deploys separately. Open there: the id check is spoofable (the app key ships in the app) and vouchLines stores the raw ip.
 
 ## Reviews
 Every item had an independent second look. The results are in each fixes/<name>/RESULT.md on its branch or on fix/laptop-chat. Steps 27-34 were reviewed together by a separate reviewer: all PASS, with notes on 30 (new label not localised), 32 (some off-main reads and refreshSteam/externalStorageReconnected still race, left as before) and 27 (fine).

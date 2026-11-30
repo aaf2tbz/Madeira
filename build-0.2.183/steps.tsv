@@ -33,3 +33,5 @@
 32	32-fix-external-launch-async-publishes-on-main.patch	fix: external-launch-async publishes on main	as the step it fixes
 33	33-fix-drg-dx11-recommended-tested-defaults-test-registration.patch	fix: drg-dx11-recommended tested defaults + test registration	as the step it fixes
 34	34-fix-game-list-test-for-DRG-ids-counts-and-the-auto-lines-rec.patch	fix: game-list test for DRG (ids, counts) and the auto-lines-record GetHelpCore stub	as the step it fixes
+35	35-auto-fix.patch	auto-fix (Fix this game, auto-tune on by default, learn from Worked)	env.MADEIRA_AUTO_TUNE = 0 (all of it); MADEIRA_AUTO_FIX_BUTTON / _TWICE / _LEARN = 0 each
+36	36-fix-auto-fix-review-notes.patch	fix: auto-fix on-device line filter, jit-pool-auto judged after reopen and not re-added	as the step it fixes
