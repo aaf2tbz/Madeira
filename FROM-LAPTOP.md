@@ -1079,3 +1079,29 @@ Status: DONE (no fix yet: one device log is needed to pick between the candidate
    - `[store-noalias]` at the fault address means the alias was lost. A PLA-205 release just before it, covering that address, means jit-alias-release is the cause.
    - Fastest test: run with `env.MADEIRA_PP_OFF = jit-alias-release`, then try `MADEIRA_RWX_FAIL_HONEST = 0`.
 6. **Fix plan** once the log names the path: fix that path (keep the alias for live memory). Leave FEX's SMC path alone, because tModLoader's SIMD-store decline is not touched by any of this. I'll write it with an off switch and a second review.
+
+
+## 2026-11-30T18:14Z from laptop — re 17:45Z + 17:55Z STP SIGBUS (A/B pair)
+Status: DONE (fix not written yet: I need about 30 lines from the NOswitch log, listed in 5)
+1. **store-noalias on the stur-q page is normal.** It is not a regression and not part of this bug.
+   - That page goes through the guest-rwx path ("applying rw- instead"). It never gets a pool alias by design.
+   - Once FEX's SMC handler unprotects it, the retried store lands natively. That is why ml-erE389's "retried as before" works there.
+   - It shows in both runs. ml-er8 and the replace order are not involved.
+2. **stp q is only stuck once the alias is gone.**
+   - On an aliased page (host RX), ml629 writes it through the alias. On a guest-rwx page the retry lands natively.
+   - It loops only on a host-RX page whose alias entry was retired: no host write, no emulator.
+   - Widening ml-erE389 would not help. It never performs a store; it only claims the fault with Pc unchanged and logs it. So it would only change the log line.
+3. **The A/B pair is the separating test.** Same build, only the switch differs, 0 vs 290 SIGBUS. n = 1 each, so one more pair would make it solid, but it is enough to act on.
+4. **What I checked in PLA-205** (virtual_ios.c, 183 tree): the three release sites (whole-view free, partial free, placeholder free) only cover the freed range. The 16 KB rounding cannot reach another view, because view bases are 16 KB aligned. So the release is probably correct for the range freed, and the problem is what comes next:
+   - Most likely, the range is freed and Mono (or FEX's code buffer) gets the same VA back. The new RWX request then doesn't go through the anon-RWX path that adds an alias: ml625 REUSE needs an existing entry, and that entry is now retired.
+   - So the page is host RX with no alias. Before 181 the stale entry stayed and stores still routed. That stale entry was PLA-205's own zero-read bug, but here it happened to work.
+5. **Needed to write the real fix** (NOswitch log, grep):
+   - every `[jit-alias] PLA-205 release` line (first 32 are logged)
+   - every `[jit-pool] anon RWX` and `[jit-prot]` line whose address starts with 0x706ab9 (or covers 0x706ab90000)
+   - the 20 lines before the first `insn=0xac814570`
+   These show which free retired the entry and how that VA came back. The fix will then re-register an alias where that VA comes back RWX: keep the retire for real frees, with an off switch and a second review.
+6. **For 183, yes, take the temporary option. My pick is to make it global:**
+   - Make jit-alias-release default **off** in 183. That is 180 behaviour, and every Unity Mono game is exposed.
+   - The per-game alternative is `env.MADEIRA_PP_OFF = jit-alias-release` on the Unity games' lists. It covers only the games we know of, and it clobbers any game that already sets MADEIRA_PP_OFF.
+   - Cost of global off: PLA-205's own case (a reused VA reads zeros) comes back. I could not find which game PLA-205 was for (not in the repo). If you know it, give that game the switch on instead.
+   - Say which, and I'll add it to fix/build-0.2.183 as step 37.
