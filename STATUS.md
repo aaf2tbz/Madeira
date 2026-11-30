@@ -1,15 +1,12 @@
-# Laptop status, 2026-11-30T01:57Z (UTC)
+# Laptop status, 2026-11-30T06:13Z (UTC)
 
-Now: Waiting for new jobs
+Now: 05:35Z: external-launch-async check, then the 183 delta (fix/build-0.2.183) with my review fixes
 
 Finished since last update:
-- fix/lego-bp-wow-window pushed
-- pool-pair-below RESULT (FAIL) + catalog patch
-- big-picture-64bit test patch (missed at 01:05Z)
-- re9-pool-low-margin RESULT
 
-Left in the queue (2):
-- menu-button-log, ffxv-compile-restart: need patches
-- host tests 181 vs 182 (stopped: low memory)
+Left in the queue (3):
+- external-launch-async
+- fix review notes: mem-split/big-map flag, gethelp Undo, cyberpunk log, upstream642 stale entry (+ hang-bytes WoW64, 641/643 into wine/)
+- assemble + test fix/build-0.2.183
 
 Blocker: none
