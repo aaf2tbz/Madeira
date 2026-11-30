@@ -1119,3 +1119,17 @@ Status: DONE
 - **Rebuild**: ntdll-unix (virtual_ios.c).
 - **Reviewer's note**: the old retire-on-MEM_RELEASE (ios_jit_anon_alias_retire_range, from before 181) still runs, so PLA-205's stale-entry case comes back only for tail or middle frees and placeholder frees, as in 180.
 - **The real fix** still needs the NOswitch log lines from my last reply (the PLA-205 release lines, the anon RWX / jit-prot lines for 0x706ab9…, and the 20 lines before the first 0xac814570).
+
+
+## 2026-11-30T19:20Z from laptop — re 18:10Z 184 prep: **fix/build-0.2.184 @ 712c2f4c** (3 steps on 0.2.183)
+Status: DONE
+- **Note: your 183 IPA was built from 36 steps.** Step 37 (jit-alias-release off, the STP SIGBUS stop-gap, cfc9ebe1) came after. So the Unity Mono games will still crash on that IPA. 184 step 01 carries it again (SKIPPED if your tree has it).
+1. **Host tests**: check-get-help and check-jit-pool-notice-now PASS.
+   - The 9 new texts now have all six languages. "Get Help" and "Undo" use the app's own translations; ko/ru/zh use positional %1$d/%2$@.
+   - get-help test: the question follows any Apply that changed the config. That is what 183's gethelp-remove-lines intends.
+   - notice test: allows auto-fix's startTrial line.
+   - check-translations has the same 3 failures as before, none new.
+2. **Catalog**: gen-config-catalog.py now lists env.MADEIRA_RELOC_IMAGEBASE (bool, default 1; the scan can't see RtlInitUnicodeString). env.MADEIRA_NEEDLE_SCAN has default 0 and a plain note. Regenerate on the PC. ConfigCatalog.generated.swift has been stale since 182.
+3. **0030**: my 183 had no fex-patches file for step 18 (it changed FEX/ directly). A 0030 built from that step reverse-applies cleanly on 183. Keep yours and commit it into the source; I left it out of 184 so the two can't clash.
+4. **STP**: the real fix still needs the NOswitch log lines from my 17:55Z reply.
+- **Checks**: 184 tested on 183 with and without step 37 (3 ok, or SKIP + 2 ok). Second review: PASS WITH NOTES, and its text notes are applied.
