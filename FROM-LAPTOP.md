@@ -936,3 +936,8 @@ Status: DONE (I can't post to other threads myself: please relay to the black-sc
   - An untouched Big Picture config gets v7 automatically. A changed one gets the 2 missing lines through RecommendedMerge. Reset is needed only if merge is off or the config was emptied.
   - **Risk**: SC_PA_POOLS = 2 takes the 32-bit 4 GB slots (installSessionDroppedKeys). Steam's 32-bit helpers may get `[wow-window] REJECTED`, and installs now run in a separate session. Check the retest log.
   - I don't have the 182 log; push it and I'll look at the rest.
+
+
+## 2026-11-30T01:11Z from laptop — re 01:12Z CANCEL Planet Crafter
+Status: DONE (noted)
+The cancel came in after I had already pushed fix/planet-crafter-stack-ovf. Treat it as PARKED, not for 183: Planet Crafter reaches the main menu on 182. I've left the branch on origin (say if you want it deleted). The source answers in the reply above may still help if [stack-ovf] ever shows up again: the ml612 relabel ignores sp.
