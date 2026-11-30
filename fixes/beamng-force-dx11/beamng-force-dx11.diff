@@ -1,0 +1,24 @@
+--- a/Madeira/GameRecommendations.swift	2026-11-30 02:38:09.078807812 +0000
++++ b/Madeira/GameRecommendations.swift	2026-11-30 02:38:09.091769412 +0000
+@@ -2486,9 +2486,10 @@
+     /// MADEIRA_CEF_PA_EXES gives it Social Club's layout-2 PartitionAlloc/V8 room (MADEIRA_SC_PA_POOLS = 2), and
+     /// MADEIRA_CEF_CMDLINE lets CEF read the --single-process switch MADEIRA_CHILD_ARGS adds, since the
+     /// 512 GB address space holds one Chromium, not its gpu/utility/renderer children. Version 1 was ported on
+-    /// 2026-10-26 from a community list and stopped in chrome_elf.dll.
++    /// 2026-10-26 from a community list and stopped in chrome_elf.dll. Version 3 (2026-11-30) adds -gfx dx11: on
++    /// 0.2.182 the launcher once started the game with -gfx vk, which aborts (no fillModeNonSolid). Not device-tested.
+     static let beamngDrive = GameRecommendation(
+-        id: "beamng-drive", title: "BeamNG.drive", version: 2,
++        id: "beamng-drive", title: "BeamNG.drive", version: 3,
+         config: """
+         # Madeira's recommended settings for BeamNG.drive.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+@@ -2499,7 +2500,7 @@
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         env.MADEIRA_SC_PA_POOLS = 2
+         env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe
+-        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
++        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe -gfx dx11 --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
+         env.MADEIRA_CEF_CMDLINE = 1
+         # The defaults this list was tested with (upstream's differ).
+         env.MADEIRA_FREE_DELAY_MS = 2000

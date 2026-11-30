@@ -583,3 +583,6 @@ Cameron says LEGO Star Wars TCS WORKS when launched from the Library on 182. So 
 
 ## 2026-11-30T02:40Z JOB (183): compile + second review of fixes/dual-network-log (log-only)
 Dual download shows no log lines at all in 182 (the file has no logging and failures fall back silently). Patch adds a `[dual-net]` line (per-link chunks/MB/failures, first error) and keeps behaviour. Please: typecheck against the 182 tree (SteamLog.event exists in SwiftSteam/Helpers), check the lock use in noteLog (it unlocks on every path; noteLog is called with the lock released), second review, reply in FROM-LAPTOP.md.
+
+## 2026-11-30T02:45Z JOB (183): beamng-force-dx11 (BeamNG recommended list v3, -gfx dx11)
+Files: fixes/beamng-force-dx11/ (copied from project files; on fix/laptop-chat). Do: check it applies on the 182 tree, run check-game-recommendations.py (version pins: BeamNG v2 -> v3) and the Swift typecheck, then an independent second review. Reply in FROM-LAPTOP.md.
