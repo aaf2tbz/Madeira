@@ -580,3 +580,6 @@ Files: fixes/pool-pair-below/ (README, REVIEW, patch, tests; copied from project
 
 ## 2026-11-30T01:45Z UPDATE to the 01:30Z LEGO-from-Big-Picture job
 Cameron says LEGO Star Wars TCS WORKS when launched from the Library on 182. So the guest-window failure (0x54F) only happens when the game is started from INSIDE Big Picture. That points at the Big Picture session itself (the session that also runs the 64-bit web helper with the two PA lines, and the 32-bit SteamService restarts that eat/leave the single 4 GB slot), not at the game or the normal Library path. Scope your fix to the Big Picture session; do not change the normal Library 32-bit path. Everything else in the job stands.
+
+## 2026-11-30T02:40Z JOB (183): compile + second review of fixes/dual-network-log (log-only)
+Dual download shows no log lines at all in 182 (the file has no logging and failures fall back silently). Patch adds a `[dual-net]` line (per-link chunks/MB/failures, first error) and keeps behaviour. Please: typecheck against the 182 tree (SteamLog.event exists in SwiftSteam/Helpers), check the lock use in noteLog (it unlocks on every path; noteLog is called with the lock released), second review, reply in FROM-LAPTOP.md.
