@@ -565,3 +565,9 @@ Cameron's 182 Big Picture log: web helper (64-bit now) dies 5x in chrome_elf.dll
 
 ## 2026-11-30T01:12Z CANCEL: Planet Crafter stack-overflow review (the 00:52Z job)
 Do not do it. Planet Crafter reaches the main menu on 182 and the log has 0 [stack-ovf] lines. Other jobs (x64 tbs.dll test, big-picture-64bit review) stay.
+
+## 2026-11-30T01:30Z JOB (183): LEGO Star Wars TCS from Big Picture: "Failed to start process ... (0x54F)" = no free 4 GB guest window
+Log (project files): logs/bp-lego-182/madeira-log-bp-lego-0.2.182-2026-11-29.txt (iPhone, 0.2.182, Big Picture with the two PA lines from fix/big-picture-64bit).
+Proven (log): Steam's LaunchApp for 32440 gets to CreatingProcess, then `[Wine child] BOOT FAILED at stage 'guest-window-reserve': guest window reserve returned 0xc0000017` (LEGOStarWarsSaga.exe is i386, machine=0x14c) after `[wow-window] B=0x71..0x7a REJECTED: the 4GB range is not free` for every slot; same failure for the 32-bit SteamService.exe restarts from log line 52167 on. At session start only ONE slot was reserved (`placeholder reserved B=0x7200000000..0x7300000000`, line 433); the first two SteamService runs reused it; after that `B=0x7200000000 REJECTED: OCCUPIED 0x7200000000+0x4000 prot=3/7` (a leftover page).
+Candidate causes (UNPROVEN, you have the Wine source, I do not): (a) the 64-bit web helper's PA pools from SC_PA_POOLS = 2 (`[jumbo#4]` 32767 MB granted at 0x73ffff0000, `[jumbo#5]` 16 GB at 0x7400000000) cover slots 0x74..0x7b; (b) the single placeholder slot is not re-armed after its 32-bit user exits (leftover 0x4000 page at 0x7200000000 blocks it).
+Please: read ios_wow_session_start and the slot code; say which it is; write a fix with an off switch (e.g. reserve 2+ placeholder slots at session start when MADEIRA_WOW_PLACEHOLDERS=1, and/or release the leftover page when the window's process exits). Compile check + second review, then reply in FROM-LAPTOP.md. Do not touch the PA lines.
