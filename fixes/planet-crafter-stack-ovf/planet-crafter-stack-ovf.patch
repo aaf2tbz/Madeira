@@ -1,0 +1,46 @@
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index 7e939606..d8706e2a 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -17095,7 +17095,41 @@ bus_fatal:
+ 
+         /* Just below the limit = ran off the bottom. One page of slack covers a
+          * multi-register push that straddles the boundary. */
++        /* planet-crafter-stack-ovf rev=stack-ovf-sp-2: ...and only when the fault is just below this
++         * thread's sp, as a push off the bottom is (a store at most 4 KB under sp: a pre-indexed stp,
++         * or a JIT block's spill area). The Planet Crafter 181 logs show this block firing 149 times
++         * with used=0KB: sp was at (or within 1 KB under) EmulatorStackBase while the fault was about
++         * 16 KB below EmulatorStackLimit, ~270 KB under sp -- an access through some other pointer
++         * that happens to land below the emulator stack, not a stack overflow. Relabelling it c00000fd
++         * made Mono raise StackOverflowException and end its loading thread. Such a fault now keeps
++         * the code bus_fatal gave it (most likely c0000005 for an inaccessible page) and one line says
++         * why (first 16, then every 1000th). The ml611/ml612 case (FEX's recursive tree deleter's own
++         * prologue push, fault = sp - 0x20) is still relabelled.
++         * env.MADEIRA_STACK_OVF_SP_GATE = 0: relabel by fault address alone, as in 0.2.181. */
++        int so_sp_ok = 1;
+         if (slimit && fault < slimit && fault + 0x4000 >= slimit)
++        {
++            static int sp_gate = -1;
++            uint64_t gsp = SP_sig(bus_ctx);
++            if (sp_gate < 0)
++            {
++                const char *e = getenv( "MADEIRA_STACK_OVF_SP_GATE" );
++                sp_gate = !(e && e[0] == '0');
++            }
++            if (sp_gate && !(fault < gsp && gsp - fault <= 0x1000))
++            {
++                static unsigned long gate_n;
++                so_sp_ok = 0;
++                if (++gate_n <= 16 || (gate_n % 1000) == 0)
++                    dprintf( 2, "[stack-ovf] stack-ovf-sp-2 #%lu NOT relabelled: fault=0x%llx is below the emulator "
++                                "stack [0x%llx..0x%llx] but not just below sp=0x%llx (tid=%04x pc=%p); keeping the "
++                                "fault's own code (env.MADEIRA_STACK_OVF_SP_GATE=0 relabels it as before)\n",
++                             gate_n, (unsigned long long)fault, (unsigned long long)slimit,
++                             (unsigned long long)sbase, (unsigned long long)gsp,
++                             so_teb ? (unsigned int)(ULONG_PTR)so_teb->ClientId.UniqueThread : 0, pc );
++            }
++        }
++        if (so_sp_ok && slimit && fault < slimit && fault + 0x4000 >= slimit)
+         {
+             static unsigned long so_n;
+             unsigned long n = ++so_n;
