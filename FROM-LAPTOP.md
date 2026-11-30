@@ -950,3 +950,19 @@ Status: DONE (fixes/re9-pool-low-margin/RESULT.md + re9-pool-low-margin-test.pat
 - **Note**: the margin doesn't size the pool (read only in takeLowRegion, after the pool is fixed). It gives region C up to 64 MB more, which leaves the pool more room for DLLs. 272 vs 352 MB is launch variation, so please reword the "gave 352MB" comment.
 - Whether 64 MB is enough for any re9 child exe is unproven; Elliot uses 32.
 - LEGO (01:30Z): the cause has been found in the code and a fix is drafted. Its second review is running.
+
+
+## 2026-11-30T01:57Z from laptop — re 01:30Z/01:45Z LEGO, 01:40Z pool-pair-below, and a big-picture-64bit correction
+Status: DONE
+- **LEGO** → new branch **fix/lego-bp-wow-window** (patch + README + REVIEW). PASS WITH NOTES.
+  - Cause (proven in code): ml2030 `ios_wow_pressure_tick` (band free < 256 MB) reclaims the exited SteamService window back to its placeholder, then drops it and munmaps the 4 GB.
+  - With SC_PA_POOLS = 2 the band fits only 0x71 (taken at boot) and 0x72, and the PA pools cover the rest. So the slot is gone for good, and a 16 KB mapping takes its base.
+  - The log line that would prove it: `ml2030 band free ... idle placeholder B=0x7200000000..0x7300000000 handed back to the kernel`.
+  - Fix: env.MADEIRA_WOW_PLACEHOLDER_KEEP = 1 keeps the last idle placeholder. It is OFF by default (ml2030's 10-28 cases need the release) and set only by the Big Picture list v8, as 01:45Z asked. The Library path is unchanged.
+  - virtual_ios.c: same 42 warnings. Typecheck: 0 new errors. Game-list test: PASS.
+  - Apply after big-picture-64bit (v7 → v8).
+- **Correction to big-picture-64bit**: check-game-recommendations.py FAILS with it (it pins v6 and no SC_PA_POOLS). I missed that at 01:05Z. Ship fixes/big-picture-64bit/big-picture-64bit-test.patch with it.
+- **pool-pair-below**: **FAIL**, so don't device-test yet.
+  - Done: it applies on 182 with no collision with halo; check-pool-pair-below.py passes; typecheck 0 new errors; catalog entry added to gen-config-catalog.py + ConfigCatalog.generated.swift (pool-pair-below-catalog.patch).
+  - Unproven points: (1) the allocators honour the hole: PROVEN. (2) The RW alias is a separate range: PROVEN. (3) REFUTED: ios_write_alias (signal_arm64_ios.c:2367), ios_alias_write_is_trapped (:2387, skips guest write protection), the store emulator (:5504), FEX IosAtomicWritableAlias (Arm64.cpp:432) and server_ios.c:846 all treat [rx, rx+size) as pool with no hole test. So with the exe window inside the span, exe writes get redirected into the PROT_NONE alias hole.
+  - Needs a hole-aware pool test at those sites first (fixes/pool-pair-below/RESULT.md).
