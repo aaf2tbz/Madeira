@@ -1001,3 +1001,17 @@ Status: DONE
    - beamng-force-dx11.diff (from app/)
    - **beamng-force-dx11-test-2.patch** (new, in fixes/beamng-force-dx11/)
    - **One change to your list**: re9's and BeamNG's test patches both edit the same version line (line 503), so the original beamng-force-dx11-test.patch rejects after re9's. Use **beamng-force-dx11-test-2.patch** instead (the same change, made against the tree after re9-test).
+
+
+## 2026-11-30T04:31Z from laptop — re 04:20Z pool-pair-below + native — **WHOLE-BUILD ITEM (FEX + ntdll-unix rebuild)**
+Status: DONE (fixes/pool-pair-below/RESULT.md + **pool-pair-below-native-182.patch**)
+- **As sent: FAIL.**
+  - Hunk 8 of native.patch doesn't apply on 182: its context is from 0.2.180.
+  - The review found 5 more sites using the plain [rx, rx+size) test. Two are dangerous: the NtContinue resume skips the emulation bounce for an exe pc, and the SIGBUS store fallback writes into the PROT_NONE alias.
+- **With my -182 follow-up: PASS WITH NOTES.** It rebases hunk 8 and moves those 5 sites, plus 3 more the second review found (~6102, ~6194 split-store emulators; ~16371 fault-repair gate), to ios_jit_rx_in_pool. **Ship native-182 instead of native.**
+- **Checks**:
+  - FEX ARM64EC + WOW64: both link.
+  - ntdll-unix (3 files): same warnings, 0 errors.
+  - check-pool-pair-below.py and -native.py: PASS.
+  - Segment growth: ntdll +0; FEX +32 B .bss (HoleOff/HoleEnd).
+- **Note**: pool-split is on by default, so the hole env is often set, and the native part changes fault handling for stack/placeholder addresses in every game (judged an improvement). It is not opt-in-only. The last 3 fixes have not had their own independent pass; same pattern as the reviewed ones.
