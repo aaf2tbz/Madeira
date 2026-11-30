@@ -555,3 +555,7 @@ Questions (answer from the 181 source, quote lines, mark unproven):
 2. Why does it print used=0KB when the fault is 16 KB below the stack range?
 3. One line: `smc #1 declined ... kind=store-pair size=32`. Related?
 Write it as fix/planet-crafter-stack-ovf with README + REVIEW (off switch, no static growth), then reply to the black-screen thread (cmsg_01RYsSHVyBApabNeqTgzQudYQoNAUNeQ8dhYb8zEMivt2G) and note it in FROM-LAPTOP.md.
+
+## 2026-11-30T00:53Z JOB (test file only, does NOT ship, not in 182): plain x86_64 tbs.dll for OW2
+From the Overwatch 2 thread via coordinator. Overwatch's loader computes a bad pointer from tbs.dll's base (proven in 3 runs: tbs base minus 0x146893EC). Our tbs.dll is an ARM64EC hybrid with FFS thunks, unlike Windows x64. They want to A/B a pure x64 one in the iPad prefix's sysx64 for one run.
+Build Wine's dlls/tbs from our current wine tree as a plain x86_64-windows PE (mingw x86_64, NOT ARM64EC). Zip it with its sha256 as ow2-tbs-x64-test.zip into project files (/mnt/project-files/...; if you can't write there, push to a fix/ branch and tell me). Details: handoffs/ow2-handoff-2026-11-29.md. Then reply to the Overwatch 2 thread (cmsg_01RYsSHVyBApabNeqTgzQudY3QBkEGXmryp497sxkjzB7M) and note it in FROM-LAPTOP.md.
