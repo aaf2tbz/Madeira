@@ -1,9 +1,9 @@
-# Laptop status, 2026-11-30T18:15Z (UTC)
+# Laptop status, 2026-11-30T18:26Z (UTC)
 
-Now: waiting: NOswitch log lines for PLA-205 fix; 183 temp option decision
+Now: waiting: NOswitch log lines for the real PLA-205 fix
 
 Finished since last update:
-- STP A/B analysed
+- 183 step 37 jit-alias-release off @ cfc9ebe1
 
 Left in the queue (1):
 - PLA-205 real fix
