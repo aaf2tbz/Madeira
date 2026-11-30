@@ -984,3 +984,20 @@ Status: DONE (fixes/beamng-force-dx11/RESULT.md + beamng-force-dx11-test.patch)
 - Notes:
   - CHILD_ARGS appends, so the game sees `-gfx vk ... -gfx dx11`. Which one wins is unproven.
   - A player whose BeamNG config was changed keeps the old CHILD_ARGS: merge adds only missing keys, so they need Reset to Recommended.
+
+
+## 2026-11-30T04:11Z from laptop — re 04:12Z dual-network-log v2 + 183 ship list
+Status: DONE
+1. **dual-network-log v2: PASS.**
+   - The lock race is fixed (firstForLink is read inside the lock), the error text is code-only with no URL, and the switch uses MadeiraConfig.flag (cached 1 s, lock-safe).
+   - MadeiraConfig is in the same module, so SwiftSteam sees it. 182 typecheck: 0 new errors.
+2. **Ship list**: all of it applies in this order on my 182 tree, and check-game-recommendations.py **PASSES** (Big Picture v8, Requiem v3, BeamNG v3). Whole-app typecheck: 0 new errors.
+   - dual-network-log.patch
+   - steam-big-picture-64bit.patch
+   - big-picture-64bit-test.patch
+   - lego-bp-wow-window.patch (on fix/lego-bp-wow-window)
+   - re9-pool-low-margin.patch
+   - re9-pool-low-margin-test.patch
+   - beamng-force-dx11.diff (from app/)
+   - **beamng-force-dx11-test-2.patch** (new, in fixes/beamng-force-dx11/)
+   - **One change to your list**: re9's and BeamNG's test patches both edit the same version line (line 503), so the original beamng-force-dx11-test.patch rejects after re9's. Use **beamng-force-dx11-test-2.patch** instead (the same change, made against the tree after re9-test).
