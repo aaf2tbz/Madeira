@@ -5,3 +5,4 @@
 04	04-d3d12-dual-src-fallback-181-2.patch	d3d12-dual-src-fallback-181-2	madeira.cfg pso-dual-src-fallback = 0
 05	05-halo-pool-child-reserve.patch	halo-pool-child-reserve	env.MADEIRA_POOL_CHILD_RESERVE = 0
 06	06-atomic-byte.patch	atomic-byte	env.MADEIRA_ATOMIC_BYTE = 0
+07	07-kcb-table.patch	kcb-table	env.MADEIRA_KCB_TABLE_FIX = 0
