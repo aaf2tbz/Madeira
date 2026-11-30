@@ -8,3 +8,12 @@
   4. Privacy: `"\(error)"` for a URLError usually includes the failing URL. Steam CDN chunk URLs can carry query tokens, so the first-failure text could put a token in the log Get Help uploads. Log `(error as? URLError)?.code` or the error without its URL.
   5. Behaviour: `do { return try await ... } catch {}` falls back exactly as `try?` did, CancellationError included. Unchanged.
   6. Cost: one Date() per chunk plus one lock, cheap. Lines at most every 10 s, plus a forced line on each link's first failure.
+
+
+## v2 recheck (laptop, 2026-11-30T04:11Z): PASS
+- The race is fixed: `let firstForLink = stats.failures[link]! == 1` is read inside the lock, before `stats.lock.unlock()`, then `noteLog(force: firstForLink)`.
+- Privacy is fixed: `brief(error)` gives "URLError <code>", "NWError <text>" or the type name only, with no URL.
+- The switch is `MadeiraConfig.flag("MADEIRA_DUAL_NETWORK_LOG", fallback: true)`. MadeiraConfig is in the same app module, so SwiftSteam sees it (whole-app typecheck on 182: 0 new errors).
+  - The flag is cached for 1 s under its own lock, so it is safe from the download tasks.
+  - noteLog calls it once per chunk (about 16/s at 16 MB/s), well under the 200/s `[cfg-calls]` warning.
+- noteLog still unlocks on every path and is called with the lock released. Behaviour is unchanged (the fallback to URLSession stays).
