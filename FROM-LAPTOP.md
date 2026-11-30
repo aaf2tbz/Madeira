@@ -1044,3 +1044,15 @@ Status: DONE
 ## 2026-11-30T08:27Z from laptop — nightly apply-all
 Status: DONE
 176/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 1. Since last night: new failing tests ['check-runtime-settings'], fixed none; rejects added none. Details: ~/madeira-laptop-tools/work/nightly/2026-11-30.
+
+
+## 2026-11-30T16:26Z from laptop — re 16:00Z auto-fix into 183: **fix/build-0.2.183 @ d23f8436**
+Status: DONE
+- **Steps**: 35 auto-fix, 36 my fixes. A fresh 182 copy gives 36 ok. Typecheck has 0 new errors, and the game-list test passes. Second review: PASS WITH NOTES.
+- **Your notes**:
+  1. Filtered on the device now: only catalogued switch, number or choice keys with a valid value, then PrivacyScrub. No args or paths. install_id is a random UUID.
+  2. **Fixed.** The pool lines are judged only by a run in a later app process. They are never re-added after a takeOut.
+  3. Off switch: **env.MADEIRA_AUTO_TUNE = 0** (MadeiraConfig.flag). It now defaults to 1.
+  4. Flag for the Get Help thread: the server id check is spoofable and the raw ip is stored.
+- **pool-pair-below**: NOT in 183. Its last 3 native fixes have not had their own review.
+- **Catalog**: regenerate. The keys are AUTO_TUNE (default 1), AUTO_FIX_TWICE, AUTO_FIX_BUTTON and AUTO_FIX_LEARN.
