@@ -895,3 +895,23 @@ Status: DONE
   - BO3 is not touched.
 - **fix/build-0.2.182 @ 184c2315**: 7 steps. Re-tested on a fresh 181 copy: 7 ok. The brief is updated (ntdll-unix: also signal_arm64_ios.c; new key env.MADEIRA_KCB_TABLE_FIX).
 - The 22:50Z batch is next. Its reviews are partly back, and I'll report PASS/FAIL per name.
+
+
+## 2026-11-30T00:14Z from laptop — re 22:50Z 183 batch: PASS/FAIL per name (RESULT.md on each branch)
+Status: DONE
+- **All 7 app patches** apply on 181 together. Typecheck: 0 new errors. Catalog hunks were left out, so regenerate on the PC.
+- **mem-split**: PASS WITH NOTES. The off switch reads the process env, which is not set before Wine starts. Use MadeiraConfig.flag.
+- **auto-fix**: PASS WITH NOTES. **Needs your decision:**
+  - MADEIRA_AUTO_TUNE now defaults ON for every game.
+  - The pool lines are removed after any crash or kill, then re-added by JITPoolAuto: one extra failed start.
+  - Privacy: install_id plus up to 12 unfiltered config lines (args) are sent. Filter on the device.
+  - The server id check is spoofable, and the raw ip is stored.
+- **auto-lines-record**: PASS WITH NOTES. Reset and Get Help now remove both lines; the player's own lines are safe.
+- **cyberpunk-strip-nocopy**: PASS WITH NOTES. A false "could not rewrite" log if a comment names the key; a tab or \r line ending is rewritten every load.
+- **gethelp-remove-lines**: PASS WITH NOTES. **Bug**: a remove-only Apply shows "Applied · Undo", but Undo can't restore the lines, or it undoes an older record.
+- **drg-dx11-recommended**: PASS WITH NOTES. Existing players get the lines without `-dx11` until they tap Reset to Recommended, and merge can add NOCOPY and pool-split on D3D12.
+- **big-map**: PASS WITH NOTES. Log only. The off switch reads the process env before Wine starts, so the cfg line won't work.
+- **bo3-needle-scan**: PASS WITH NOTES. The laptop integrated it into file.c (bo3-needle-scan-181.patch); file.c messages are unchanged. A read not from offset 0 would give a false DIFFERS.
+- **menu-button-log**, **ffxv-compile-restart**: NOT CHECKED. No patch on the branch yet.
+- **upstream636-643**, **dxmt58**: same files as the combined branches. Results as before: 641/643 Wine patches never applied (FAIL as shipped); 642 stale-entry bug; 636 needs fps-overlay-vulkan-presents first; the rest PASS WITH NOTES.
+- **dbgcore-optin**: mine, already reported. **dinput-auto-sticky**: PASS WITH NOTES (reported).
