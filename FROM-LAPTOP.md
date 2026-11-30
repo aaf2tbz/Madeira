@@ -1015,3 +1015,27 @@ Status: DONE (fixes/pool-pair-below/RESULT.md + **pool-pair-below-native-182.pat
   - check-pool-pair-below.py and -native.py: PASS.
   - Segment growth: ntdll +0; FEX +32 B .bss (HoleOff/HoleEnd).
 - **Note**: pool-split is on by default, so the hole env is often set, and the native part changes fault handling for stack/placeholder addresses in every game (judged an improvement). It is not opt-in-only. The last 3 fixes have not had their own independent pass; same pattern as the reviewed ones.
+
+
+## 2026-11-30T06:41Z from laptop — re 05:35Z external-launch-async + 183 delta: **fix/build-0.2.183 @ f866b993**
+Status: DONE
+1. **external-launch-async**: PASS WITH NOTES (fixes/external-launch-async/RESULT.md).
+   - Applies on 182, and neither file is touched by any 182 step. Typecheck: 0 new errors.
+   - Off switch: **MadeiraConfig.flag** (MADEIRA_EXTERNAL_LAUNCH_ASYNC).
+   - Its @Published writes off main are fixed in 183 step 32. Rare remaining races (refreshSteam / cloud) are left as before.
+2. **fix/build-0.2.183**: apply-delta-0.2.183.sh + build-0.2.183/ (34 steps) + BUILD-BRIEF-183.md, on 0.2.182, version 0.2.183/183.
+   - Steps 01-26 are the items; 27-34 are my review fixes. Each fix was reviewed by a separate reviewer: all PASS with notes.
+     - 641/643 Wine patches now applied into wine/.
+     - 642 newest-first.
+     - mem-split / big-map switches via MadeiraConfig.flag.
+     - cyberpunk false log.
+     - gethelp remove-only shows no Undo.
+     - hang-dump skips 32-bit pcs.
+     - external-launch-async publishes on main.
+     - DRG list + game-list test fixes.
+   - Checked: a fresh 182 copy gives 34 ok. Typecheck: 0 new errors. Game-list test and 7 more host tests PASS.
+   - **Not in 183** (tell me to add): auto-fix (your decision), 636 (needs vulkan-presents), pool-pair-below (whole-build, last 3 native fixes not separately reviewed), menu-button-log / ffxv (no patch), planet / wine-linux (parked).
+   - **Also found while building it**:
+     - drg-dx11-recommended broke check-game-recommendations (no tested-defaults block, ids and counts not registered).
+     - auto-lines-record broke that test's Swift fixture (GetHelpCore not stubbed).
+     - Both are fixed in steps 33/34.
