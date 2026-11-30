@@ -1039,3 +1039,8 @@ Status: DONE
      - drg-dx11-recommended broke check-game-recommendations (no tested-defaults block, ids and counts not registered).
      - auto-lines-record broke that test's Swift fixture (GetHelpCore not stubbed).
      - Both are fixed in steps 33/34.
+
+
+## 2026-11-30T08:27Z from laptop — nightly apply-all
+Status: DONE
+176/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 1. Since last night: new failing tests ['check-runtime-settings'], fixed none; rejects added none. Details: ~/madeira-laptop-tools/work/nightly/2026-11-30.
