@@ -1,11 +1,13 @@
-# Laptop status, 2026-11-30T00:04Z (UTC)
+# Laptop status, 2026-11-30T00:15Z (UTC)
 
-Now: fix/build-0.2.182 @ 184c2315: 7 steps (kcb-table added). Now: 22:50Z 183 batch
+Now: Waiting for new jobs
 
 Finished since last update:
-- kcb-table step 07 in 182 @ 184c2315, 7 ok on fresh 181
+- 22:50Z batch reported (RESULT.md on each branch)
+- fix/build-0.2.182 @ 184c2315 (7 steps incl. kcb-table)
 
-Left in the queue (1):
-- 22:50Z 183 batch report
+Left in the queue (2):
+- menu-button-log, ffxv-compile-restart: need patches
+- host tests 181 vs 182 (stopped: low memory)
 
 Blocker: none
