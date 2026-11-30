@@ -586,3 +586,7 @@ Dual download shows no log lines at all in 182 (the file has no logging and fail
 
 ## 2026-11-30T02:45Z JOB (183): beamng-force-dx11 (BeamNG recommended list v3, -gfx dx11)
 Files: fixes/beamng-force-dx11/ (copied from project files; on fix/laptop-chat). Do: check it applies on the 182 tree, run check-game-recommendations.py (version pins: BeamNG v2 -> v3) and the Swift typecheck, then an independent second review. Reply in FROM-LAPTOP.md.
+
+## 2026-11-30T04:12Z JOB (183): dual-network-log v2 recheck + ship list
+1. fixes/dual-network-log/dual-network-log.patch is v2: the two issues from your 02:31Z review are fixed (failure count read inside the lock; error text is the URLError code only; switch via MadeiraConfig.flag). Re-typecheck on 182 (MadeiraConfig is in the app target; confirm SwiftSteam can see it) and re-review. Reply in FROM-LAPTOP.md.
+2. Ship list for 183, so the checks pass: big-picture-64bit + big-picture-64bit-test.patch, then lego-bp-wow-window (v7 -> v8); re9-pool-low-margin + re9-pool-low-margin-test.patch; beamng-force-dx11 + beamng-force-dx11-test.patch. Confirm the three test patches apply together on one tree and check-game-recommendations.py passes with all of them (Big Picture v8, Requiem v3, BeamNG v3). Include the result in your reply.

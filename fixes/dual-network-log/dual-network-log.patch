@@ -14,8 +14,8 @@ diff -ru a/app/Madeira/SwiftSteam/Content/DepotDownloader.swift b/app/Madeira/Sw
              throw SteamError.contentHTTP((response as? HTTPURLResponse)?.statusCode ?? 0)
 diff -ru a/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift b/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift
 --- a/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift	2026-11-30 02:20:54.399079571 +0000
-+++ b/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift	2026-11-30 02:20:54.461045717 +0000
-@@ -20,6 +20,28 @@
++++ b/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift	2026-11-30 04:06:16.069719998 +0000
+@@ -20,6 +20,34 @@
          var inflight: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
          var speed: [NWInterface.InterfaceType: Double] = [.wifi: 1, .cellular: 1] // bytes/s EMA
          var cellularFailures = 0
@@ -26,7 +26,13 @@ diff -ru a/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift b/app/Madeir
 +        var lastLog = Date.distantPast
 +        var firstFailure: [NWInterface.InterfaceType: String] = [:]
 +    }
-+    private static var logOn: Bool { ProcessInfo.processInfo.environment["MADEIRA_DUAL_NETWORK_LOG"] != "0" }
++    private static var logOn: Bool { MadeiraConfig.flag("MADEIRA_DUAL_NETWORK_LOG", fallback: true) }
++    /// Error text without the URL (a CDN URL can carry a token): URLError code, NWError text, or the type only.
++    private static func brief(_ e: Error) -> String {
++        if let u = e as? URLError { return "URLError \(u.code.rawValue)" }
++        if let n = e as? NWError { return "NWError \(n)" }
++        return String(describing: type(of: e))
++    }
 +    private static func name(_ l: NWInterface.InterfaceType) -> String { l == .cellular ? "cellular" : "wifi" }
 +    /// One line at most every 10 s: chunks, MB and failures per link, so a log shows whether the second link carries data.
 +    private static func noteLog(force: Bool = false) {
@@ -44,7 +50,7 @@ diff -ru a/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift b/app/Madeir
      }
      private static let stats = Stats()
  
-@@ -41,10 +63,17 @@
+@@ -41,10 +69,18 @@
          do {
              let data = try await get(url, over: link)
              let rate = Double(data.count) / max(0.05, Date().timeIntervalSince(start))
@@ -58,9 +64,10 @@ diff -ru a/app/Madeira/SwiftSteam/Content/DualNetworkDownload.swift b/app/Madeir
 +            stats.lock.lock()
 +            if link == .cellular { stats.cellularFailures += 1 }
 +            stats.failures[link]! += 1
-+            if stats.firstFailure[link] == nil { stats.firstFailure[link] = "\(error)" }
++            let firstForLink = stats.failures[link]! == 1
++            if stats.firstFailure[link] == nil { stats.firstFailure[link] = brief(error) }
 +            stats.lock.unlock()
-+            noteLog(force: stats.failures[link]! == 1)
++            noteLog(force: firstForLink)
              throw error
          }
      }

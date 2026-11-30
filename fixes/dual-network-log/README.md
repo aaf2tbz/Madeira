@@ -1,3 +1,5 @@
 # dual-network-log (183; cloud, 2026-11-30; NOT compiled, NOT reviewed)
 Cameron 182 iPhone, "Use Wi-Fi and cellular together" ON, one Steam download at ~16 MB/s, no dual/cellular lines. Cause of the silence (proven from 181 source): DualNetworkDownload.swift has 0 log calls, and DepotDownloader.download() used `try? await DualNetworkDownload.fetch(url)`, so every failure fell back to URLSession silently. The log cannot tell "dual works" from "dual never works".
-Change: log-only. Per-link counters; `[dual-net] wifi chunks=.. mb=.. fail=.. | cellular chunks=.. mb=.. fail=..` at most every 10 s, plus the first failure's error text per link and a note when cellular is given up after 5 failures. Behaviour unchanged (fallback stays). Off: env.MADEIRA_DUAL_NETWORK_LOG = 0 (lines only). Base 0.2.181 (patch -p1 dry-run clean).
+Change: log-only. Per-link counters; `[dual-net] wifi chunks=.. mb=.. fail=.. | cellular chunks=.. mb=.. fail=..` at most every 10 s, plus the first failure's error text per link and a note when cellular is given up after 5 failures. Behaviour unchanged (fallback stays). Off: env.MADEIRA_DUAL_NETWORK_LOG = 0 via MadeiraConfig.flag (lines only). Base 0.2.181 (patch -p1 dry-run clean).
+
+v2 (after laptop review): failures[link] is read inside the lock; the error text is the URLError code (no URL, no token); off switch via MadeiraConfig.flag.
