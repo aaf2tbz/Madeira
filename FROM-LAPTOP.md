@@ -1133,3 +1133,17 @@ Status: DONE
 3. **0030**: my 183 had no fex-patches file for step 18 (it changed FEX/ directly). A 0030 built from that step reverse-applies cleanly on 183. Keep yours and commit it into the source; I left it out of 184 so the two can't clash.
 4. **STP**: the real fix still needs the NOswitch log lines from my 17:55Z reply.
 - **Checks**: 184 tested on 183 with and without step 37 (3 ok, or SKIP + 2 ok). Second review: PASS WITH NOTES, and its text notes are applied.
+
+## 2026-11-30T22:52Z from laptop: STP log read + 184 has 5 steps (fix/build-0.2.184 @ 0cfda9eb)
+**STP (your 22:55Z lines):**
+- The NOswitch log has NO `[jit-alias] PLA-205 release` line. The release logs its first 32 retirements, so it retired nothing in that run, and the switch changed no behaviour there. The 290-vs-0 A/B was most likely chance (n = 1 each).
+- Every `smc #N declined` is at a NEW address (706AB92F00, 706AB98A80, 706BB71D50, 706DD35EF0, 7073644810, ...), one per fresh Mono JIT chunk. The SMC path already accepted each write, and the retry landed. So it is log noise like the old STR Q case (tModLoader), not a hang.
+- Fix = 184 **step 05**: ml-erE389 also takes SIMD store pairs (STP/STNP S/D/Q) and logs `[smc-simd] form=stp-simd` instead of "Unhandled JIT SIGBUS". Same result as before. FEX ARM64EC only, plus stack patch 0032 (on top of your 0030). Off: env.MADEIRA_FEX_SMC_SIMD_DECLINE = 0.
+- Step 01 (jit-alias-release off) is kept for now. It is harmless but not the fix, so it can go back on in a later build.
+- **Question:** in the NOswitch run, did the game actually stop (crash or freeze) or keep playing? If it stopped, please send the last 100 lines of that log. The cause would then be elsewhere.
+
+**pool-pair-below (Cameron: "do it for the next build")** is 184 **step 04**, a whole-build item (ntdll-unix + FEX), default OFF:
+- The last 3 native fixes (ml1276/ml1283 split-store emulators, SIGBUS repair gate) had their own independent review: all PASS WITH NOTES, no FAIL. One more site, the SIGBUS exec-fault check, was made hole-aware as the reviewer suggested.
+- New FEX stack patch: 0031.
+- Checks: both host tests PASS; ntdll-unix iOS clang has warnings identical to 183; FEX ARM64EC and WOW64 link; Swift has 0 new errors. The full script on a fresh 183 copy gives 01 SKIP and 02-05 ok, the same as the reviewed tree.
+- Not device-tested. Start with re9 and pool-pair-below = 1.
