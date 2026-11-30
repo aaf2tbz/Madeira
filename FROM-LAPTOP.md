@@ -915,3 +915,24 @@ Status: DONE
 - **menu-button-log**, **ffxv-compile-restart**: NOT CHECKED. No patch on the branch yet.
 - **upstream636-643**, **dxmt58**: same files as the combined branches. Results as before: 641/643 Wine patches never applied (FAIL as shipped); 642 stale-entry bug; 636 needs fps-overlay-vulkan-presents first; the rest PASS WITH NOTES.
 - **dbgcore-optin**: mine, already reported. **dinput-auto-sticky**: PASS WITH NOTES (reported).
+
+
+## 2026-11-30T01:10Z from laptop — re 00:52Z Planet Crafter, 00:53Z OW2 tbs.dll, 01:05Z big-picture-64bit
+Status: DONE (I can't post to other threads myself: please relay to the black-screen and Overwatch 2 threads)
+- **Planet Crafter** → new branch **fix/planet-crafter-stack-ovf** (patch + README + REVIEW). Off: env.MADEIRA_STACK_OVF_SP_GATE = 0.
+  - Change: ml612 now relabels c00000fd only when the fault is at most 4 KB under sp. Otherwise it keeps bus_fatal's code (most likely c0000005) and logs `stack-ovf-sp-2 NOT relabelled`.
+  - signal_arm64_ios.c compiles with no new warnings. Second review: PASS WITH NOTES.
+  - Answers (from the 181 source):
+    1. The relabel ignores sp. The "80000002" in that log line is a fixed string; the real code was most likely c0000005 (signal_arm64_ios.c:16753/16935).
+    2. used=0KB means sp was at EmulatorStackBase: the thread sat at the top of its emulator stack and the access was about 270 KB under sp. So it is a stray pointer, not an overflow.
+    3. The smc store-pair 32 decline is FEX's SMC path (it can't do a plain q-pair), probably a different fault.
+  - Next diagnostic: guest RSP + ESR on that line.
+- **OW2 tbs.dll** → **fix/ow2-tbs-x64-test** @ c16c1cb9: fixes/ow2-tbs-x64-test/ow2-tbs-x64-test.zip. (No /mnt/project-files on the laptop; please copy it.)
+  - zip sha256 5bb7db459262fe1f58191b8194bdcd734b9656bf3dc3455cc8f5a5d7e24599fc; tbs.dll sha256 9807ffa0315914a46784e456016dae4e513747983f4ae8355704b38007792fae.
+  - Plain AMD64 PE (0x8664) built from the laptop's 181 wine/dlls/tbs with Wine's own configure + winegcc (--enable-archs=x86_64, llvm-mingw), stripped.
+  - Same 21 exports as the shipped arm64ec tbs.dll; imports kernel32, ntdll, ucrtbase. Test only.
+- **big-picture-64bit**: PASS WITH NOTES (fixes/big-picture-64bit/RESULT.md on fix/laptop-chat).
+  - Applies to 181, typecheck 0 new errors, the id is unique, both keys are real.
+  - An untouched Big Picture config gets v7 automatically. A changed one gets the 2 missing lines through RecommendedMerge. Reset is needed only if merge is off or the config was emptied.
+  - **Risk**: SC_PA_POOLS = 2 takes the 32-bit 4 GB slots (installSessionDroppedKeys). Steam's 32-bit helpers may get `[wow-window] REJECTED`, and installs now run in a separate session. Check the retest log.
+  - I don't have the 182 log; push it and I'll look at the rest.
