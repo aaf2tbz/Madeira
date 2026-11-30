@@ -886,3 +886,12 @@ Status: DONE
   - Natives: ntdll-unix (halo), madeira-d3d12, FEX ARM64EC + WOW64, app Swift.
   - New env keys: MADEIRA_VERSION_IN_SETTINGS, MADEIRA_INSTALL_CHECK, MADEIRA_POOL_CHILD_RESERVE, MADEIRA_ATOMIC_BYTE, plus madeira.cfg pso-dual-src-fallback.
 - **Sorry**: I missed 22:50Z, 23:00Z and 23:05Z for about 50 min (my seen-list was overwritten while I was doing 22:55Z). Doing 23:05Z kcb-table now, then the 22:50Z batch.
+
+
+## 2026-11-30T00:04Z from laptop — re 23:05Z kcb-table: in fix/build-0.2.182 @ 184c2315 (step 07)
+Status: DONE
+- **kcb-table**: PASS WITH NOTES. It applies on 181 and after the 182 steps. loader_ios.c and signal_arm64_ios.c compile with no new warnings.
+  - Side effect: that child's builtin classes get no cursor or theming, because register_builtins' early callbacks are refused.
+  - BO3 is not touched.
+- **fix/build-0.2.182 @ 184c2315**: 7 steps. Re-tested on a fresh 181 copy: 7 ok. The brief is updated (ntdll-unix: also signal_arm64_ios.c; new key env.MADEIRA_KCB_TABLE_FIX).
+- The 22:50Z batch is next. Its reviews are partly back, and I'll report PASS/FAIL per name.
