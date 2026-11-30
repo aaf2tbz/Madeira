@@ -1,0 +1,156 @@
+diff -ruN a/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp b/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp
+--- a/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp	2026-11-30 04:08:30.292142886 +0000
++++ b/FEX/FEXCore/Source/Utils/ArchHelpers/Arm64.cpp	2026-11-30 04:08:30.360416188 +0000
+@@ -417,6 +417,7 @@
+    * forwarded because they are WINE-prefixed). Read once. */
+   static uint64_t RxBase = 0;
+   static uint64_t RxSize = 0;
++  static uint64_t HoleOff[2] = {0, 0}, HoleEnd[2] = {0, 0};   // pool-pair-below: WINE_IOS_JIT_HOLE / HOLE2 "<off>:<end>" (hex pool offsets)
+   static bool Probed = false;
+   if (!Probed) {
+     Probed = true;
+@@ -424,9 +425,23 @@
+     const char* SzEnv = getenv("WINE_IOS_JIT_SIZE");
+     RxBase = RxEnv ? strtoull(RxEnv, nullptr, 16) : 0;
+     RxSize = SzEnv ? strtoull(SzEnv, nullptr, 16) : 0;
++    const char* HoleNames[2] = {"WINE_IOS_JIT_HOLE", "WINE_IOS_JIT_HOLE2"};
++    for (int h = 0; h < 2; ++h) {
++      const char* Env = getenv(HoleNames[h]);
++      char* Colon = nullptr;
++      if (Env) {
++        HoleOff[h] = strtoull(Env, &Colon, 16);
++        HoleEnd[h] = (Colon && *Colon == ':') ? strtoull(Colon + 1, nullptr, 16) : 0;
++        if (HoleEnd[h] <= HoleOff[h]) { HoleOff[h] = HoleEnd[h] = 0; }
++      }
++    }
+   }
++  /* pool-pair-below: with the exe window inside the pool's hole an address in [RxBase, RxBase + RxSize) may be a
++   * plain image address, not pool memory: the hole part is not the pool. */
++  const uint64_t PoolOff = Addr - RxBase;
++  const bool InHole = RxBase && Addr >= RxBase && ((PoolOff - HoleOff[0] < HoleEnd[0] - HoleOff[0]) || (PoolOff - HoleOff[1] < HoleEnd[1] - HoleOff[1]));
+   /* ml656: not the fixed pool -> try the anonymous alias table before giving up. */
+-  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize) {
++  if (!RxBase || !RxSize || Addr < RxBase || Addr >= RxBase + RxSize || InHole) {
+     const uint64_t Rw = IosMonoResolveRW(Addr, Size ? Size : 16);
+     if (Rw) {
+       static unsigned n;
+diff -ruN a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+--- a/build/ntdll-unix/server_ios.c	2026-11-30 04:08:30.079045406 +0000
++++ b/build/ntdll-unix/server_ios.c	2026-11-30 04:08:30.360091799 +0000
+@@ -763,6 +763,7 @@
+  * that is only partly writable), the drain waits for bytes that never come; the alias case never takes this path. */
+ extern void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
+ extern size_t ios_jit_pool_size_global;
++extern int ios_jit_rx_in_pool( uintptr_t a );   /* pool-pair-below: in the span and not in a hole */
+ extern uintptr_t ios_jit_anon_alias_lookup( uintptr_t addr );
+ extern void ios_jit_anon_alias_note_write( unsigned long long addr );
+ 
+@@ -793,7 +794,7 @@
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global, rw = (uintptr_t)ios_jit_rw_base_global;
+     size_t size = ios_jit_pool_size_global;
+ 
+-    if (rx && rw && size && addr >= rx && addr - rx < size)
++    if (rx && rw && size && ios_jit_rx_in_pool( addr ))
+     {
+         uintptr_t page = addr & ~(uintptr_t)(IOS_REPLY_PAGE - 1);
+         if (ios_reply_own_writable() && ios_reply_host_writable( page, IOS_REPLY_PAGE )) return 0;   /* ml2230 */
+diff -ruN a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+--- a/build/ntdll-unix/signal_arm64_ios.c	2026-11-30 04:08:30.075801959 +0000
++++ b/build/ntdll-unix/signal_arm64_ios.c	2026-11-30 04:08:30.357675509 +0000
+@@ -158,6 +158,8 @@
+  * this file that decides handling asks these as well; both are 0 without it. */
+ extern int ios_jit_low_contains( uintptr_t a );
+ extern int ios_jit_low_rw_contains( uintptr_t a );
++/* pool-pair-below: in the pool's RX span and not in a hole (virtual_ios.c); the exe window can sit in the hole */
++extern int ios_jit_rx_in_pool( uintptr_t a );
+ extern uintptr_t ios_jit_low_rx_global;
+ extern size_t ios_jit_low_size_global;
+ 
+@@ -2290,7 +2292,8 @@
+     uintptr_t rw = (uintptr_t)ios_jit_rw_base_global;
+     size_t size = ios_jit_pool_size_global;
+ 
+-    if (rx && rw && ((addr >= rx && addr - rx < size) || ios_jit_low_contains( addr )))
++    (void)size;
++    if (rx && rw && (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )))
+         return rw + (addr - rx);
+     return ios_jit_anon_alias_lookup( addr );
+ }
+@@ -2309,7 +2312,8 @@
+     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+     int prot;
+ 
+-    if ((rx && addr >= rx && addr - rx < ios_jit_pool_size_global) || ios_jit_low_contains( addr )) return 0;
++    if (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )) return 0;   /* pool-pair-below: a hole is not pool */
++    (void)rx;
+     prot = ios_page_expected_prot( (const void *)addr );
+     return prot >= 0 && !(prot & PROT_WRITE);
+ }
+@@ -2950,7 +2954,7 @@
+     extern size_t ios_jit_pool_size_global;
+     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
+ 
+-    return (rx && pc >= rx && pc < rx + ios_jit_pool_size_global) || ios_jit_low_contains( (uintptr_t)pc );
++    return (rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( (uintptr_t)pc );   /* pool-pair-below */
+ }
+ 
+ /* A checked read (mach_vm_read_overwrite): 1 when all len bytes at addr were read. Never faults. */
+@@ -4112,7 +4116,8 @@
+                     /* madeira-bcd pool-low: region C is pool code too (nothing there
+                      * is an image, so this branch does nothing for it -- as for the
+                      * tail -- instead of trying an image translation) */
+-                    if ((fault_pc >= jit_rx && fault_pc < jit_rx + jit_sz) ||
++                    (void)jit_rx; (void)jit_sz;
++                    if (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
+                         ios_jit_low_contains( (uintptr_t)fault_pc ))
+                     {
+                         /* Exec fault IN JIT pool — only fixable if in .text (x18 issue) */
+@@ -4687,7 +4692,7 @@
+ 
+                 /* madeira-bcd pool-low: FEX code in region C is backpatched the same
+                  * way; its alias is at the same distance, so rw + (pc - rx) holds. */
+-                if (rx && rw && sz && ((fault_pc >= rx && fault_pc < rx + sz) ||
++                if (rx && rw && sz && (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
+                                        ios_jit_low_contains( (uintptr_t)fault_pc )))
+                 {
+                     uintptr_t rw_pc = rw + (fault_pc - rx);
+@@ -5353,7 +5358,7 @@
+                  * keeps the bounds checks below to C's own extent. */
+                 int in_low = rx && rw && sz && ios_jit_low_contains( (uintptr_t)fault_addr );
+                 int in_jit = (rx && rw && sz &&
+-                              fault_addr >= rx && fault_addr < rx + sz) || in_low;
++                              ios_jit_rx_in_pool( (uintptr_t)fault_addr )) || in_low;   /* pool-pair-below: not a hole */
+                 if (in_jit) {
+                     rw_addr = rw + (fault_addr - rx);
+                 } else {
+@@ -6853,7 +6858,7 @@
+                     extern void *ios_jit_rx_base_global;
+                     extern size_t ios_jit_pool_size_global;
+                     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
+-                    int in_pool_rx = (rx && fa >= rx && fa < rx + ios_jit_pool_size_global) ||
++                    int in_pool_rx = (rx && ios_jit_rx_in_pool( (uintptr_t)fa )) ||
+                                      ios_jit_low_contains( (uintptr_t)fa );   /* madeira-bcd pool-low */
+                     int in_band    = (fa >= 0x7C00000000ULL && fa < 0x8000000000ULL);
+ 
+diff -ruN a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+--- a/build/ntdll-unix/virtual_ios.c	2026-11-30 04:08:30.070926397 +0000
++++ b/build/ntdll-unix/virtual_ios.c	2026-11-30 04:08:30.336142888 +0000
+@@ -4420,6 +4420,18 @@
+ void *ios_jit_rx_base_global = NULL;
+ void *ios_jit_rw_base_global = NULL;
+ size_t ios_jit_pool_size_global = 0;
++
++/* pool-pair-below: 1 for an address in the pool's RX span [rx, rx + size) that is NOT in a hole (WINE_IOS_JIT_HOLE /
++ * HOLE2, the native bounds, not the _eff ones). With `pool-pair-below = 1` the executable window lies inside the
++ * span's big hole, so "inside [rx, rx + size)" no longer means "pool memory": the hot paths in signal_arm64_ios.c and
++ * server_ios.c ask this instead. Without a hole it is exactly the old range test. Lock-free, async-signal-safe. */
++int ios_jit_rx_in_pool( uintptr_t a )
++{
++    uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
++
++    if (!rx || a < rx || a - rx >= ios_jit_pool_size_global) return 0;
++    return !IOS_POOL_IN_HOLE( a - rx );
++}
+ unsigned long long ios_last_footprint_mb = 0;   /* ml668: latest phys_footprint MB (decl above) */
+ int ios_fast_footprint = 0;                    /* ml670: set when d3d11 loads */
+ 
