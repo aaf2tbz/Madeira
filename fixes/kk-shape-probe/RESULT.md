@@ -27,3 +27,6 @@
   - Use it with the archive switch off, as PR.md says.
 
 Not device-tested.
+
+## 2026-12-01T07:13Z renumber re-check
+The renumber commit had reverted 2 review fixes; restored. Applies --fuzz=0 after 183 KK 0001-0033 (mtl_compiler.m context unchanged). Earlier compile PASS (0 warnings) stands for this text.
