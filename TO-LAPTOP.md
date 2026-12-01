@@ -687,3 +687,5 @@ Controllers thread asks that it be in 184. It is NOT in 183. Branch fix/steam-sd
 
 ## 2026-12-01 JOB: gnutls ChaCha20 (GTA V Enhanced EOS login)
 In our Wine tree, where does dlls/secur32/schannel_gnutls.c set the gnutls priority string, and is CHACHA20-POLY1305 enabled? GTA V Enhanced EOS login fails with "gnutls cipher 23" (= ChaCha20); upstream get_cipher_algid() has no case for it. Report file and lines. If it is simple, write a patch with an off switch that drops ChaCha20 from the priority string (fixes/gta-chacha20/ on a new branch fix/gta-chacha20; mingw/widl lets you compile secur32). Reply to the thread that asked (cmsg of the 360/GTA owner) via me.
+
+## 2026-12-01 JOB: fix/kk-shape-probe (CHECK.md): compile + second review; also say where it sits in the one KK/Mesa patch order (0011 number clash).
