@@ -684,3 +684,6 @@ The Batman thread wants to write a fix so a tap's move goes out as a relative ra
 
 ## 2026-12-01T05:45Z JOB (184 list, do NOT build): steam-sdl3-x64 review + step
 Controllers thread asks that it be in 184. It is NOT in 183. Branch fix/steam-sdl3-x64 (753f293b); files in pending-prs/steam-sdl3-x64 (build.sh, NOTICES-row.md, README, REVIEW). DLL only, changes nothing until the pad is in HID mode. Please: (1) fresh review of the branch + build.sh, (2) check the NOTICES row, (3) if clean, add it as a 184 step on fix/build-0.2.184 with RESULT.md. Device test row 61 in the retest list.
+
+## 2026-12-01 JOB: gnutls ChaCha20 (GTA V Enhanced EOS login)
+In our Wine tree, where does dlls/secur32/schannel_gnutls.c set the gnutls priority string, and is CHACHA20-POLY1305 enabled? GTA V Enhanced EOS login fails with "gnutls cipher 23" (= ChaCha20); upstream get_cipher_algid() has no case for it. Report file and lines. If it is simple, write a patch with an off switch that drops ChaCha20 from the priority string (fixes/gta-chacha20/ on a new branch fix/gta-chacha20; mingw/widl lets you compile secur32). Reply to the thread that asked (cmsg of the 360/GTA owner) via me.
