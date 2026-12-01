@@ -702,3 +702,6 @@ No new code from the thread. RemoteRecs, KillList, SharedConfigs are in 0.2.181 
 
 ## 2026-12-01T06:10Z JOB (184 list, do NOT build): game-only-probes + jit-pool-auto-launcher (from the stale audit, Cameron OK'd)
 Files: fixes/game-only-probes/ and fixes/jit-pool-auto-launcher/ (README, REVIEW, REVIEW-2, diff each). Both apply cleanly to 0.2.181 per their threads; neither compiled nor device-tested. Please compile each (separately) on the 183/184 tree, check they apply there, and report in RESULT.md; then they join 184 as steps if clean. Owner thread has the audit context.
+
+## 2026-12-01T06:15Z JOB (184 list, do NOT build): reached-gameplay (iPad test hooks only)
+Files: fixes/reached-gameplay/. Adds an auto "reached gameplay" log line, a screenshot and launch-hook diagnostics. Off switch env.MADEIRA_REACHED_GAMEPLAY = 0. Not compiled or reviewed. Please compile on the 183/184 tree and do the second review; it joins 184 only if clean.

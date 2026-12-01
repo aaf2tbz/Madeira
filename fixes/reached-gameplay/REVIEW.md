@@ -1,0 +1,5 @@
+# Review: reached-gameplay
+Author self-check only (Dec 1 2026). **Second review NOT done**: a fresh reviewer must read the patch, README and golden games; not queued until then (WORKFLOW step 3).
+Checked: patch applies to 0.2.181 tree and reproduces my edited files byte for byte; symbols exist in 0.2.181: madeira_shown_frame_count (bridging header), LibraryModel.shared.current/entries/error, LibraryEntry.steamAppID/title, StikJITHelper.ready (static), MadeiraConfig.flag, testDir, LogStore.log. Not compiled.
+Risk: timer runs on main queue 1 Hz, only when gate + switch on; screenshot work (drawHierarchy, 16x16) runs at most 6 times per game. Golden games on public/iPhone builds unaffected (gate). On the iPad a screenshot call during a running game could cost a frame; off switch above.
+Watch for reviewer: `[String: Any]` literal with `.map { $0 as Any } ?? NSNull()`; `window.drawHierarchy` on a Metal-backed key window (may be black or slow); asyncAfter closure in a View struct reading `library`.
