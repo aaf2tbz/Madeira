@@ -11,3 +11,6 @@
 - Catalog: pool-b-hold entry added to gen-config-catalog.py (step 06).
 - Pre-existing, not this fix: check-pool-split.py fails at `jit_pool_offset = cand + alloc_size` on 183 too.
 - Not device-tested. Retest list in README.md.
+
+## 2026-12-01T17:13Z Dave the Diver layout
+Rev 2 does not look at the tag of the region the placeholder ends at, so a tag-1 region is handled like the stack. New host test case 1d (tag-1 region at 0x16ee7c000): holds 0x16f000000+272MB, state 1. PASS. 184 step 06 updated (test only); applies on both 183 trees.
