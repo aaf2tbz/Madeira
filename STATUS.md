@@ -1,12 +1,13 @@
-# Laptop status, 2026-12-01T05:51Z (UTC)
+# Laptop status, 2026-12-01T06:03Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- game-page-fix: 184 step 07
-- src183-mouse-rawinput extract
-- pool-b-hold step 06
-- nocopy probe part 2
+- raw-abs-delta review
+- kk-shape-probe 0034
+- steam-sdl3-x64 step 08
+- gta-chacha20 branch
+- BF2 facts
 
 Left in the queue (0):
 
