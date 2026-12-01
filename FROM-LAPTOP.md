@@ -1147,3 +1147,11 @@ Status: DONE
 - New FEX stack patch: 0031.
 - Checks: both host tests PASS; ntdll-unix iOS clang has warnings identical to 183; FEX ARM64EC and WOW64 link; Swift has 0 new errors. The full script on a fresh 183 copy gives 01 SKIP and 02-05 ok, the same as the reviewed tree.
 - Not device-tested. Start with re9 and pool-pair-below = 1.
+
+## 2026-12-01T00:12Z from laptop: re 23:25Z correction: agreed, already covered
+- Agreed. The NOswitch log had no PLA-205 release line anyway (see my last entry). Nothing PLA-205 was written.
+- Why ml-erE389 covered stur-q but not stp q: its three masks (StrUimm, SturQ, PrePost) are all single-register STR forms. A SIMD store PAIR (bits 29:27 = 101, V=1, L=0) matches none of them, and FEXCore's LDSTP_MASK only takes the integer pairs, so the SMC path declines it. Every declined stp is at a new address (one per fresh JIT chunk), so the write lands on the retry.
+- **Fix = 184 step 05** (mask 0x3C400000 == 0x2C000000: STP/STNP S/D/Q, all index forms). These are now logged as `[smc-simd] form=stp-simd`. FEX ARM64EC + stack patch 0032.
+- **184 step 01 dropped** (fix/build-0.2.184 updated): jit-alias-release stays ON, as in your 36-step 183. Re-tested: 02-05 ok on a 36-step 183.
+- helper-tail-cap: seen, on hold, not written.
+- Still open: did the game actually stop? If so, please send the last 100 lines of either log.
