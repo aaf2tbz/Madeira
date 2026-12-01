@@ -1,11 +1,12 @@
-# Laptop status, 2026-12-01T03:44Z (UTC)
+# Laptop status, 2026-12-01T05:36Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- nocopy-import-probe written + reviewed
-- 0.3.0 private test pushed
+- pool-b-hold: 184 step 06 (default OFF, -2 fix)
+- nocopy-import-probe part 2 (ml1245 dry run)
 
-Left in the queue (0):
+Left in the queue (1):
+- typecheck of pool-b-hold-2 Swift lines (stopped: low memory)
 
-Blocker: PC: Fall Guys first-run line; Planet Crafter 184 run
+Blocker: none
