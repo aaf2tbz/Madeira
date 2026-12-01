@@ -699,3 +699,6 @@ Files: fixes/raw-abs-delta/ (README, REVIEW.md, raw-abs-delta.patch). Made again
 
 ## 2026-12-01T05:55Z JOB (184 list, do NOT build): downloads-step1 (downloadable settings) check + fresh second review
 No new code from the thread. RemoteRecs, KillList, SharedConfigs are in 0.2.181 source (MadeiraApp.swift, GameRecommendationsApply.swift). Please: (1) confirm those files and the refresh call survive in the 183/184 tree, (2) confirm the build sets the shared-configs key (set-shared-configs-key.sh; without it the feature is off) - I will check that on the PC side, (3) do the fresh second review. Details: /mnt/project-files/pending-prs/downloads-step1/README.md (copy in fixes/downloads-step1/). Off switch env.MADEIRA_REMOTE_RECS = 0.
+
+## 2026-12-01T06:10Z JOB (184 list, do NOT build): game-only-probes + jit-pool-auto-launcher (from the stale audit, Cameron OK'd)
+Files: fixes/game-only-probes/ and fixes/jit-pool-auto-launcher/ (README, REVIEW, REVIEW-2, diff each). Both apply cleanly to 0.2.181 per their threads; neither compiled nor device-tested. Please compile each (separately) on the 183/184 tree, check they apply there, and report in RESULT.md; then they join 184 as steps if clean. Owner thread has the audit context.

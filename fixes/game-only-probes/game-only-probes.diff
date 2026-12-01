@@ -1,0 +1,147 @@
+diff -u a/Madeira/ConfigCatalog.generated.swift Madeira/ConfigCatalog.generated.swift
+--- a/Madeira/ConfigCatalog.generated.swift	2026-12-01 05:58:56.487941480 +0000
++++ Madeira/ConfigCatalog.generated.swift	2026-12-01 06:00:44.721206279 +0000
+@@ -256,16 +256,18 @@
+         ConfigOption(key: "env.MADEIRA_XINPUT_PROFILE_CHECK", title: "Re-read a controller's input profile", kind: .bool, defaultValue: "1", category: "Controllers", note: "ml2190: on (default): every 2 s the app checks each connected controller's extended-gamepad profile and, when GameController has replaced it (a remap or a mode change after the controller joined), reads the live one; the first 8 times the sticks leave rest the raw values are logged ([xinput] ml2190). 0: a slot keeps the profile its controller had when it joined, as before.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
+         ConfigOption(key: "env.MADEIRA_XINPUT_SLOT0_RECONNECT", title: "Reconnected controller back to player 1", kind: .bool, defaultValue: "1", category: "Controllers", note: "On (default): when player 1's controller reconnects and GameController reports it as a new controller before the old one leaves, it is moved from the slot it landed in back to slot 0. 0: it stays where it landed, as before.", choices: [], sources: ["app/Madeira/GamepadInput.swift"]),
+         ConfigOption(key: "env.MADEIRA_BAND_CENSUS", title: "Log the 64 GB address band by piece", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "Default off. 1: about once a minute and when a large reserve fails, [band] lines say what each piece of [0x7000000000, 0x8000000000) uses (Social Club's pools and metadata, the furniture, the V8 and Oilpan cages, the FEX arena), the largest free gap, and whether Red Dead Redemption 2's 8960 MB reserve fits; 64 censuses at most. Logging only, changes no placement; read at session start.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+-        ConfigOption(key: "env.MADEIRA_EC_EXIT_PROBE", title: "Overwatch 2: record what happens before it quits", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "[exit-probe] (Overwatch 2, log only): on (default): a 65536-block history for Overwatch.exe is kept and logged when the process ends, at the known crash addresses and at the first unrecoverable raise; the exit and message calls leading up to it are logged too. Needs MADEIRA_EC_CRASHMAILER_DUMP. 0: off.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp", "build/win32u-unix/message_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_EC_EXIT_PROBE", title: "Overwatch 2: record what happens before it quits", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "(game-only-probes) Off for every library game except Overwatch 2 and Battle.net, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [exit-probe] (Overwatch 2, log only): on (default): a 65536-block history for Overwatch.exe is kept and logged when the process ends, at the known crash addresses and at the first unrecoverable raise; the exit and message calls leading up to it are logged too. Needs MADEIRA_EC_CRASHMAILER_DUMP. 0: off.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp", "build/win32u-unix/message_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_EC_HOOK_TRACE", title: "Log code patches the emulated copy misses", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "Default off, logging only. 1 compares executable PE sections and their pool copies before sync, including x64 entry thunks. Separate budgets preserve later graphics-jump records after native startup rewrites. A difference alone does not prove an inline hook.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+-        ConfigOption(key: "env.MADEIRA_EC_PTR_ORIGIN", title: "Overwatch 2: where the bad pointer comes from", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "[ptr-origin] (Overwatch 2, log only): on (default, when MADEIRA_EC_EXIT_PROBE is on): keeps a ring of the last 16384 heap allocations and frees and, at the known crash address, logs where the read address sits (modules, region, heap blocks, stored copies). 0: off.", choices: [], sources: []),
+-        ConfigOption(key: "env.MADEIRA_GDIP_PROBE", title: "GDI+: log drawing calls (Batman launcher)", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "[gdip-probe] (Batman: Arkham Asylum launcher, log only): on (default): the first 600 GDI+ create, text, fill, clear and GetDC/ReleaseDC calls of each program are logged with their inputs, result, target and pixel counts. Nothing is changed. 0: off.", choices: [], sources: ["wine/dlls/gdiplus/graphics.c"]),
++        ConfigOption(key: "env.MADEIRA_EC_PTR_ORIGIN", title: "Overwatch 2: where the bad pointer comes from", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "(game-only-probes) Off for every library game except Overwatch 2 and Battle.net, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [ptr-origin] (Overwatch 2, log only): on (default, when MADEIRA_EC_EXIT_PROBE is on): keeps a ring of the last 16384 heap allocations and frees and, at the known crash address, logs where the read address sits (modules, region, heap blocks, stored copies). 0: off.", choices: [], sources: []),
++        ConfigOption(key: "env.MADEIRA_GDIP_PROBE", title: "GDI+: log drawing calls (Batman launcher)", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "(game-only-probes) Off for every library game except Batman: Arkham Asylum, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [gdip-probe] (Batman: Arkham Asylum launcher, log only): on (default): the first 600 GDI+ create, text, fill, clear and GetDC/ReleaseDC calls of each program are logged with their inputs, result, target and pixel counts. Nothing is changed. 0: off.", choices: [], sources: ["wine/dlls/gdiplus/graphics.c"]),
+         ConfigOption(key: "env.MADEIRA_IMAGE_PATCH_TRACE", title: "DLL code patch trace", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "1 logs up to 64 successful 1–16 byte executable-image protection requests and their PE/pool bytes. Read-only, owner-aware diagnostics; does not alter hooks or code.", choices: [], sources: ["build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_KEEP_LASTGOOD", title: "Keep the last good and last failed log per game", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "Saves the log of each game's last run that worked and last run that failed, so Get Help can show both. 0 stops saving them.", choices: [], sources: ["app/Madeira/LogTrail.swift"]),
+         ConfigOption(key: "env.MADEIRA_LEAN_DIAG", title: "Lean diagnostics (no thread-suspending samplers)", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "1: the samplers that suspend threads stop ([thread-sample] bursts every 20 s, the guest RIP profile behind [rip-profile] and [cpu-split], [wprof]); the warmer's address-space walks ([phys-map], slot and window inventory) run every ~10 min instead of every minute, its zone check and allocation probe every minute instead of every 2 s; mprotect_exec's per-call ERR line is kept for the first 200 calls, then every 1000th. [xp], [xp-t], [xp-api] and [sync-census] keep their rates. Unset (default): the warmer's part of this from a 2400 MB footprint on (ml-er10), the samplers as before. 0: every diagnostic as before at any footprint. Read at session start.", choices: [], sources: ["build/ntdll-unix/server_ios.c", "build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_LOG_LASTRUN", title: "Add the last run to Get Help reports", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "Adds the game's previous run to a Get Help report and shared log. 0 leaves it out.", choices: [], sources: ["app/Madeira/LogTrail.swift"]),
+         ConfigOption(key: "env.MADEIRA_LOG_SETTINGS", title: "Put the game's settings in the log summary", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "Adds the game's settings to the top of its run in the log. 0 leaves them out.", choices: [], sources: ["app/Madeira/LogTrail.swift"]),
+         ConfigOption(key: "env.MADEIRA_POWER_PROBE", title: "Log GPU and device power every 5 s", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "1: every 5 s a [power] line next to [xp]'s CPU energy: the GPU energy and time the driver charged to the app's coalition, the SoC's Energy Model counters (IOReport) and the battery's voltage and current (the whole device while unplugged), each source named unavailable once when the system gives nothing; and [power-t], the threads that used the most energy. Off (default): nothing is read. Needs the [xp] sampler. Read at session start.", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_GAME_ONLY_PROBES", title: "Game-only log probes: other games get them off", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "(game-only-probes) on (default): before a library game starts, Madeira exports 0 for the log-only probes written for another game (Overwatch exit probe and heap ring, Batman GDI+ probe, Raft TLS probe, Halo exit ring). A store program or the Desktop, which cannot be told apart, keeps them on. 0: every game gets every probe, as in 0.2.181.", choices: [], sources: ["app/Madeira/LibraryBCD.swift", "app/Madeira/ContentView.swift"]),
++
+         ConfigOption(key: "env.MADEIRA_RAWINPUT_PROBE", title: "Log the first raw mouse packets", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "[rawinput-probe] (log only) on (default): the first 60 raw-input mouse packets per process are logged (flags, button flags, lLastX/lLastY). Nothing is changed. 0: no lines.", choices: [], sources: ["build/win32u-unix/message_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_REPORT_CRASH_BLOCK", title: "Keep the crash report block in Get Help", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "Keeps Wine's [crash-report] block, line for line, in Get Help reports and shared logs. 0 treats it like any other lines.", choices: [], sources: ["app/Madeira/HelpReport.swift", "app/Madeira/LogTrail.swift"]),
+         ConfigOption(key: "env.MADEIRA_RING_FOLLOW", title: "Black Ops III: follow the check thread (snapshots)", kind: .int, defaultValue: "", category: "Debugging / logs", note: "[ring-follow] (diagnostic, log only): unset or 0 (default): off. A number (max 1000): after the first thread reads a 16 MB or larger .exe file, a helper takes that many snapshots of its recent blocks and stack and logs them. Needs MADEIRA_BLOCK_RING = 1. MADEIRA_RING_FOLLOW_MS (default 500), MADEIRA_RING_FOLLOW_N (entries, default 1024, max 4096) and MADEIRA_RING_FOLLOW_MB (default 32) tune it.", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
+@@ -275,7 +277,7 @@
+         ConfigOption(key: "env.MADEIRA_RING_FOLLOW_STOP_US", title: "Black Ops III: search-stop poll interval (us)", kind: .int, defaultValue: "1000", category: "Debugging / logs", note: "[search-stop] how often (microseconds, minimum 200) the search-stop probe polls the followed thread. Default 1000.", choices: [], sources: ["build/ntdll-unix/server_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_RUN_LEDGER", title: "Keep a one-line history of game runs", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "One line per game launch (game, build, result, length) kept in a small file for Get Help and shared logs. 0 stops keeping it. Read at app start.", choices: [], sources: ["app/Madeira/LogTrail.swift"]),
+         ConfigOption(key: "env.MADEIRA_SHOWN_STEP_DIRECT", title: "Record the game-shown step directly", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "Writes the game shown step into the run summary when a frame or the game's window made the screen go, instead of only reading it back from the log. 0 goes back to the log read alone.", choices: [], sources: ["app/Madeira/Library.swift"]),
+-        ConfigOption(key: "env.MADEIRA_TLS_PROBE", title: "Raft: log TLS slot clears and the TLS at a crash", kind: .bool, defaultValue: "1", category: "Debugging / logs", note: "[tls-probe] (Raft, log only): on (default): every TlsFree that clears a slot in other threads is logged with the threads whose slot held a value (first 256), and a fatal guest fault logs the faulting thread's non-zero TLS slots and a wider dump before its first two return addresses (first 4 faults). Nothing is changed. 0: off.", choices: [], sources: ["build/ntdll-unix/signal_arm64_ios.c", "build/ntdll-unix/virtual_ios.c"]),
++        ConfigOption(key: "env.MADEIRA_TLS_PROBE", title: "Raft: log TLS slot clears and the TLS at a crash", kind: .bool, defaultValue: "0", category: "Debugging / logs", note: "(game-only-probes) Off for every library game except Raft, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [tls-probe] (Raft, log only): on (default): every TlsFree that clears a slot in other threads is logged with the threads whose slot held a value (first 256), and a fatal guest fault logs the faulting thread's non-zero TLS slots and a wider dump before its first two return addresses (first 4 faults). Nothing is changed. 0: off.", choices: [], sources: ["build/ntdll-unix/signal_arm64_ios.c", "build/ntdll-unix/virtual_ios.c"]),
+         ConfigOption(key: "addr-scan", title: "Quicker GPU-address lookups", kind: .bool, defaultValue: "1", category: "Direct3D 12", note: "Default on. Finding the buffer behind a GPU address (every vertex buffer, index buffer and root descriptor a game records) walks back only over entries that can still reach the address, instead of over every buffer within the largest buffer's size of it (124 MB in Horizon Zero Dawn). The same buffer is found. 0: the old walk. Read once per game start.", choices: [], sources: ["madeira-d3d12/src/pe/madeira_d3d12.c"]),
+         ConfigOption(key: "ags-rewrite", title: "D3D12 AMD AGS 64-bit atomics rewrite", kind: .text, defaultValue: "", category: "Direct3D 12", note: "ml1149: read once; madeira.cfg ags-rewrite = 0 turns the rewrite off.", choices: [], sources: ["madeira-d3d12/src/unix/madeira_ir_unix.mm"]),
+         ConfigOption(key: "async-present-ahead", title: "", kind: .int, defaultValue: "1", category: "Direct3D 12", note: "ml1121: bounded run-ahead. Present enqueues and returns; the application may start the next frame while the worker encodes this one, but no more than async-present-ahead presents (default 1) may be queued behind it.", choices: [], sources: ["madeira-d3d12/src/pe/madeira_d3d12.c"]),
+@@ -607,7 +609,7 @@
+         ConfigOption(key: "env.MADEIRA_WX", title: "", kind: .text, defaultValue: "", category: "Exceptions & threads", note: "ml695: OFF BY DEFAULT. This optimization has known stale-translation and address-reuse hazards and has already produced deterministic crashes in two builds; silent corruption on a fresh install would be worse than a clean crash, and a ki...", choices: [], sources: ["build/ntdll-unix/signal_arm64_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_X18_SIGNED_LOAD", title: "", kind: .text, defaultValue: "", category: "Exceptions & threads", note: "ios_mach_exception_thread). It decoded the zero-extending unsigned-offset loads (LDR X, LDR W, LDRB, LDRH) but not the sign-extending ones, so the access was declined as \"UNRECOGNIZED\" and the thread died: `ldrsw x28, [x18, #0x180c]` (0x...", choices: [], sources: ["build/ntdll-unix/signal_arm64_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_ALIAS_TABLE_MAX", title: "Pool-alias table size", kind: .int, defaultValue: "1024", category: "FEX", note: "How many pool-alias entries FEX keeps (Fallout 4: the 256-entry table filled up). 1 to 1024; 256 is the old cap.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp"]),
+-        ConfigOption(key: "env.MADEIRA_HALO_EXIT_RING", title: "Halo MCC: block ring dumped at exit (log only)", kind: .bool, defaultValue: "1", category: "FEX", note: "[halo-mcc-exit-ring-1] on (default): MCC-Win64-Shipping.exe keeps the last translated blocks and logs them at exit. 0: off.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp"]),
++        ConfigOption(key: "env.MADEIRA_HALO_EXIT_RING", title: "Halo MCC: block ring dumped at exit (log only)", kind: .bool, defaultValue: "0", category: "FEX", note: "(game-only-probes) Off for every library game except Halo: The Master Chief Collection, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [halo-mcc-exit-ring-1] on (default): MCC-Win64-Shipping.exe keeps the last translated blocks and logs them at exit. 0: off.", choices: [], sources: ["FEX/Source/Windows/ARM64EC/Module.cpp"]),
+         ConfigOption(key: "env.MADEIRA_GL_QUERY_BUFFER_OFFSETS", title: "32-bit GL query results as buffer offsets", kind: .bool, defaultValue: "1", category: "Graphics", note: "On (default): a 32-bit program's glGetQueryObject*v result pointer is an offset into the bound GL_QUERY_BUFFER (wined3d reads occlusion results that way; converting it as a pointer left the game spinning at 1 fps, ml1340). 0: the old pointer conversion.", choices: [], sources: ["wine/dlls/opengl32/unix_wgl.c"]),
+         ConfigOption(key: "gl-vulkan", title: "Vulkan driver for OpenGL (Zink)", kind: .choice, defaultValue: "", category: "Graphics", note: "The Vulkan driver Zink runs desktop OpenGL (and d3d9 = wined3d) on: MoltenVK (default) or KosmicKrisp (gl/libvulkan_kosmickrisp.dylib); any other value is a .dylib name in the gl folder or an absolute path. env.MADEIRA_GL_VULKAN is the fallback. Read when a program first creates an OpenGL context; the log says \"ml1344 zink Vulkan library: ...\".", choices: [("", "MoltenVK (default)"), ("moltenvk", "MoltenVK"), ("kosmickrisp", "KosmicKrisp")], sources: ["build/win32u-unix/opengl_ios.c"]),
+         ConfigOption(key: "env.MADEIRA_DXMT_MULLION_FIXES", title: "DXMT: six Direct3D 11 fixes from Mullion", kind: .bool, defaultValue: "1", category: "Graphics (DXMT)", note: "[mullion] on (default): six fixes ported from Mullion (dttdrv/mullion, LGPL-2.1-or-later): a null FinishCommandList, illegal constant-buffer ranges, releasing an object already at 0, a draw with no vertex shader, video-support fences, and fence events. 0 turns all six off; each also has its own switch MADEIRA_DXMT_MULLION_FINISH_NULL, _CB_RANGE, _RELEASE_ZERO, _NO_VS_DRAW, _VIDEO_FENCE, _FENCE_EVENT (0 = off).", choices: [], sources: ["dxmt/src/util/util_mullion_fix.hpp"]),
+diff -u a/Madeira/ContentView.swift Madeira/ContentView.swift
+--- a/Madeira/ContentView.swift	2026-12-01 05:58:56.484076537 +0000
++++ Madeira/ContentView.swift	2026-12-01 06:00:44.715885342 +0000
+@@ -3118,6 +3118,7 @@
+                 // game's LibraryPrefs switches before, on the main thread (Game details
+                 // writes those). Either one turns a switch on.
+                 Self.reassertBCDSwitches(profile)
++                GameOnlyProbes.apply(profile)   // (game-only-probes) other games' log-only probes off
+                 logStore.log("[launch-route] library profile applied")
+                 // madeira-bcd: a Dock session of one-time installs runs without the game's
+                 // address-space holds, which leave its 32-bit setups no room.
+@@ -3128,6 +3129,7 @@
+                 }
+             } else {
+                 _ = try? MadeiraConfig.applyGame(nil)   // no library game: no game's own lines
++                GameOnlyProbes.apply(nil)               // (game-only-probes) clears a library launch's probe switches
+             }
+ 
+             // [exe-window-auto] A library launch (not Dock) measures the game's own fixed-base
+diff -u a/Madeira/LibraryBCD.swift Madeira/LibraryBCD.swift
+--- a/Madeira/LibraryBCD.swift	2026-12-01 05:58:56.475396934 +0000
++++ Madeira/LibraryBCD.swift	2026-12-01 06:00:44.715792634 +0000
+@@ -356,6 +356,81 @@
+     }
+ }
+ 
++/// (game-only-probes) Log-only probes written for one game ran in every game, because the
++/// engine reads them as "on unless 0" (Raft's TlsFree walk, Overwatch's heap ring on every
++/// RtlAllocateHeap/RtlFreeHeap, the GDI+ probe in every launcher UI, Halo's block ring).
++/// Before a library launch this exports `0` for each probe whose game this is not; the game
++/// that needs a probe gets nothing exported and keeps the engine's default (on). A line in
++/// madeira.cfg or the game's own config (`env.MADEIRA_TLS_PROBE = 1`) still wins: those are
++/// exported after this. An entry that cannot be told apart (the Desktop, a store's own
++/// program with no app id) keeps every probe on, as before.
++/// `env.MADEIRA_GAME_ONLY_PROBES = 0` turns all of this off. ind-probe is a madeira.cfg key,
++/// not an env name, and the 0.2.181 catalog already says default off, so it is not handled here.
++enum GameOnlyProbes {
++    struct Probe {
++        let key: String
++        let steamIDs: Set<Int>
++        let programs: Set<String>   // lower-case file names
++        let titles: Set<String>     // lower-case, whole title
++        let words: [String]         // lower-case, anywhere in the title or path
++    }
++    static let probes: [Probe] = [
++        // Overwatch 2 (Battle.net starts it; the Steam copy is 2357570).
++        Probe(key: "MADEIRA_EC_EXIT_PROBE", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
++        Probe(key: "MADEIRA_EC_PTR_ORIGIN", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
++        // Batman: Arkham Asylum's launcher (BmLauncher.exe).
++        Probe(key: "MADEIRA_GDIP_PROBE", steamIDs: [35140], programs: ["bmlauncher.exe", "shippingpc-bmgame.exe"], titles: [], words: ["arkham asylum"]),
++        // Raft.
++        Probe(key: "MADEIRA_TLS_PROBE", steamIDs: [648800], programs: ["raft.exe"], titles: ["raft"], words: []),
++        // Halo: The Master Chief Collection.
++        Probe(key: "MADEIRA_HALO_EXIT_RING", steamIDs: [976730], programs: ["mcclauncher.exe", "mcc-win64-shipping.exe"], titles: [], words: ["master chief"]),
++    ]
++    /// Store programs: they start other games, so a probe stays on for them when no app id says which game.
++    static let hostPrograms: Set<String> = [
++        "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe", "eadesktop.exe",
++        "ealauncher.exe", "upc.exe", "ubisoftconnect.exe",
++    ]
++    static func programName(_ path: String) -> String {
++        (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
++    }
++    /// The keys this app run exported as 0 for the last launch, so the next launch can clear them.
++    private static var exportedOff: Set<String> = []
++
++    static func owns(_ p: Probe, _ entry: LibraryEntry) -> Bool {
++        if let id = entry.steamAppID ?? entry.steamID, p.steamIDs.contains(id) { return true }
++        let programs: Set<String> = [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)]
++        if !p.programs.isDisjoint(with: programs) { return true }
++        let title = entry.title.lowercased()
++        if p.titles.contains(title) { return true }
++        let hay = title + " " + entry.relativePath.lowercased()
++        return p.words.contains { hay.contains($0) }
++    }
++    /// A game known to be another one? Only then do the probes go off.
++    static func isKnownGame(_ entry: LibraryEntry) -> Bool {
++        if entry.desktop == true { return false }
++        if entry.steamAppID != nil || entry.steamID != nil { return true }
++        return hostPrograms.isDisjoint(with: [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)])
++    }
++
++    /// Call on the launch worker after the entry's own environment is set, before the session starts.
++    /// `entry` nil (no library game): every probe keeps the engine's default. Returns the keys exported as 0.
++    @discardableResult
++    static func apply(_ entry: LibraryEntry?) -> [String] {
++        for key in exportedOff { unsetenv(key) }   // an earlier launch's 0 must not reach this one
++        exportedOff = []
++        guard let entry, MadeiraConfig.flag("MADEIRA_GAME_ONLY_PROBES"), isKnownGame(entry) else { return [] }
++        var off: [String] = []
++        for p in probes where !owns(p, entry) {
++            setenv(p.key, "0", 1)
++            exportedOff.insert(p.key)
++            off.append(p.key)
++        }
++        let on = probes.filter { owns($0, entry) }.map(\.key)
++        LogStore.shared.log("[game-only-probes] \(entry.title): off for this game: \(off.joined(separator: " ")); kept on: \(on.isEmpty ? "none" : on.joined(separator: " ")) (env.MADEIRA_GAME_ONLY_PROBES = 0 turns this off; a line in madeira.cfg or the game's config still wins)")
++        return off
++    }
++}
++
+ /// short-map-notice: the user address map (TASK_VM_INFO.max_address) is shorter than 512 GB although the
+ /// extended-virtual-addressing entitlement is there. Sentry, Nov 16 2026: an iPhone19,4 launched with
+ /// address-map=[...,0x7180000000) 454GB and 3.3 GB free for every Slay the Spire 2, Tetris Effect, Mina
