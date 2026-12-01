@@ -1,0 +1,31 @@
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+index a46cc79d..74cd3759 100644
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -1797,7 +1797,12 @@ final class LibraryModel: ObservableObject {
+         let pe = try h.read(upToCount: 6) ?? Data()
+         guard pe.count == 6, Array(pe.prefix(4)) == [0x50, 0x45, 0, 0] else { throw LibraryError.message(L("Missing PE header.")) }
+         let machine = Int(pe[4]) | Int(pe[5]) << 8
+-        guard machine == 0x14c || machine == 0x8664 else { throw LibraryError.message(L("Only x86 and x64 executables are supported.")) }
++        // (arm64-library-entries) A native ARM64 Windows program (machine 0xaa64) is accepted: the launcher already
++        // routes it to the aarch64-windows set from its PE header (WineProcessBridge.m). First use: the ARM64 Java
++        // for Zomboid. env.MADEIRA_ALLOW_ARM64_ENTRIES = 0 refuses it again, as in 0.2.181.
++        let arm64Entry = machine == 0xaa64 && MadeiraConfig.flag("MADEIRA_ALLOW_ARM64_ENTRIES")
++        if arm64Entry { LogStore.shared.log("[library] ARM64 executable accepted: \(relative)") }
++        guard machine == 0x14c || machine == 0x8664 || arm64Entry else { throw LibraryError.message(L("Only x86 and x64 executables are supported.")) }
+         let name = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
+         var entry = LibraryEntry(title: name, relativePath: relative, bits: machine == 0x14c ? 32 : 64)
+         entry.graphicsAPI = graphicsImports(url)
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index b2dc36fa..cb35b03e 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -73,6 +73,8 @@ OVERLAY = {
+                 "note": "(game-only-probes) on (default): before a library game starts, Madeira exports 0 for the log-only probes written for another game (Overwatch exit probe and heap ring, Batman GDI+ probe, Raft TLS probe, Halo exit ring). A store program or the Desktop, which cannot be told apart, keeps them on. 0: every game gets every probe, as in 0.2.181."},
+     "env.MADEIRA_JIT_POOL_AUTO_LAUNCHER": {"category": "Memory & JIT pool", "title": "Auto bigger pool: no NOCOPY for launcher programs", "kind": "bool", "default": "1",
+                 "note": "(jit-pool-auto-launcher) on (default): when Madeira adds pool-split and env.MADEIRA_X64_IMAGE_NOCOPY to a game that ran out of JIT memory, a launcher-type program (name has \"launcher\", REDprelauncher, PlayGTAV, ...) gets pool-split only. 0: both lines for every game, as in 0.2.181."},
++    "env.MADEIRA_ALLOW_ARM64_ENTRIES": {"category": "App & front end", "title": "Library: accept native ARM64 Windows programs", "kind": "bool", "default": "1",
++                "note": "[arm64-library-entries] on (default): the Library + picker (and the store scans that read a program's header) accept a native ARM64 Windows program (PE machine 0xaa64); it starts with the aarch64-windows Wine set. First use: Microsoft's ARM64 Java for Project Zomboid. 0: refused (\"Only x86 and x64 executables are supported.\"), as in 0.2.184."},
+     "env.MADEIRA_BULK_ACTIONS": {"category": "App & front end", "title": "All games: Reset All and Verify All", "kind": "bool", "default": "1",
+                 "note": "The Settings section that resets or verifies every game at once. 0 hides it (madeira.cfg only). Read when Settings opens."},
+     "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",

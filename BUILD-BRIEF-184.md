@@ -82,3 +82,9 @@ Run `python3 build/tools/gen-config-catalog.py`. Then check that it lists env.MA
 - 14: Mesa KK built for iOS on the laptop with 183's KK 0001-0033 + 0034 (ninja, libvulkan_kosmickrisp.dylib): links; 0 warnings in mtl_compiler.m. 0034 applies with --fuzz=0 after 0033. (Note: 183's own 0031 needs fuzz 2; build-kosmickrisp.sh uses plain patch, so that is fine.)
 - Device checks: 12: Batman with env.MADEIRA_RAW_ABS_DELTA = 1, tap CLICK TO START: `[raw-abs-delta]` line, title advances; one raw-mouse 3D game without the switch: no change. 13: GTA V Enhanced with env.MADEIRA_GNUTLS_NO_CHACHA20 = 1: EOS login works; another online game without it: unchanged. 14: Detroit with env.MADEIRA_KK_SHAPE_PROBE = 1: `[kk-shape]` lines every 10 s.
 
+## 185 additions (184 is built; these are for the next build)
+| # | step | what | off |
+|---|---|---|---|
+| 15 | **arm64-library-entries** (app + catalog generator) | Library.swift `inspect`: PE machine 0xaa64 is accepted (bits 64) and logged once per inspection (`[library] ARM64 executable accepted: <path>`). WineProcessBridge.m already picks aarch64-windows for it (madeira_use_arm64ec_for_target returns NO for ARM64). `inspect` is shared, so the Steam/GOG/Epic/Battle.net/drive scans also accept an ARM64 main program now (rare). First use: Microsoft OpenJDK aarch64 java.exe for native-Java Zomboid. Catalog: env.MADEIRA_ALLOW_ARM64_ENTRIES (bool, default 1, App & front end). | env.MADEIRA_ALLOW_ARM64_ENTRIES = 0 |
+- Checks: rebased on 183 + 02-14 (applies --fuzz=0, offset 3); whole-app Swift typecheck with 02-15: 0 new errors (only Squeeze). Not device-tested. Note: an ARM64 program still needs the aarch64-windows graphics pieces (see the laptop's FROM-LAPTOP answer on wineios.drv / winevulkan / vulkan-1).
+
