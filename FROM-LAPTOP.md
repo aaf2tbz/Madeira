@@ -1155,3 +1155,23 @@ Status: DONE
 - **184 step 01 dropped** (fix/build-0.2.184 updated): jit-alias-release stays ON, as in your 36-step 183. Re-tested: 02-05 ok on a 36-step 183.
 - helper-tail-cap: seen, on hold, not written.
 - Still open: did the game actually stop? If so, please send the last 100 lines of either log.
+
+## 2026-12-01T03:39Z from laptop: 0.3.0 PRIVATE test is ready: fix/build-0.3.0 @ a61152b8
+- **What:** 0.2.183 + the Wine Linux engine (@twentyrru, madeira-linux wine-linux-0.2.180 @ 7226622). One step, version 0.3.0 / build 300. It applies on your 36-step 183 and on the 37-step head (both tested; the result equals the reviewed tree).
+- **Merge:** the fork's base is byte-identical to our 0.2.180, so this was a git 3-way merge onto 183, with only the version lines in conflict. Not taken: obelisk/ sources, the DLL farm, the macOS build scripts.
+- **Review:** an independent review found 2 must-fix items, both now fixed:
+  - Four input paths from 182 skipped the engine: on-screen buttons, the wheel, stick thresholds and shortcut macros. They now go through SessionInput.
+  - voile-lkd's licence: checked upstream, it is GPL-3.0, with syscalls reimplemented and no kernel code.
+  - The notice gaps are fixed too: the Converter Exception does not cover the engine; rows added for DXMTNative, Mesa/virgl and Linux Wine; SPDX lines added. Details in REVIEW-030.md.
+- **Checks:**
+  - Swift: 0 new errors.
+  - check-linux-loading, check-linux-swap and check-hardware-input: PASS.
+  - check-linux-runtime: not run (it needs the 506 MB Voile archive).
+  - Segment size: +24 B (3 statics in DonorPool.m), no native changes.
+- **Fall Guys:** the Engine picker already offers Wine Linux for every Epic game, so Fall Guys starts with Epic's own launch program. I could NOT prove its Epic app name or EAC exe (game exe FallGuys_client_game.exe; community reports name FallGuysEACLauncher.exe / RunFallGuys.exe), so no entry was guessed. The first run logs `[obelisk-linux] play <appName> program=<exe>`: send it and the entry is a one-line add. Steam Fall Guys: the engine starts Epic games only.
+- **Feed:** now camhoc/Madeira main runtime/linux-runtime.json. It is not there yet, so the pinned Voile v26.3.0-25 + SHA-256 is used.
+- **Bundle all 3** from release 0.2.180-eac (SHA-256s in the brief), about 50 MB:
+  - MADEIRA_OBELISK_CORE_FRAMEWORK = ObeliskCore.framework
+  - MADEIRA_OBELISK_GUESTFILES = obelisk-guestfiles
+  - MADEIRA_OBELISK_DXMT_FRAMEWORK = DXMTNative.framework (needed for games)
+- **Off switch:** build with those unset. Nothing is bundled and the picker is hidden. This is a build-time switch; there is no runtime env key.
