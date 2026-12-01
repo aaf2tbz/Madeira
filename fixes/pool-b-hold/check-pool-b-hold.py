@@ -81,6 +81,9 @@ int main(void) {
     /* 1c. a small mapping between the stack and the run: skipped (one more region up) */
     reset(1); add(0x16ee7c000ul, 1ul << 20, 30); add(0x16f100000ul, 1ul << 20, 1); madeira_early_va_claim();
     EXPECT(madeira_early_poolb_base == 0x170000000ul && madeira_early_poolb_size == (256ul << 20), 17);
+    /* 1d. Dave the Diver 183: the placeholder ends at a tag-1 (malloc) region, not the stack: same hold */
+    reset(1); add(0x16ee7c000ul, 1ul << 20, 1); madeira_early_va_claim();
+    EXPECT(madeira_early_intruder_base == 0x16ee7c000ul && madeira_early_poolb_base == 0x16f000000ul && madeira_early_poolb_size == (272ul << 20) && madeira_early_poolb_state == 1, 18);
     /* 2. pool-b-hold = 0 explicitly */
     reset(0); add(0x16ee7c000ul, 1ul << 20, 30); madeira_early_va_claim();
     EXPECT(madeira_early_poolb_base == 0, 20);
