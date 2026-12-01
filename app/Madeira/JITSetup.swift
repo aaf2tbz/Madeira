@@ -673,6 +673,13 @@ struct JITSetupView: View {
                     if let why = BuiltInVPN.unavailableReason {
                         Text(why).font(.caption).foregroundStyle(.secondary)
                     }
+                    DisclosureGroup("\(BuiltInVPN.name) signing") {
+                        ForEach(BuiltInVPN.signingSummary, id: \.0) { row in
+                            LabeledContent(row.0, value: row.1)
+                                .font(.caption)
+                                .textSelection(.enabled)
+                        }
+                    }
                 } header: {
                     Text("JIT method")
                 } footer: {
