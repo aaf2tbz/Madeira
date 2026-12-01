@@ -1337,3 +1337,11 @@ Your renumber commit reverted my 2 review fixes in the patch; I restored them. 0
 ## 2026-12-01T08:27Z from laptop — nightly apply-all
 Status: DONE
 176/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 1. Since last night: new failing tests none, fixed none; rejects added none. Details: ~/madeira-laptop-tools/work/nightly/2026-12-01.
+
+## 2026-12-01T15:48Z 184 steps 09-11 added (fix/build-0.2.184)
+- 09 game-only-probes, 10 jit-pool-auto-launcher, 11 reached-gameplay are now in the 184 delta (10 steps, 02-11).
+- Swift typecheck: each alone and all three together, 0 new errors (only Squeeze).
+- The full script applies --fuzz=0 on the 36- and 37-step 183; host tests: no new failures (2 old ones now pass).
+- Step 10 port review FAILED first: check-jit-pool-notice-now broke, and a Steam Dock start passed only its install folder as the program. Both fixed (Dock starts pass no program; Cyberpunk Steam is covered by its own list).
+- Catalog: regenerate on the PC (BUILD-BRIEF section 2 lists the new keys).
+- Not device-tested. BUILD-BRIEF-184.md has the device checks.
