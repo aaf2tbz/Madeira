@@ -1,0 +1,396 @@
+diff --git a/app/Madeira/AutoTune.swift b/app/Madeira/AutoTune.swift
+index be53088c..b047ecd2 100644
+--- a/app/Madeira/AutoTune.swift
++++ b/app/Madeira/AutoTune.swift
+@@ -199,10 +199,16 @@ enum AutoTune {
+                     }
+                 }
+                 save(s, windowsPath)
++                // (stopped-fix) The "Stopped" box was set up before this scan finished: let it catch up with the offer.
++                MainActor.assumeIsolated { GetHelpCenter.shared.autoTuneJudged(windowsPath) }
+             }
+         }
+     }
+ 
++    /// (stopped-fix) Posted with the game's windowsPath as object after Fix this game changed its config outside
++    /// the game page (the Stopped box), so an open page reloads its config text and does not write the old one back.
++    static let configChanged = Notification.Name("madeiraAutoTuneConfigChanged")
++
+     // MARK: The card's buttons (step 3)
+ 
+     /// "Try it next start": adds the offered rule's lines through Get Help's writer.
+diff --git a/app/Madeira/GetHelpView.swift b/app/Madeira/GetHelpView.swift
+index 77768a42..8eb42f04 100644
+--- a/app/Madeira/GetHelpView.swift
++++ b/app/Madeira/GetHelpView.swift
+@@ -436,6 +436,8 @@ struct GetHelpTarget: Identifiable, Equatable {
+     var error: String? = nil
+     /// (get-help-auto) Opened over the starting screen: closing it goes back to the library.
+     var onStartScreen = false
++    /// (stopped-fix) Shown again after auto-tune's scan (GetHelpCenter.autoTuneJudged).
++    var reshown = false
+     /// (stopped-smart) The plain sentence the "<game> Stopped" alert showed (what Madeira knows
+     /// about why it stopped); the sheet shows the same sentence on top.
+     var cause: String? = nil
+@@ -504,6 +506,36 @@ struct PlainDetails: View {
+     struct FocusGame: Equatable { var title: String; var path: String }
+     @Published var focus: FocusGame?
+     func takeFocus() -> FocusGame? { defer { focus = nil }; return focus }
++    /// (stopped-fix) Fix this game in the Stopped box: env.MADEIRA_STOPPED_FIX, and the same switches as Advanced's button.
++    static var stoppedFixOn: Bool {
++        MadeiraConfig.flag("MADEIRA_STOPPED_FIX") && GetHelp.enabled && AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON")
++    }
++    /// (stopped-fix) AutoTune.judge reads the run's log after the Stopped box was set up (LogTrail: stopped, then ended),
++    /// so the box first shows without Fix this game. When the scan changed whether a fix is waiting for the game the box
++    /// is about, show the box again with the right buttons and first sentence.
++    private var stoppedFixShown: [UUID: Bool] = [:]
++    func stoppedShown(_ o: GetHelpTarget) {
++        if stoppedFixShown[o.id] == nil { stoppedFixShown = [o.id: AutoTune.pendingOffer(o.windowsPath) != nil] }
++    }
++    func autoTuneJudged(_ windowsPath: String) {
++        guard Self.stoppedFixOn, let o = offer, o.windowsPath == windowsPath, open == nil else { return }
++        let ready = AutoTune.pendingOffer(windowsPath) != nil
++        guard stoppedFixShown[o.id] != ready else { return }
++        LogStore.shared.log("[stopped-fix] \(o.title): Fix this game \(ready ? "is ready now" : "is gone"); the Stopped box shows again")
++        offer = nil
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
++            MainActor.assumeIsolated {
++                // Not when anything happened in the gap: another game started (stopped-smart), a sheet opened, or a
++                // start error took the place of this box.
++                guard self.offer == nil, self.open == nil, self.startOpen == nil, LibraryModel.shared.current == nil,
++                      !self.shownJustNow(o.title) else { return }
++                var n = o
++                n.reshown = true
++                self.stoppedFixShown = [n.id: ready]
++                self.offer = n
++            }
++        }
++    }
+     /// The sheet over the library (LibraryView, GetHelpOffer).
+     @Published var open: GetHelpTarget?
+     /// (get-help-auto) The sheet over the starting screen (LibraryHUD, GetHelpStartScreen).
+@@ -591,6 +623,7 @@ struct PlainDetails: View {
+                 shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash", cause: cause,
+                                              noWindow: offerChecks && why.hasPrefix("it stopped before its window showed"))
+                 if GetHelp.stoppedSmart { shared.focus = FocusGame(title: title, path: windowsPath ?? "") }
++                if let o = shared.offer { shared.stoppedShown(o) }   // (stopped-fix) what the box shows now
+             }
+         }
+     }
+@@ -835,6 +868,12 @@ struct GetHelpOffer: ViewModifier {
+     var play: (LibraryEntry) -> Void = { _ in }
+     @ObservedObject private var center = GetHelpCenter.shared
+     @ObservedObject private var model = LibraryModel.shared
++    /// (stopped-fix) First sentence of the Stopped box when Fix this game has a known fix for this game.
++    private func stoppedLead(_ o: GetHelpTarget?) -> String {
++        guard let o, GetHelpCenter.stoppedFixOn, AutoTune.pendingOffer(o.windowsPath) != nil else { return "" }
++        return L("It closed the same way twice. Madeira knows one fix to try.") + " "
++    }
++
+     func body(content: Content) -> some View {
+         content
+             // On a view of its own, so it does not take the place of the library's other alerts.
+@@ -843,6 +882,16 @@ struct GetHelpOffer: ViewModifier {
+                     .alert(String(format: L("%@ Stopped"), center.offer?.title ?? ""),
+                            isPresented: Binding(get: { center.offer != nil && model.error == nil && model.current == nil && center.open == nil },
+                                                 set: { if !$0 { center.offer = nil } })) {
++                        // (stopped-fix) After the same failure twice, when auto-tune has one fix waiting for this game.
++                        // env.MADEIRA_STOPPED_FIX = 0: not offered here.
++                        if let o = center.offer, GetHelpCenter.stoppedFixOn, AutoTune.pendingOffer(o.windowsPath) != nil {
++                            Button("Fix this game") {
++                                let r = AutoTune.fixThisGame(windowsPath: o.windowsPath, title: o.title)
++                                LogStore.shared.log("[stopped-fix] \(o.title): Fix this game from the Stopped box: \(r)")
++                                NotificationCenter.default.post(name: AutoTune.configChanged, object: o.windowsPath)
++                                center.offer = nil
++                            }
++                        }
+                         Button("Get Help") {
+                             center.open = center.offer
+                             center.offer = nil
+@@ -855,9 +904,9 @@ struct GetHelpOffer: ViewModifier {
+                         }
+                     } message: {
+                         // stopped-smart's own sentence first; else (stopped-offer-checks) "before its window opened" when none showed.
+-                        Text(center.offer?.cause ?? (center.offer?.noWindow == true
++                        Text(stoppedLead(center.offer) + (center.offer?.cause ?? (center.offer?.noWindow == true
+                              ? L("It stopped before its window opened. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
+-                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds.")))
++                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds."))))
+                     }
+             }
+             // (fix-check) "Did the fix work?" after the next play since Apply.
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+index 6f9f8933..33046191 100644
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -2966,6 +2966,9 @@ struct LibraryDetail: View {
+     /// (GameRecommendations.swift), and the question before Reset to Recommended.
+     @State private var recommended: GameRecommendation?
+     @State private var confirmReset = false
++    /// (game-page-fix) The game page's own Reset to Recommended question, and the words under its buttons.
++    @State private var confirmResetQuick = false
++    @State private var quickFixNote = ""
+     /// (compat-report) "Copied" on the button for 2 s after a tap.
+     @State private var compatCopied = false
+     /// (debug-logging) "Copied" on Copy debug info for 2 s after a tap (test bundle only).
+@@ -7294,7 +7297,7 @@ struct NewLookPadHints: View {
+ extension LibraryDetail {
+     /// B on the game page: back a page, else close it (not while one of its sheets is up).
+     fileprivate func lookBack() {
+-        guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall else { return }
++        guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall else { return }
+         // B takes the top page off the tab's stack (this page, or one of its pages over it).
+         model.save(entry)
+         stack.back()
+@@ -7363,6 +7366,45 @@ extension LibraryDetail {
+         .onChange(of: playFrame) { old, new in if old == .zero, new != .zero { autoPlayIfAsked() } }
+     }
+ 
++    /// (game-page-fix) "Fix this game" and "Reset to Recommended" right under Play, same wording and same actions as in
++    /// Advanced (which keeps its own copies). env.MADEIRA_GAME_PAGE_FIX = 0 takes the row off the page.
++    @ViewBuilder var gamePageFixRow: some View {
++        if MadeiraConfig.flag("MADEIRA_GAME_PAGE_FIX") {
++            HStack(spacing: 10) {
++                // Same switches as Advanced's Fix this game (GetHelp.enabled, auto-tune, MADEIRA_AUTO_FIX_BUTTON); not for desktop entries.
++                if GetHelp.enabled, AutoTune.enabled, MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), entry.desktop != true {
++                    Button { quickFix() } label: {
++                        Label("Fix this game", systemImage: "wrench.and.screwdriver").frame(maxWidth: .infinity)
++                    }
++                    .padItem("gp-fix", cornerRadius: 12, inset: -4) { quickFix() }
++                }
++                // Reset to Recommended: shown for every entry, as in Advanced.
++                Button { confirmResetQuick = true } label: {
++                    Label("Reset to Recommended", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
++                }
++                .padItem("gp-reset", cornerRadius: 12, inset: -4) { confirmResetQuick = true }
++            }
++            .buttonStyle(.bordered)
++            .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
++                                isPresented: $confirmResetQuick, titleVisibility: .visible) {
++                Button("Reset", role: .destructive) { quickFixNote = ""; resetToRecommended() }
++            }
++            if !quickFixNote.isEmpty { Text(quickFixNote).font(.footnote).foregroundStyle(.secondary) }
++        }
++    }
++
++    private func quickFix() {
++        switch AutoTune.fixThisGame(windowsPath: entry.windowsPath, title: entry.title) {
++        case .applied(let lines):
++            quickFixNote = String(format: L("Added to this game: %@. Start it again to try it."), lines.joined(separator: "; "))
++            reloadBCD()
++        case .trying:
++            quickFixNote = L("A fix is already being tried. Play the game once and Madeira will check it.")
++        case .nothing:
++            quickFixNote = L("Madeira has no known fix to try for this game yet. Get Help (below) can look at it.")
++        }
++    }
++
+     /// Starts the game when the page was opened by X on its cover (NewLook.autoPlay).
+     private func autoPlayIfAsked() {
+         guard NewLook.autoPlay == entry.id else { return }
+@@ -7417,6 +7459,10 @@ extension LibraryDetail {
+                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
+                         LibraryBadges(entry: entry)
+                         playButton.frame(maxWidth: 360)
++                            .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
++                                if (n.object as? String) == entry.windowsPath { reloadBCD() }
++                            }
++                        gamePageFixRow.frame(maxWidth: 360)
+                     }
+                 }
+             } else {
+@@ -7430,6 +7476,10 @@ extension LibraryDetail {
+                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
+                 LibraryBadges(entry: entry)
+                 playButton
++                    .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
++                        if (n.object as? String) == entry.windowsPath { reloadBCD() }
++                    }
++                gamePageFixRow
+             }
+             // A game Valve's client starts (Madeira Dock): can it start without a connection?
+             if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
+diff --git a/app/Madeira/Localizable.xcstrings b/app/Madeira/Localizable.xcstrings
+index 5086dfc0..e545ae43 100644
+--- a/app/Madeira/Localizable.xcstrings
++++ b/app/Madeira/Localizable.xcstrings
+@@ -47520,6 +47520,86 @@
+           }
+         }
+       }
++    },
++    "It closed the same way twice. Madeira knows one fix to try.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Es wurde zweimal auf dieselbe Weise beendet. Madeira kennt eine Korrektur, die du versuchen kannst."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Se cerró de la misma forma dos veces. Madeira conoce un arreglo que se puede probar."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "같은 방식으로 두 번 종료되었습니다. Madeira가 시도해 볼 수정 사항을 하나 알고 있습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Ele fechou do mesmo jeito duas vezes. O Madeira conhece uma correção para tentar."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Игра дважды закрылась одинаково. Madeira знает одно исправление, которое можно попробовать."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "它以相同方式关闭了两次。Madeira 知道一个可以尝试的修复。"
++          }
++        }
++      }
++    },
++    "Madeira has no known fix to try for this game yet. Get Help (below) can look at it.": {
++      "localizations": {
++        "de": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Für dieses Spiel kennt Madeira noch keine Korrektur. „Hilfe holen“ (unten) kann es sich ansehen."
++          }
++        },
++        "es": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira aún no conoce ningún arreglo para este juego. «Obtener ayuda» (abajo) puede revisarlo."
++          }
++        },
++        "ko": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira는 아직 이 게임에 시도할 수정 사항을 모릅니다. 아래의 '도움 받기'에서 살펴볼 수 있습니다."
++          }
++        },
++        "pt-BR": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "O Madeira ainda não conhece nenhuma correção para este jogo. “Obter ajuda” (abaixo) pode analisá-lo."
++          }
++        },
++        "ru": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira пока не знает исправлений для этой игры. «Получить помощь» (ниже) может её проверить."
++          }
++        },
++        "zh-Hans": {
++          "stringUnit": {
++            "state": "translated",
++            "value": "Madeira 还没有可用于此游戏的已知修复。下方的“获取帮助”可以查看。"
++          }
++        }
++      }
+     }
+   },
+   "version": "1.0"
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index b26bd065..8c1afd31 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -65,6 +65,10 @@ OVERLAY = {
+                         "restart; every other game starts right after them in the same session. 1: always a session of their "
+                         "own; 0: never"},
+     # (shared-configs) app/Madeira/SharedConfigs.swift.
++    "env.MADEIRA_GAME_PAGE_FIX": {"category": "App & front end", "title": "Fix this game and Reset to Recommended on the game page", "kind": "bool", "default": "1",
++                "note": "Default on. Two buttons under Play on a game's page. They do the same as the copies in Advanced, which stay. Hidden when auto-tune is off (env.MADEIRA_AUTO_TUNE = 0). 0: only Advanced has them."},
++    "env.MADEIRA_STOPPED_FIX": {"category": "App & front end", "title": "Fix this game in the Stopped box", "kind": "bool", "default": "1",
++                "note": "Default on. When a game stopped the same way twice and Madeira knows one fix, the Stopped box also offers Fix this game. 0: the box is as before."},
+     "env.MADEIRA_BULK_ACTIONS": {"category": "App & front end", "title": "All games: Reset All and Verify All", "kind": "bool", "default": "1",
+                 "note": "The Settings section that resets or verifies every game at once. 0 hides it (madeira.cfg only). Read when Settings opens."},
+     "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",
+diff --git a/tests/host/check-game-page-fix.py b/tests/host/check-game-page-fix.py
+new file mode 100644
+index 00000000..6af389b7
+--- /dev/null
++++ b/tests/host/check-game-page-fix.py
+@@ -0,0 +1,46 @@
++#!/usr/bin/env python3
++"""game-page-fix: Fix this game + Reset to Recommended under Play (env.MADEIRA_GAME_PAGE_FIX) and Fix this game in the
++Stopped box (env.MADEIRA_STOPPED_FIX). Text checks on Library.swift, GetHelpView.swift, AutoTune.swift and the catalog."""
++import json, sys
++from pathlib import Path
++root = Path(__file__).resolve().parents[2]
++lib = (root / 'app/Madeira/Library.swift').read_text()
++gh = (root / 'app/Madeira/GetHelpView.swift').read_text()
++at = (root / 'app/Madeira/AutoTune.swift').read_text()
++cat = (root / 'build/tools/gen-config-catalog.py').read_text()
++xc = json.loads((root / 'app/Madeira/Localizable.xcstrings').read_text())['strings']
++row = lib[lib.index('@ViewBuilder var gamePageFixRow'):]
++row = row[:row.index('/// Starts the game when the page was opened')]
++bad = 0
++def check(ok, t):
++    global bad
++    print(('PASS: ' if ok else 'FAIL: ') + t); bad += not ok
++
++check('MadeiraConfig.flag("MADEIRA_GAME_PAGE_FIX")' in row, 'game page row: env.MADEIRA_GAME_PAGE_FIX (default on, 0 hides it)')
++check('if GetHelp.enabled, AutoTune.enabled, MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), entry.desktop != true' in row,
++      'Fix this game on the page needs the same switches as Advanced (and not for desktop entries)')
++check(row.index('Button { confirmResetQuick = true }') > row.index('entry.desktop != true {') and
++      row.count('if ') == 3, 'Reset to Recommended shows for every entry, as in Advanced')
++check('AutoTune.fixThisGame(windowsPath: entry.windowsPath, title: entry.title)' in row and 'reloadBCD()' in row,
++      'Fix uses AutoTune.fixThisGame and reloads the config text')
++check('quickFixNote = ""; resetToRecommended()' in row, 'Reset uses resetToRecommended and clears the note')
++check(lib.count('gamePageFixRow') == 3, 'the row is on both layouts (phone and wide)')
++check('!confirmReset, !confirmResetQuick,' in lib, 'B on the pad does not leave the page while its Reset question is up')
++check(lib.count('publisher(for: AutoTune.configChanged)') == 2, 'an open game page reloads its config after a fix from the Stopped box')
++check('static var stoppedFixOn' in gh and 'MadeiraConfig.flag("MADEIRA_STOPPED_FIX") && GetHelp.enabled && AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON")' in gh,
++      'Stopped box: env.MADEIRA_STOPPED_FIX plus the Advanced switches')
++check('NotificationCenter.default.post(name: AutoTune.configChanged, object: o.windowsPath)' in gh, 'the Stopped box posts configChanged')
++j = at[at.index('private static func judge('):]
++j = j[:j.index('static let configChanged')]
++check(j.index('save(s, windowsPath)') < j.index('GetHelpCenter.shared.autoTuneJudged(windowsPath)'),
++      'auto-tune tells the Stopped box after its scan is saved (the box was set up before the scan finished)')
++check('if let o = shared.offer { shared.stoppedShown(o) }' in gh and 'guard stoppedFixShown[o.id] != ready else { return }' in gh,
++      'the box shows again only when the scan changed whether a fix is waiting')
++for k in ['env.MADEIRA_GAME_PAGE_FIX', 'env.MADEIRA_STOPPED_FIX']:
++    check(f'"{k}": {{' in cat, f'catalog entry {k}')
++for k in ['It closed the same way twice. Madeira knows one fix to try.',
++          'Madeira has no known fix to try for this game yet. Get Help (below) can look at it.',
++          'Added to this game: %@. Start it again to try it.',
++          'A fix is already being tried. Play the game once and Madeira will check it.']:
++    check(len(xc.get(k, {}).get('localizations', {})) == 6, 'translated in 6 languages: ' + k[:50])
++sys.exit(1 if bad else 0)
+diff --git a/tests/host/check-game-recommendations.py b/tests/host/check-game-recommendations.py
+index df004813..51136597 100644
+--- a/tests/host/check-game-recommendations.py
++++ b/tests/host/check-game-recommendations.py
+@@ -643,7 +643,7 @@ assert 'Button("Reset to Recommended"' not in detail[detail.index('    var body:
+ assert detail.index('Button("Remove from library"') < detail.index('Button("Reset to Recommended"')
+ assert 'if let error { Section' in detail
+ # One UI (Nov 10): B on the game's page (lookBack) does nothing while the Reset question is up.
+-assert '!remove, !confirmReset, !confirmSteamUninstall else { return }' in library
++assert '!remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall else { return }' in library   # game-page-fix: its own Reset question too
+ launch = block(content, '    private func launchLibraryEntry(_ entry: LibraryEntry) {', '\n    }\n')
+ assert launch.index('if GameRecommendations.prepare(&entry, new: isNew) { library.save(entry) }') < launch.index('BCDLaunch.applyLibrary(entry)')
+ for name in ('GameRecommendations.swift', 'GameRecommendationsApply.swift'):
+diff --git a/tests/host/check-get-help.py b/tests/host/check-get-help.py
+index 510b0e21..da0780a1 100644
+--- a/tests/host/check-get-help.py
++++ b/tests/host/check-get-help.py
+@@ -61,7 +61,7 @@ check('.padItem("gp-help", cornerRadius: 12, inset: -6) { getHelp = true }' in l
+       "the Get Help row on the game's page: a tap or A on the controller's highlight opens it")
+ check('.getHelpSheet($getHelp, entry: entry) { reloadBCD() }' in lib, 'the page reads the config again after the sheet')
+ check('GetHelpUndoSection(windowsPath: entry.windowsPath' in lib, 'Undo Get Help on the Advanced page')
+-check('guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall' in lib, 'the page leaves the controller to the sheet while it is open')
++check('guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall' in lib, 'the page leaves the controller to the sheet while it is open')
+ check('.modifier(GetHelpOffer(play: play))' in lib, 'the library shows the offer (and starts Play Again)')
+ # 3b. (get-help-auto) Get Help opens by itself after a launch error, and walks through the answer.
+ check('.modifier(GetHelpStartScreen())' in lib, 'the starting screen hosts its own Get Help sheet')

@@ -8,3 +8,6 @@ Check when reviewing:
 - Alert in GetHelpView: `if let o = center.offer, ... { Button }` inside an alert's button ViewBuilder; the message is now `Text(stoppedLead(offer) + (...))`, parentheses closed on the last line of the message.
 - AutoTune.enabled is true by default after auto-fix; with MADEIRA_AUTO_TUNE = 0 the row is hidden.
 - Catalog hand-edited: regenerate before the build.
+
+## Laptop second review (Dec 1)
+Round 1: FAIL (Stopped-box race, stale config after a box fix, B button, "(in Advanced)", switches). All fixed. Round 2: PASS WITH NOTES; its should-fix fixed. Details in RESULT.md. Verdict: **PASS WITH NOTES**.
