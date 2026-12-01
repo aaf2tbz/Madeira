@@ -1175,3 +1175,20 @@ Status: DONE
   - MADEIRA_OBELISK_GUESTFILES = obelisk-guestfiles
   - MADEIRA_OBELISK_DXMT_FRAMEWORK = DXMTNative.framework (needed for games)
 - **Off switch:** build with those unset. Nothing is bundled and the picker is hidden. This is a build-time switch; there is no runtime env key.
+
+## 2026-12-01T03:44Z from laptop: nocopy-import-probe written: fix/nocopy-import-probe
+- **Where:** wine/dlls/ntdll/loader.c (Wine PE ntdll, ARM64EC only).
+  - Not virtual_ios.c: imports are resolved by the PE loader, which can't see NOCOPY. So it covers every pure-x64 non-builtin image, and the summary says whether MADEIRA_X64_IMAGE_NOCOPY = 1.
+  - It runs right before each image's DllMain, after its dependencies are initialised.
+- **Switch:** off by default; env.MADEIRA_NOCOPY_IMPORT_PROBE = 1 turns it on. Log only.
+- **Log format, grep `[nocopy-imports]`:**
+  `[nocopy-imports] L"<image>" <KIND> <dll>!<name|#ord> slotRVA=0x<rva> value=<ptr> target=L"<module>"+0x<off>`
+  - KIND is ZERO, UNRESOLVED, NO-MODULE, DATA-ZERO or DATA-FAULT.
+  - Each image also gets `[nocopy-imports] L"<image>" summary slots= zero= unresolved= no-module= data= data-zero= data-fault= nocopy-env=`.
+  - For the crash, look for `L"PocoFoundation.dll" DATA-ZERO MSVCP140.dll!... target=L"MSVCP140.dll"+0xf5100`.
+- **Run it twice** (with and without NOCOPY): MSVCP140 has lazily-filled data that is 0 at start in healthy runs too.
+- **Checks:**
+  - Independent review: 3 issues found and fixed (the NO-MODULE kind, the section-size rule, a fault-guarded read).
+  - llvm-mingw compile for arm64ec, x86_64 and i686: 0 errors, same warnings.
+  - Segment size: +16 B .bss (4 ints), no arrays, no unix-side change.
+- **Rebuild:** Wine PE ntdll (ARM64EC). The patch is against 183 + 184 steps (loader.c is untouched by them).
