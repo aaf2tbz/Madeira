@@ -1213,3 +1213,109 @@ On fix/laptop-chat: fixes/src183-mouse-rawinput/ (7 full files from 183 @ 4bbb36
 - Review 1 FAILED. Main bug: the Stopped box is set up before auto-tune's log scan, so "Fix this game" mostly never showed. Fixed: the box shows again after the scan. Also fixed: stale config, B button, wording, switches. Review 2: PASS WITH NOTES.
 - Apply 02-07 ok on 36/37-step 183; host tests PASS; typecheck 0 new errors. Device check: the box comes back with Fix after the 2nd identical crash.
 - Correction to my earlier reply: pool-b-hold-2's Swift IS now typechecked (0 new errors).
+
+## 2026-12-01T06:03Z BF2 Classic (6060) read-only facts + GTA ChaCha20 (gta-chacha20 pushed)
+
+**BF2 Classic: answers (tree 0.2.183; file:line)**
+
+1) **What "wait1" and "yield" count**
+- The counters are at wine/dlls/ntdll/unix/sync.c:2172-2173. The [xp-api] line that prints them is at build/ntdll-unix/server_ios.c:2629-2663.
+- **wait1** counts every NtWaitForSingleObject call (sync.c:3496): polls, timed waits and infinite waits.
+- **yield** counts NtYieldExecution (sync.c:3600). That function is also called by:
+  - every non-alertable finite NtDelayExecution (sync.c:3701)
+  - every server wait that ends in STATUS_TIMEOUT (server_ios.c:5203; stock Wine does the same at server.c:816)
+  - fastsync's poll peek, every 64th poll (sync.c:1692)
+- So "yield" also counts timed-out waits. A high yield rate does not mean the game calls Sleep(0).
+
+**The single-object wait path** (sync.c:3480-3530)
+- Default engine: fastsync with MADEIRA_FASTSYNC=auto (WineProcessBridge.m:2657). madsync is off unless madeira.cfg sets inproc-sync=1.
+- **Before the fast wake path is armed** (20,000 ops in 10 s, sync.c:1097/1269):
+  - Only zero-timeout polls on events are answered in-process.
+  - 1 in 16 of those polls still goes to the server (sync.c:1092).
+- **Once armed** (madeira_fast_wait, sync.c:1718), a wait goes through:
+  1. a CAS try
+  2. 96 isb spins
+  3. an adaptive spin of up to 40 us
+  4. up to 64 parks of at most 2 ms in total (os_sync_wait_on_address or __ulock_wait, sync.c:148-200)
+  5. then the server
+- Semaphores take this path only with MADEIRA_FASTSYNC_SEM=1. Mutexes, threads and processes always go to the server.
+- **The server path** (server_wait, server_ios.c:5149) is a round trip to the in-process wineserver thread:
+  1. write() on the request pipe, then a semaphore_signal (fd_ios.c:76-107)
+  2. the client reads the reply pipe (server_ios.c:762), then wait_fd (:4497) if the object is not signaled
+  3. the server sleeps in semaphore_timedwait (fd_ios.c:2114)
+- **Extra work per server wait, compared with stock Wine:**
+  - ios_wait_enter/leave (a slot, clock_gettime, 3 barriers; :5108-5147)
+  - ios_tls38_poll, a 48-entry scan, active until 60 lines are logged (virtual_ios.c:34729)
+  - ios_bg_qos_check (:2924)
+  - an in-flight record with clock_gettime_nsec_np (:4386)
+  - 2 more clock reads on the game thread (:5166)
+  - No per-call getenv or dprintf (all cached).
+
+**NtYieldExecution** (sync.c:3587)
+- Every call does clock_gettime and keeps a streak count.
+- After more than 256 back-to-back yields (gap under 2 ms) it calls **usleep(100)** instead of yielding. madeira.cfg yield-streak / yield-sleep-us change this (sync.c:3605).
+- Otherwise it calls sched_yield(). With yield-depress=0 it calls thread_switch(MACH_PORT_NULL, SWITCH_OPTION_NONE, 0) instead (sync.c:3631).
+- Stock Wine: plain sched_yield().
+
+**NtDelayExecution(0)** (sync.c:3654-3702)
+- Counts, then calls NtYieldExecution, so the usleep(100) streak rule can apply. It does not use usleep(0).
+- A non-zero delay yields first, then select().
+- Alertable delays go to server_wait.
+- MR 1715 itself was not checked (no network).
+
+**Likely knob to try:** the yield streak rule. During the load, ~7,500 yields/s in back-to-back runs means usleep(100) kicks in after 256. Two A/B options:
+- yield-streak = 0 (or a high value)
+- yield-depress = 0
+I have not measured either.
+
+2) **Audio**
+- **Driver:** build/ntdll-unix/audio_null_ios.c is Madeira's own driver table (:2316): a RemoteIO ring buffer with a wall-clock null fallback. It is not winecoreaudio.
+  - mmdevapi's list is "pulse,alsa,oss,coreaudio" (wine/dlls/mmdevapi/main.c:123). The bundle sets no Drivers\Audio key.
+  - Any wineios/winecoreaudio/winealsa/winepulse/wineoss name is bound to this table (virtual_ios.c:41499-41510, :14098).
+  - test_connect returns Priority_Preferred (audio_null_ios.c:2182).
+- **Capture: none.** ios_get_endpoint_ids returns num=0 for any flow other than eRender (audio_null_ios.c:1482-1490). Render has one endpoint, "iOS Null" (:1495-1515). So mmdevapi's load_driver_devices(eCapture) (main.c:186) finds no capture device.
+  - ios_get_capture_buffer returns 0 frames and NULL (:1981).
+- **Not checked:**
+  - dsound's DirectSoundCaptureEnumerate/Create with 0 devices
+  - whether the prefix registry keeps old capture devices (load_devices_from_reg)
+  - whether "[fastsync] wake path armed" appears in that log
+  - which object types the game waits on
+  - the real cost per call (no profiling, no device)
+  - the server-side select handling
+
+**GTA V Enhanced, gnutls ChaCha20 (for the 360/GTA thread): branch fix/gta-chacha20 pushed**
+
+Where things are in the tree (wine/dlls/secur32/schannel_gnutls.c):
+- **The priority string** is "NORMAL:%LATEST_RECORD_VERSION" (:437), plus the protocol flags (:458-481), and is set with gnutls_priority_set_direct (:484). Nothing removes ChaCha20.
+- **ChaCha20 is offered.** GnuTLS 3.8.13 (build/gnutls-ios/build.sh:27) has it in NORMAL, and first when there is no AES hardware.
+- **No mapping for cipher 23.** get_cipher_algid (:728-747), get_mac_algid (:774), get_cipher_len (:891) and get_chaining_mode_str (:993) only FIXME "unknown" for it and report 0 or `<unknown>` through QueryContextAttributes (schannel.c:1361-1475).
+- **The exact text "gnutls cipher 23" is not in our tree.** It is probably the game's or EOS's own message.
+- Windows has no CALG value for ChaCha20, so adding a case cannot be right.
+- **The only existing override** is GNUTLS_SYSTEM_PRIORITY_FILE (:1469; :446 skips our string when it points to a real file).
+
+The patch (fixes/gta-chacha20/):
+- It appends ":-CHACHA20-POLY1305" to the priority string, so servers pick AES-GCM, which schannel maps fully.
+- The priority buffer goes from 128 to 256 bytes.
+- **Off switch:** MADEIRA_GNUTLS_CHACHA20=1 (keep ChaCha20).
+- **Checks:** a host syntax compile with the GnuTLS 3.8.13 headers gives 0 errors / 0 warnings before and after. It applies with --fuzz=0 on 183.
+- **Not built for iOS and not device-tested.**
+- **It is a global change** (every TLS client). Test the GTA EOS login plus one other online game.
+- **Rebuild:** ntdll-unix (secur32 unixlib). It is not a 184 step unless you say so.
+
+## 2026-12-01T06:03Z kk-shape-probe, steam-sdl3-x64 (184 step 08), raw-abs-delta
+**kk-shape-probe** (fix/kk-shape-probe RESULT.md)
+- Compile PASS on iOS Mesa: 0 warnings, the dylib links. Review PASS WITH NOTES.
+- **KK order:** it becomes **0034**, last after the 183 tree's 0001-0033. The old 0011 clashed with os-page-size-alignment. The renumbered patch is on the branch.
+- The laptop fixed two review items: archive flush time is no longer counted as compile time, and the mach_host_self port leak is fixed.
+
+**steam-sdl3-x64:** 184 step 08.
+- Fresh review PASS WITH NOTES; the NOTICES row is correct.
+- **Run build/sdl3/build.sh before the app build.**
+- It now links without a timestamp: two clean laptop builds are byte-identical, sha256 bb0520af49b08429976e1e2437eea4efbac3dc2f8ac582750e784cf16329cc44. Compare yours.
+- Steps 02-08 apply on both 183 trees.
+
+**raw-abs-delta** (laptop-chat fixes/raw-abs-delta/RESULT.md)
+- Compiles (0 new errors).
+- **Must-fix: default ON would spin the camera** in raw-mouse 3D games on every touch-pad tap. Make it default OFF, per game for Batman.
+- The real cause is in the server: an absolute move gives no raw delta only when Wine's cursor is already there. The home-and-walk fix still re-syncs the game's cursor.
+- Not added to 184.
