@@ -1,0 +1,93 @@
+diff --git a/.gitignore b/.gitignore
+index 39a44a77..481815af 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -208,6 +208,11 @@ app/Madeira/i386-windows/*
+ app/Madeira/arm64ec-windows/dockhost.exe
+ app/Madeira/arm64ec-windows/dock-notices.txt
+ 
++# SDL3.dll for Dock's 64-bit Steam client: build/sdl3/build.sh
++app/Madeira/arm64ec-windows/SDL3.dll
++app/Madeira/arm64ec-windows/sdl3-notices.txt
++build/sdl3/work/
++
+ # faultrep.dll: build/faultrep/build.sh (its install goes into the tracked farm)
+ build/faultrep/out/
+ 
+diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
+index fec9c485..a0b81d32 100644
+--- a/THIRD-PARTY-NOTICES.md
++++ b/THIRD-PARTY-NOTICES.md
+@@ -34,6 +34,7 @@ dependency license texts are in `LICENSES/`. See "Why GPL-3.0-or-later" below.
+ | **vkd3d-proton** `750061ae2b` (with dxil-spirv and dxbc-spirv) | **LGPL-2.1-or-later**; dxil-spirv MIT (Hans-Kristian Arntzen for Valve), dxbc-spirv MIT (Philip Rebohle) | Three patches (`build/vkd3d-proton/patches`, from NutsEmu, LGPL-2.1-or-later, origin and dates in each header). Separate ARM64EC DLLs `vulkan/arm64ec-windows/d3d12.dll` and `d3d12core.dll`, built by `build/vkd3d-proton/build.sh` (corresponding source: upstream at that commit + the patches); used only with madeira.cfg `d3d12 = vkd3d`. Licence texts copied by the script into `app/Madeira/licenses/`. |
+ | **OpenAL Soft** (tag pinned in `build/openal-soft/build.sh`) | **LGPL-2 or later** (upstream README: "provided under the terms of the LGPL 2 or later"; COPYING is the LGPL-2 text); bundled pffft under its own BSD-style licence (`LICENSE-pffft`), parts under BSD-3-Clause (`BSD-3Clause`), bundled fmt MIT with an object-code exception; default HRTF data is the MIT KEMAR set (docs/hrtf.txt; credit Bill Gardner and Keith Martin, MIT Media Lab 1994) | One Madeira patch (`build/openal-soft/patches`, LGPL-2-or-later like OpenAL Soft: ARM64EC build guards so the EC DLL uses the ARM64/NEON code, no change for x86), built by `build/openal-soft/build.sh` as separate dynamic DLLs `openal/arm64ec-windows/OpenAL32.dll` and `openal/i386-windows/OpenAL32.dll` (a user can replace them). Licence texts copied by the script into `app/Madeira/licenses/` (`OpenAL-Soft-LGPL-2.txt`, `OpenAL-Soft-pffft.txt`, `OpenAL-Soft-BSD-3-Clause.txt`, `OpenAL-Soft-HRTF-KEMAR.txt`). Corresponding source: https://github.com/kcat/openal-soft at the pinned tag + the patch. | Linked into the Wine prefix (system32/sysx64 for x64 programs, syswow64 for 32-bit ones) only where the prefix has no OpenAL32.dll of its own, for games that expect Creative's installer (BIT.TRIP BEAT). A real OpenAL32.dll in the prefix is never replaced. `env.MADEIRA_OPENAL = 0` leaves it out and removes earlier links. |
+ | **DXVK** v3.1.1 (`b1a1c99ab5`, with dxbc-spirv and libdisplay-info) | **zlib** (Philip Rebohle, Joshua Ashton, Robin Kertels, Jeffrey Ellison); dxbc-spirv MIT (Philip Rebohle), libdisplay-info MIT (its contributors) | One Madeira patch (`build/dxvk/patches`, zlib like DXVK, marked in the source as the licence asks). Separate ARM64EC DLLs `vulkan/arm64ec-windows/dxvk-d3d11.dll`, `dxvk-d3d10core.dll` and `dxvk-dxgi.dll`, built by `build/dxvk/build.sh` (source: upstream at that commit + the patch); used only with madeira.cfg `d3d11 = dxvk`. Licence texts copied by the script into `app/Madeira/licenses/`. |
++| **SDL** 3 (upstream `b1362f8a4`, release-3.4.0-98) | **zlib** (Sam Lantinga and contributors) | Unmodified. `arm64ec-windows/SDL3.dll`, an x86-64 DLL built by `build/sdl3/build.sh`; not committed as a binary. Licence text staged beside it as `sdl3-notices.txt`. | Loaded by Valve's 64-bit `steamclient64.dll` inside Madeira Dock, which reads controllers through SDL3. |
+ | **LuaJIT** 2.1 | MIT | Unmodified. Separate x86-64 Windows DLL (`compat/love/lua51.dll`, built by `build/luajit-x64/build.sh`), loaded in place of a game's `lua51.dll` when that is an x64 LuaJIT needing memory below 2 GB (`build/wineserver/luajit_compat.c`); game files are not modified. |
+ | **StikJIT** 1.9.0 | MPL-2.0 | Bundled XCFramework in the iOS 26 JIT helper | Enables JIT for Madeira through the device's RSD tunnel. Exact corresponding source: [`StikDebug/StikJIT` tag `1.9.0`](https://github.com/StikDebug/StikJIT/tree/1.9.0); license text: `LICENSES/MPL-2.0.txt`. The framework contains **idevice**, Copyright 2026 Jackson Coxson, under MIT; source: [`jkcoxson/idevice`](https://github.com/jkcoxson/idevice), license text: `LICENSES/MIT-idevice.txt`. |
+ | **On-device pairing, signing refresh and Apple ID sign-in** (`libmadeira_rppairing.a`) | **idevice** 0.1.68, Copyright 2026 Jackson Coxson, MIT; **isideload** 0.4.4, Copyright (c) 2025 nab138, MIT; their Rust dependencies under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0 or CDLA-Permissive-2.0, and one, **apple-codesign-quick** 0.1.0 (Dadoum/apple-crates, which isideload signs apps with), under LGPL-2.1-or-later | Madeira's wrapper (`build/rppairing-ios`) **GPL-3.0-or-later**; dependencies unmodified, static in the app | iOS 27 on-device remote pairing for Built-in StikJIT (`app/Madeira/JITPairing.swift`), and installing a new provisioning profile with the pairing file (`app/Madeira/SigningRefresh.swift`) and the Apple ID sign-in that asks Apple for one (`app/Madeira/AppleSignIn.swift`, isideload); docs/JIT.md. Built from crates.io at the versions pinned in `build/rppairing-ios/Cargo.lock`. Every crate in the binary, with its licence files, is listed in `app/Madeira/legal/LICENSES-rppairing-crates.txt` (bundled as `legal/LICENSES-rppairing-crates.txt`), regenerated by `build/rppairing-ios/build.sh`. idevice's licence text: `LICENSES/MIT-idevice.txt`. isideload's: `LICENSES/MIT-isideload.txt`. apple-codesign-quick's: `LICENSES/LGPL-2.1.txt`; Madeira calls none of its code, and its source is the crate at the pinned version. |
+diff --git a/build/sdl3/build.sh b/build/sdl3/build.sh
+new file mode 100755
+index 00000000..809250fa
+--- /dev/null
++++ b/build/sdl3/build.sh
+@@ -0,0 +1,59 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Madeira Converter Exception: see LICENSE-EXCEPTION.md
++#
++# Build an x86-64 SDL3.dll for Valve's 64-bit client in Madeira Dock and
++# stage it with its licence:
++#   app/Madeira/arm64ec-windows/SDL3.dll
++#   app/Madeira/arm64ec-windows/sdl3-notices.txt
++# Both are build outputs (gitignored).
++#
++# Why: steamclient64.dll reads controllers through SDL3.dll
++# ("CHIDDeviceListSDL(): Couldn't load SDL3.dll, not enumerating devices").
++# The pinned January client ships only a 32-bit SDL3.dll, for steam.exe, so
++# the 64-bit client in dockhost.exe sees no controller. This is upstream SDL
++# at the commit Valve's copy reports (SDL-release-3.4.0-98-gb1362f8a4),
++# unmodified. Steam loads its own folder's copy first; that one fails
++# (wrong architecture) and the search by name then finds this one next to
++# dockhost.exe in C:\windows\system32. See docs/STEAM_INPUT.md.
++#
++# Usage: build/sdl3/build.sh
++# LLVM_MINGW=<dir with x86_64-w64-mingw32-clang> overrides the toolchain.
++# Linked without a PE timestamp (--no-insert-timestamp), so the same llvm-mingw
++# release gives the same bytes; the laptop's Linux build (llvm-mingw 20260421)
++# is noted in fixes/steam-sdl3-x64/RESULT.md to compare.
++set -eu
++
++DIR="$(cd "$(dirname "$0")" && pwd)"
++REPO_ROOT="$(cd "$DIR/../.." && pwd)"
++MINGW="${LLVM_MINGW:-$REPO_ROOT/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin}"
++OUT="$REPO_ROOT/app/Madeira/arm64ec-windows"
++COMMIT=b1362f8a427b32e01df19b48c8dd4b6599d6cc6d
++WORK="${SDL3_WORK:-$REPO_ROOT/build/sdl3/work}"
++
++[ -x "$MINGW/x86_64-w64-mingw32-clang" ] || { echo "missing cross compiler in $MINGW (set LLVM_MINGW)" >&2; exit 1; }
++
++if [ ! -d "$WORK/src/.git" ]; then
++    mkdir -p "$WORK"
++    git clone -q --filter=blob:none https://github.com/libsdl-org/SDL.git "$WORK/src"
++fi
++git -C "$WORK/src" checkout -q "$COMMIT"
++[ "$(git -C "$WORK/src" rev-parse HEAD)" = "$COMMIT" ] || { echo "SDL is not at $COMMIT" >&2; exit 1; }
++
++cmake -S "$WORK/src" -B "$WORK/build" -G Ninja \
++    -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
++    -DCMAKE_C_COMPILER="$MINGW/x86_64-w64-mingw32-clang" \
++    -DCMAKE_CXX_COMPILER="$MINGW/x86_64-w64-mingw32-clang++" \
++    -DCMAKE_RC_COMPILER="$MINGW/x86_64-w64-mingw32-windres" \
++    -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF \
++    -DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-insert-timestamp \
++    -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF >/dev/null
++ninja -C "$WORK/build" >/dev/null
++"$MINGW/llvm-strip" -o "$OUT/SDL3.dll" "$WORK/build/SDL3.dll"
++{
++    echo "SDL3.dll: Simple DirectMedia Layer, upstream commit $COMMIT"
++    echo "(release-3.4.0-98), unmodified. https://github.com/libsdl-org/SDL"
++    echo
++    cat "$WORK/src/LICENSE.txt"
++} > "$OUT/sdl3-notices.txt"
++if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$OUT/SDL3.dll"; else sha256sum "$OUT/SDL3.dll"; fi
