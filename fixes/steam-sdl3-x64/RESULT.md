@@ -23,3 +23,20 @@ Not reproducible byte-for-byte: a second clean build differs in exactly 2 bytes,
 The DLL is NOT committed (build output, gitignored); it is on the laptop at ~/src/sdl3-work/out/ with sdl3-notices.txt.
 
 ## Review: PASS (notes above and earlier unchanged). Not device-tested.
+
+## Fresh review for 184 (laptop, Dec 1): PASS WITH NOTES, now 184 step 08
+- **In 184:** step 08 on fix/build-0.2.184 adds build/sdl3/build.sh, the notices row and .gitignore. The PC must run build.sh before the app build.
+- **Change:** build.sh now links with `-Wl,--no-insert-timestamp`.
+  - Two clean Linux builds are byte-identical: 2,993,152 bytes, sha256 bb0520af49b08429976e1e2437eea4efbac3dc2f8ac582750e784cf16329cc44 (llvm-mingw 20260421, SDL at b1362f8a4).
+  - The macOS llvm-mingw of the same release should match, but this is not proven. Compare the hash.
+- **Source:** pinned by full commit, and the script checks HEAD. It still clones from GitHub (network), so no tarball hash is needed. SDL is unmodified.
+- **Notices row:** correct. SDL 3 is zlib, unmodified, and not committed as a binary; the licence is staged as sdl3-notices.txt. It sits after the DXVK row.
+- **Farm (183 WineProcessBridge.m ~2851-2890):**
+  - Every file in arm64ec-windows is linked into the prefix's system32 each session, so SDL3.dll reaches system32 next to dockhost.exe.
+  - The bundle's arm64ec-windows is a folder reference in the Xcode project (pbxproj A2000080), so the DLL is bundled without a project edit.
+- **Notes:**
+  - (1) As for every farm DLL, the link replaces whatever is at system32\SDL3.dll; older Madeira had nothing there.
+  - (2) In an ARM64-native (aarch64) session, the cross-link pass also links it into system32. A native ARM64 program that loads SDL3.dll by name from system32 would get c000007b instead of c0000135; it fails either way.
+  - (3) Any x64 program without its own SDL3.dll now gets this 3.4.0 one by name. Wine Mono's FNA carries its own copy, so check that a Wine Mono/FNA game still starts.
+  - (4) It adds about 3 MB to the IPA.
+- Not device-tested (row 61).

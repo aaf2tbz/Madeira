@@ -19,6 +19,9 @@
 #
 # Usage: build/sdl3/build.sh
 # LLVM_MINGW=<dir with x86_64-w64-mingw32-clang> overrides the toolchain.
+# Linked without a PE timestamp (--no-insert-timestamp), so the same llvm-mingw
+# release gives the same bytes; the laptop's Linux build (llvm-mingw 20260421)
+# is noted in fixes/steam-sdl3-x64/RESULT.md to compare.
 set -eu
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -43,6 +46,7 @@ cmake -S "$WORK/src" -B "$WORK/build" -G Ninja \
     -DCMAKE_CXX_COMPILER="$MINGW/x86_64-w64-mingw32-clang++" \
     -DCMAKE_RC_COMPILER="$MINGW/x86_64-w64-mingw32-windres" \
     -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF \
+    -DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-insert-timestamp \
     -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF >/dev/null
 ninja -C "$WORK/build" >/dev/null
 "$MINGW/llvm-strip" -o "$OUT/SDL3.dll" "$WORK/build/SDL3.dll"
