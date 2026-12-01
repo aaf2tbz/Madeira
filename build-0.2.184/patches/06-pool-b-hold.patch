@@ -1,0 +1,256 @@
+diff --git a/app/Madeira/JITAllocator.c b/app/Madeira/JITAllocator.c
+index b900022d..e62af414 100644
+--- a/app/Madeira/JITAllocator.c
++++ b/app/Madeira/JITAllocator.c
+@@ -913,6 +913,8 @@ unsigned long madeira_early_window_base, madeira_early_window_size;
+ unsigned long madeira_early_pool_base, madeira_early_pool_size;
+ unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135 */
+ unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
++unsigned long madeira_early_poolb_base, madeira_early_poolb_size;   /* [pool-b-hold] */
++unsigned madeira_early_poolb_state;   /* [pool-b-hold] 0 off, 1 held, 2 on but nothing held, 3 skipped */
+ /* [win-occupants] up to 6 mappings inside [0x140000000,+480MB) seen at image load when the
+  * window claim failed (FF Resonance, PEAK: a 4 MB tag-2 malloc region). Log-only. */
+ struct madeira_win_occ madeira_early_win_occ[6];
+@@ -1017,6 +1019,60 @@ __attribute__((constructor(101), used)) static void madeira_early_va_claim(void)
+             probe = start;
+         }
+     }
++    /* [pool-b-hold] the pool-split's second region (B) goes in the free run above the mapping
++     * the placeholder ended at (normally the main thread's stack, VM tag 30), below 0x180000000.
++     * Nothing held that run, and on some launches a 223MB read-write shared mapping made during
++     * game start landed in it (Halo MCC, 0.2.183: "[big-map] before pool request:
++     * 0x16f7b0000+223MB ... share=2", then "[pool-split] no free run of 64MB or more between the
++     * pool and 0x180000000", a 608MB single-region pool, 5068 "[jit-pool] EXHAUSTED" lines and a
++     * blank Xbox sign-in; the launch where it landed at 0x127f78000 got 848MB and drew the page).
++     * Hold the largest 16MB-aligned run (64MB..512MB) directly above that mapping, PROT_NONE, no
++     * memory cost. StikJITHelper releases it with the first placeholder, right before the pool
++     * request. Only when the first placeholder was obtained and the mapping above it is known.
++     * pool-b-hold-2 (laptop review): the stack is several regions (guard page, stack, argv/env
++     * strings, all VM tag 30), so the 16MB round-up of the FIRST region's end can fall inside the
++     * stack and every FIXED try failed. Walk the regions above it instead and hold the bottom of
++     * the first free run of 64MB or more (up to 512MB), at most 8 regions up.
++     * Default OFF: madeira.cfg pool-b-hold = 1 turns it on. madeira_early_poolb_state: 0 off,
++     * 1 held, 2 on but nothing held, 3 on but skipped (early-pool-above placeholder); StikJITHelper logs 2 and 3. */
++    if (madeira_early_pool_size && madeira_early_intruder_base && madeira_cfg_bool("pool-b-hold", 0)) {
++        vm_address_t probe = madeira_early_intruder_base;
++        int hop;
++        madeira_early_poolb_state = 2;
++        /* only above the first placeholder (early-pool-above can put it above its intruder) */
++        if (probe < madeira_early_pool_base + madeira_early_pool_size) { probe = 0x180000000ul; madeira_early_poolb_state = 3; }
++        for (hop = 0; hop < 8 && probe < 0x180000000ul && !madeira_early_poolb_base; hop++) {
++            vm_address_t ra = probe, start, end;
++            vm_size_t rs = 0;
++            natural_t depth = 0;
++            vm_region_submap_info_data_64_t info;
++            mach_msg_type_number_t cnt = VM_REGION_SUBMAP_INFO_COUNT_64;
++            if (vm_region_recurse_64(mach_task_self(), &ra, &rs, &depth, (vm_region_recurse_info_t)&info, &cnt) != KERN_SUCCESS)
++                break;
++            if (ra + rs <= probe) break;                       /* no progress: stop */
++            start = (ra + rs + (16ul << 20) - 1) & ~(vm_address_t)((16ul << 20) - 1);
++            if (start >= 0x180000000ul) break;
++            /* the free run [start, next region or 0x180000000) */
++            {
++                vm_address_t na = ra + rs; vm_size_t ns = 0; natural_t nd = 0;
++                vm_region_submap_info_data_64_t ni; mach_msg_type_number_t nc = VM_REGION_SUBMAP_INFO_COUNT_64;
++                end = 0x180000000ul;
++                if (vm_region_recurse_64(mach_task_self(), &na, &ns, &nd, (vm_region_recurse_info_t)&ni, &nc) == KERN_SUCCESS
++                    && na < end) end = na;
++            }
++            for (sz = 512ul << 20; sz >= (64ul << 20); sz -= (16ul << 20)) {
++                if (start + sz > end) continue;
++                a = start;
++                if (vm_allocate(mach_task_self(), &a, sz, VM_FLAGS_FIXED) == KERN_SUCCESS && a == start) {
++                    vm_protect(mach_task_self(), a, sz, 0, VM_PROT_NONE);
++                    madeira_early_poolb_base = a; madeira_early_poolb_size = sz;
++                    madeira_early_poolb_state = 1;
++                    break;
++                }
++            }
++            probe = ra + rs;
++        }
++    }
+ }
+ 
+ /* ml1249: METAL API VALIDATION ON DEMAND.
+diff --git a/app/Madeira/JITAllocator.h b/app/Madeira/JITAllocator.h
+index bafc05b7..e679cb77 100644
+--- a/app/Madeira/JITAllocator.h
++++ b/app/Madeira/JITAllocator.h
+@@ -117,6 +117,8 @@ extern unsigned long madeira_early_window_base;   /* 0x140000000 if held, else 0
+ extern unsigned long madeira_early_window_size;
+ extern unsigned long madeira_early_pool_base;     /* placeholder directly above the window (or, [early-pool], above the mapping that blocked it), else 0 */
+ extern unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135: first mapping above the window (above the placeholder when one was taken) */
++extern unsigned long madeira_early_poolb_base, madeira_early_poolb_size;   /* [pool-b-hold]: run above the stack held at image load for pool-split region B, else 0 */
++extern unsigned madeira_early_poolb_state;   /* [pool-b-hold] 0 off, 1 held, 2 on (pool-b-hold = 1) but nothing held, 3 on but skipped (early-pool-above) */
+ extern unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
+ struct madeira_win_occ { unsigned long base, size; unsigned tag, prot; };
+ extern struct madeira_win_occ madeira_early_win_occ[6];
+diff --git a/app/Madeira/StikJITHelper.swift b/app/Madeira/StikJITHelper.swift
+index f50bf376..55137838 100644
+--- a/app/Madeira/StikJITHelper.swift
++++ b/app/Madeira/StikJITHelper.swift
+@@ -634,6 +634,18 @@ enum StikJITHelper {
+             earlyPoolReleased = true
+             LogStore.shared.log(String(format: "ml1040: released the early pool placeholder 0x%lx+%luMB for the debugger",
+                                        Int(earlyPoolBase), Int(earlyPoolSize >> 20)))
++            // [pool-b-hold] (JITAllocator.c): the run above the main thread's stack, held
++            // since image load so nothing lands where pool-split's region B goes.
++            if madeira_early_poolb_base != 0 {
++                vm_deallocate(mach_task_self_, vm_address_t(madeira_early_poolb_base), vm_size_t(madeira_early_poolb_size))
++                LogStore.shared.log(String(format: "[pool-b-hold] rev=pool-b-hold-2 released 0x%lx+%luMB (held since image load for region B; on because madeira.cfg has pool-b-hold = 1)",
++                                           Int(madeira_early_poolb_base), Int(madeira_early_poolb_size >> 20)))
++            } else if madeira_early_poolb_state == 2 {
++                LogStore.shared.log(String(format: "[pool-b-hold] rev=pool-b-hold-2 on, but nothing was held at image load: no free run of 64MB or more within 8 regions above 0x%lx, below 0x180000000",
++                                           Int(madeira_early_intruder_base)), level: .error)
++            } else if madeira_early_poolb_state == 3 {
++                LogStore.shared.log("[pool-b-hold] rev=pool-b-hold-2 on, but skipped: the placeholder was taken above a blocking mapping (early-pool-above), so there is no run above the stack to hold")
++            }
+             // madeira-bcd: what the placeholder ran into at image load. Normally the
+             // main thread's stack (VM tag 30); anything else that low splits the pool.
+             if madeira_early_intruder_base != 0 {
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 9a97ffbd..b26bd065 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -1142,6 +1142,9 @@ OVERLAY = {
+                         "of two runs above it (The Adventures of Elliot: 240 + 288 MB instead of 288 MB). Falls back to "
+                         "the single run if the placement misses. On by default; 0 turns it off. Read at launch, the "
+                         "game's own file wins."},
++    "pool-b-hold": {"category": "Memory & JIT pool", "title": "Hold the split pool's second region from app start",
++                "kind": "bool", "default": "0",
++                "note": "Opt-in (madeira.cfg only: it is read before main, before a game's own file is known). At app start, reserve the free run above the main thread's stack, below 0x180000000, where pool-split puts region B, and release it right before the pool request, so a large mapping made during game start cannot land there (Halo MCC 0.2.183: a 223 MB mapping there left a 608 MB single-region pool and a blank Xbox sign-in). No memory cost. The log says [pool-b-hold] released, or why nothing was held. Unproven on device. Off by default."},
+     "pool-pair-below": {"category": "Memory & JIT pool", "title": "Split JIT pool: a run below the window plus one above",
+                 "kind": "bool", "default": "0",
+                 "note": "Opt-in, with pool-split on: when no pair of runs above the 0x140000000 executable window beats the single run, region A is a free run below the window and region B the largest run above it, with the window inside the pool's hole (WINE_IOS_JIT_HOLE; ntdll never hands out those offsets). Used only when A + B beats the single pool by 64 MB or more; with pool-mid the run between can become region M; pool-low does nothing in this layout. Resident Evil Requiem 182 model: 352 + 272 MB instead of 352 MB. Unproven on device. Off by default; read at launch, the game's own file wins."},
+diff --git a/tests/host/check-pool-b-hold.py b/tests/host/check-pool-b-hold.py
+new file mode 100644
+index 00000000..ae89e170
+--- /dev/null
++++ b/tests/host/check-pool-b-hold.py
+@@ -0,0 +1,126 @@
++#!/usr/bin/env python3
++"""[pool-b-hold] the image-load constructor (JITAllocator.c madeira_early_va_claim) holds the run above the
++mapping the first placeholder ended at (the main thread's stack), below 0x180000000, for pool-split's region B;
++StikJITHelper releases it with the first placeholder. Default OFF (madeira.cfg pool-b-hold = 1 turns it on).
++Compiles the production constructor against a mock VM map and runs it on the Halo MCC 0.2.183 layout and edge
++cases. Needs python3 and a C compiler."""
++import subprocess, sys, tempfile
++from pathlib import Path
++root = Path(__file__).resolve().parents[2]
++c = (root / 'app/Madeira/JITAllocator.c').read_text()
++h = (root / 'app/Madeira/JITAllocator.h').read_text()
++sw = (root / 'app/Madeira/StikJITHelper.swift').read_text()
++fn = c[c.index('__attribute__((constructor(101), used)) static void madeira_early_va_claim(void)'):]
++fn = fn[:fn.index('\n}\n') + 3].replace('__attribute__((constructor(101), used)) static', 'static')
++bad = 0
++def check(ok, text):
++    global bad
++    print(('PASS: ' if ok else 'FAIL: ') + text); bad += not ok
++
++check('madeira_cfg_bool("pool-b-hold", 0)' in fn, 'default OFF: madeira_cfg_bool("pool-b-hold", 0)')
++check('madeira_early_poolb_base, madeira_early_poolb_size' in h, 'JITAllocator.h exports the held run for Swift')
++
++prog = r'''
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++typedef unsigned long vm_address_t, vm_size_t; typedef unsigned natural_t, mach_msg_type_number_t; typedef int kern_return_t;
++typedef struct { unsigned user_tag; int protection; } vm_region_submap_info_data_64_t;
++typedef void *vm_region_recurse_info_t;
++#define KERN_SUCCESS 0
++#define VM_FLAGS_FIXED 0
++#define VM_PROT_NONE 0
++#define VM_REGION_SUBMAP_INFO_COUNT_64 1
++static int mach_task_self(void) { return 0; }
++struct reg { unsigned long b, s; unsigned tag; };
++static struct reg m[64]; static int n;
++static void add(unsigned long b, unsigned long s, unsigned tag) { m[n].b = b; m[n].s = s; m[n].tag = tag; n++; }
++static int vm_allocate(int t, vm_address_t *a, vm_size_t s, int f) {
++    for (int i = 0; i < n; i++) if (*a < m[i].b + m[i].s && m[i].b < *a + s) return 3;
++    add(*a, s, 0); return 0; }
++static int vm_protect(int t, vm_address_t a, vm_size_t s, int x, int p) { return 0; }
++static int vm_region_recurse_64(int t, vm_address_t *a, vm_size_t *s, natural_t *d, vm_region_recurse_info_t i, mach_msg_type_number_t *c) {
++    int best = -1;
++    for (int k = 0; k < n; k++) if (m[k].b + m[k].s > *a && (best < 0 || m[k].b < m[best].b)) best = k;
++    if (best < 0) return 1;
++    *a = m[best].b; *s = m[best].s; ((vm_region_submap_info_data_64_t *)i)->user_tag = m[best].tag;
++    ((vm_region_submap_info_data_64_t *)i)->protection = 3; return 0; }
++static int cfg_on;
++static int madeira_cfg_bool(const char *k, int def) { return strcmp(k, "pool-b-hold") ? def : (cfg_on < 0 ? def : cfg_on); }
++unsigned long madeira_early_window_base, madeira_early_window_size, madeira_early_pool_base, madeira_early_pool_size;
++unsigned long madeira_early_intruder_base, madeira_early_intruder_size, madeira_early_poolb_base, madeira_early_poolb_size;
++unsigned madeira_early_intruder_tag, madeira_early_intruder_prot, madeira_early_poolb_state;
++struct madeira_win_occ { unsigned long base, size; unsigned tag, prot; };
++struct madeira_win_occ madeira_early_win_occ[6]; int madeira_early_win_occ_n;
++''' + fn + r'''
++static void reset(int on) {
++    n = 0; cfg_on = on;
++    madeira_early_window_base = madeira_early_window_size = madeira_early_pool_base = madeira_early_pool_size = 0;
++    madeira_early_intruder_base = madeira_early_intruder_size = madeira_early_poolb_base = madeira_early_poolb_size = 0; madeira_early_poolb_state = 0;
++    add(0x100000000ul, 0x20000000ul, 0);          /* app image + low allocations, below the window */
++}
++#define EXPECT(c, code) do { if (!(c)) { printf("case %d: base=0x%lx size=%luMB pool=0x%lx+%luMB\n", code, \
++    madeira_early_poolb_base, madeira_early_poolb_size >> 20, madeira_early_pool_base, madeira_early_pool_size >> 20); return code; } } while (0)
++int main(void) {
++    /* 1. Halo MCC 0.2.183: the placeholder ends at the main thread's stack 0x16ee7c000 (1MB, tag 30). */
++    reset(-1); add(0x16ee7c000ul, 1ul << 20, 30);
++    madeira_early_va_claim();
++    EXPECT(madeira_early_pool_size && madeira_early_intruder_base == 0x16ee7c000ul, 10);
++    EXPECT(madeira_early_poolb_base == 0 && madeira_early_poolb_state == 0, 11);    /* default off: nothing held */
++    reset(1); add(0x16ee7c000ul, 1ul << 20, 30);
++    madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0x16f000000ul && madeira_early_poolb_size == (272ul << 20) && madeira_early_poolb_state == 1, 12);   /* up to 0x180000000 */
++    /* the 223MB mapping can no longer land at 0x16f7b0000 */
++    { vm_address_t a = 0x16f7b0000ul; EXPECT(vm_allocate(0, &a, 223ul << 20, 0) != 0, 13); }
++    /* 1b. the real stack: 16KB guard + 8MB stack + 1MB strings (tag 30, 3 regions), crossing 0x16f000000 */
++    reset(1); add(0x16ee7c000ul, 16ul << 10, 30); add(0x16ee80000ul, 8ul << 20, 30); add(0x16f680000ul, 1ul << 20, 30);
++    madeira_early_va_claim();
++    EXPECT(madeira_early_intruder_base == 0x16ee7c000ul && madeira_early_intruder_size == (16ul << 10), 14);
++    EXPECT(madeira_early_poolb_base == 0x170000000ul && madeira_early_poolb_size == (256ul << 20) && madeira_early_poolb_state == 1, 15);
++    { vm_address_t a = 0x16f7b0000ul; EXPECT(vm_allocate(0, &a, 223ul << 20, 0) != 0, 16); }
++    /* 1c. a small mapping between the stack and the run: skipped (one more region up) */
++    reset(1); add(0x16ee7c000ul, 1ul << 20, 30); add(0x16f100000ul, 1ul << 20, 1); madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0x170000000ul && madeira_early_poolb_size == (256ul << 20), 17);
++    /* 2. pool-b-hold = 0 explicitly */
++    reset(0); add(0x16ee7c000ul, 1ul << 20, 30); madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0, 20);
++    /* 3. another mapping 40MB above the stack: less than 64MB below it, so the run above it is held */
++    reset(1); add(0x16ee7c000ul, 1ul << 20, 30); add(0x171800000ul, 16ul << 20, 1); madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0x173000000ul && madeira_early_poolb_size == (208ul << 20), 30);  /* the next run up */
++    /* 4. a mapping 100MB above the stack: holds 96MB (16MB steps), below it */
++    reset(1); add(0x16ee7c000ul, 1ul << 20, 30); add(0x175400000ul, 16ul << 20, 1); madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0x16f000000ul && madeira_early_poolb_size == (96ul << 20), 40);
++    /* 5. stack high (0x17c000000): less than 64MB to 0x180000000, nothing held */
++    reset(1); add(0x17c000000ul, 1ul << 20, 30); madeira_early_va_claim();
++    EXPECT(madeira_early_poolb_base == 0 && madeira_early_poolb_state == 2, 50);   /* on, nothing held: logged */
++    /* 6. early-pool-above (no run above the window; the placeholder went above the blocker): nothing held */
++    reset(1); add(0x14bd00000ul, 1ul << 20, 1); add(0x190000000ul, 1ul << 20, 30); madeira_early_va_claim();
++    EXPECT(madeira_early_pool_base > 0x14bd00000ul && madeira_early_poolb_base == 0 && madeira_early_poolb_state == 3, 60);
++    /* 7. the stack lies in a pool-sized run (low stack): the hold starts above the placeholder only */
++    reset(1); add(0x158000000ul, 1ul << 20, 30); madeira_early_va_claim();
++    EXPECT(madeira_early_pool_base == 0x148000000ul, 70);
++    EXPECT(madeira_early_poolb_base == 0x159000000ul && madeira_early_poolb_size == (512ul << 20), 71);
++    EXPECT(madeira_early_poolb_base >= madeira_early_pool_base + madeira_early_pool_size, 72);
++    puts("ok"); return 0;
++}
++'''
++with tempfile.TemporaryDirectory() as t:
++    src = Path(t) / 'p.c'; src.write_text(prog); exe = Path(t) / 'p'
++    r = subprocess.run(['cc', '-O1', '-g', '-fsanitize=address,undefined', '-o', str(exe), str(src)], capture_output=True, text=True)
++    if r.returncode:
++        print(r.stderr); sys.exit(1)
++    r = subprocess.run([str(exe)], capture_output=True, text=True)
++    check(r.returncode == 0 and 'ok' in r.stdout, 'constructor on a mock VM map: off by default; Halo layout holds the run above the stack '
++          '(also with guard + stack + strings crossing the 16MB boundary; the 223MB mapping cannot land at 0x16f7b0000); '
++          'skips small mappings to the next run; state 2 when on but nothing fits; never in the early-pool-above case; '
++          'never below the placeholder ' + (r.stdout.strip() if r.returncode else ''))
++
++# Swift: release with the first placeholder, before the pool request; not again on a later launch.
++i_rel = sw.index('vm_deallocate(mach_task_self_, earlyPoolBase, vm_size_t(earlyPoolSize))')
++i_b = sw.index('vm_deallocate(mach_task_self_, vm_address_t(madeira_early_poolb_base)')
++i_again = sw.index('was released by an earlier pool request in this run; not unmapped again')
++i_else = sw.index('ml1040: no early pool placeholder was obtained')
++check(i_again < i_rel < i_b < i_else, 'StikJITHelper releases the held run only in the first-release branch, right after the placeholder')
++check('[pool-b-hold] rev=pool-b-hold-2 released' in sw and 'madeira_early_poolb_state == 2' in sw and 'madeira_early_poolb_state == 3' in sw, 'the release is logged, and so is "on, but nothing was held"')
++check('pool-b-hold = 0 turns this off' not in sw + c, 'no stale "pool-b-hold = 0 turns this off" text (default is OFF)')
++sys.exit(1 if bad else 0)

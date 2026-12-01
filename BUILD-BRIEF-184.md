@@ -1,6 +1,6 @@
 # BUILD BRIEF: 0.2.184 prep, from the laptop (Nov 30)
 
-This is a small delta on 0.2.183: one script, 4 steps (02-05; 01 was dropped Dec 1). It has the PC's 18:10Z follow-ups, the STP SIGBUS log fix (step 05) and pool-pair-below (Cameron: "do it for the next build"). It is not a full 184 yet; more items can be added.
+This is a small delta on 0.2.183: one script, 5 steps (02-06; 01 was dropped Dec 1). It has the PC's 18:10Z follow-ups, the STP SIGBUS log fix (step 05), pool-pair-below (Cameron: "do it for the next build") and pool-b-hold (step 06, from the memory pool thread). It is not a full 184 yet; more items can be added.
 
 ## 0. Get it
 `git fetch origin fix/build-0.2.184 && git worktree add ../build-0.2.184 origin/fix/build-0.2.184`
@@ -17,14 +17,15 @@ This is a small delta on 0.2.183: one script, 4 steps (02-05; 01 was dropped Dec
 | 03 | catalog | gen-config-catalog.py: env.MADEIRA_RELOC_IMAGEBASE is listed (bool, default 1; it is read through RtlInitUnicodeString, which the scan does not match). env.MADEIRA_NEEDLE_SCAN has default 0. | - |
 | 04 | **pool-pair-below** (WHOLE-BUILD: ntdll-unix + FEX) | Opt-in for RE Requiem's split pool: region A below the exe window, B above, the window in WINE_IOS_JIT_HOLE. Includes the Swift patch, the catalog entry, pool-pair-below-native-182 (ios_jit_rx_in_pool at every alias/write site) plus one more site (the SIGBUS exec-fault check, so an exe page in the hole is not called "JIT .data"), and a new FEX stack patch build/fex-patches/0031-fexcore-pool-hole-alias.patch (FEX Arm64.cpp; it numbers after your 0030). Default: with no hole the native test is exactly the old one. Note: pool-split is on by default and sets a hole for the main stack, so faults there no longer go to the PROT_NONE alias for any game; the reviewers called that a fix. | default OFF; pool-pair-below = 1 turns it on |
 | 05 | **smc-simd store pairs** (FEX ARM64EC) | ml-erE389 also takes SIMD store pairs (STP/STNP S/D/Q). Unity Mono's `stp q16,q17,[x11],#32` (0xAC814570) into a fresh JIT page was handled by the SMC path and retried, but FEXCore printed "Unhandled JIT SIGBUS" for it. It is now logged as `[smc-simd] ... form=stp-simd`. Same result as before (claimed, Pc unchanged). New FEX stack patch 0032-windows-ios-smc-simd-store-pair.patch, written on top of your 0030 (vmeta, also in Module.cpp). | env.MADEIRA_FEX_SMC_SIMD_DECLINE = 0 |
+| 06 | **pool-b-hold** (app only) | From the memory pool thread (Halo MCC sign-in, small pool). At app start, the image-load constructor reserves (PROT_NONE, no memory) the free run above the main thread's stack, below 0x180000000, where pool-split's region B goes; StikJITHelper releases it right after the first placeholder, before the pool request. Laptop change after the second review: the original took only the first region above the placeholder, which on a real stack (guard page + stack + strings) falls inside the stack, so it would hold nothing, silently. It now walks up to 8 regions and logs `[pool-b-hold] rev=pool-b-hold-2 released 0x...+NMB`, or why nothing was held. Catalog entry added. Host test tests/host/check-pool-b-hold.py. pool-first is NOT in (parked; never ship both). | default OFF; madeira.cfg `pool-b-hold = 1` turns it on (madeira.cfg only: read before main) |
 
 ## 2. ConfigCatalog (PC/Mac)
-Run `python3 build/tools/gen-config-catalog.py`. Then check that it lists env.MADEIRA_RELOC_IMAGEBASE (default 1), env.MADEIRA_NEEDLE_SCAN (default 0) and pool-pair-below (bool, default 0, Memory & JIT pool).
+Run `python3 build/tools/gen-config-catalog.py`. Then check that it lists env.MADEIRA_RELOC_IMAGEBASE (default 1), env.MADEIRA_NEEDLE_SCAN (default 0) pool-pair-below and pool-b-hold (both bool, default 0, Memory & JIT pool).
 
 ## 3. Rebuilds
 - ntdll-unix: virtual_ios.c (04), signal_arm64_ios.c and server_ios.c (04).
 - FEX ARM64EC + WOW64 (04, 05; apply.sh sees 0031 and 0032 as applied).
-- App: the string catalog, StikJITHelper.swift (04).
+- App: the string catalog, StikJITHelper.swift (04, 06), JITAllocator.c/.h (06).
 - No Wine PE, DXMT, Mesa or d3d12 changes.
 
 ## Your item 3 (FEX stack patch 0030)
@@ -42,6 +43,9 @@ Run `python3 build/tools/gen-config-catalog.py`. Then check that it lists env.MA
 - Step 05: mask checked on stp q (post), stp d, stnp q = match; ldp q, integer stp x, str q = no match. FEX ARM64EC links with it, 0 new warnings. 0032 reverse-applies on the tree.
 - FEX ARM64EC (libarm64ecfex.dll) and WOW64 (libwow64fex.dll) both link with 04 + 05.
 - Step 04 reviews: the laptop's 01:57Z FAIL led to the native patch; round 1 and round 2 reviews on it; the last three fixes (ml1276/ml1283 split-store emulators, SIGBUS repair gate) had their own independent review today: all PASS WITH NOTES. Notes: a store that crosses from a pool page into a writable exe page is refused, not emulated (before, it hit PROT_NONE); ios_emulate_store has an old page-crossing gap at the hole edge (unlikely). Not device-tested: start with re9, pool-pair-below = 1; success = no SHRINKING/EXHAUSTED, steamclient64.dll loads, the game gets past its window.
+
+- Step 06: applies with --fuzz=0 on the 36-step and the 37-step 183 (the full script: 02-06 ok on both). iOS clang compile of JITAllocator.c: 0 errors, the same 4 warnings as before; static data +20 B (two unsigned long + one unsigned, no arrays); no startup vm_deallocate (the release is at the pool request). check-pool-b-hold.py PASS 6/6 (compiles the real constructor against a mock VM map: Halo layout, a 3-region stack crossing the 16MB boundary, small mapping above the stack, high stack, early-pool-above, off). Swift typecheck: pool-b-hold-1 0 new errors (only Squeeze); the run on -2 was stopped (laptop low on memory), so -2's Swift lines (two log branches) are NOT typechecked yet. Reviews: first independent review FAIL (the silent no-hold above); fixed; second review PASS WITH NOTES. Pre-existing, not from 06: check-pool-split.py fails at `jit_pool_offset = cand + alloc_size` on 183 too.
+- Step 06 retest (iPad, pool-b-hold = 1 in madeira.cfg, 3+ launches each: Halo MCC press Sign in, BO3, Terraria, Stardew): every launch logs `[pool-b-hold] ... released`, `[pool-split] ... pair placed` with region B >= 200 MB, no 223/249 MB block in 0x16f000000-0x180000000 at `[big-map] before pool request`, 0 EXHAUSTED, Halo sign-in draws. Watch for: the 223 MB mapping failing instead of moving.
 
 ## STP SIGBUS: what the NOswitch log shows
 - There is not one `[jit-alias] PLA-205 release` line in it. The release logs each of its first 32 retirements, so it retired nothing in that run. With nothing retired, the switch changes no behaviour. The 290 vs 0 A/B was most likely chance (n = 1 each).
