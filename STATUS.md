@@ -1,10 +1,11 @@
-# Laptop status, 2026-12-01T03:39Z (UTC)
+# Laptop status, 2026-12-01T03:44Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- 0.3.0 private test: fix/build-0.3.0 @ a61152b8 (reviewed, 2 must-fix fixed)
+- nocopy-import-probe written + reviewed
+- 0.3.0 private test pushed
 
 Left in the queue (0):
 
-Blocker: PC: Fall Guys first-run log line; did Planet Crafter stop?
+Blocker: PC: Fall Guys first-run line; Planet Crafter 184 run
