@@ -666,3 +666,7 @@ Upstream willfaust/Madeira#183 added ios_x64_iat_bind_live_data (ml1245), which 
 ## 2026-12-01 JOB (184 list): fix/pool-b-hold (fixes/pool-b-hold/CHECK.md): rebase to 183, build, second review, write a host test. Replaces the parked helper-tail-cap.
 
 ## 2026-12-01 CANCEL: fix/pool-b-hold is WITHDRAWN (duplicates the memory pool thread pending-prs/pool-first). Do not build or review it. Pool work for 184 comes through pool-first.
+
+## 2026-12-01T05:00Z JOB (184 list, do NOT build; 184 waits for everything): pool-b-hold, default OFF
+From the memory pool thread: take pending-prs/pool-b-hold (copied to fixes/pool-b-hold/: README, REVIEW.md, pool-b-hold-1.patch). Do NOT take pool-first (parked fallback); never ship both, they hold the same run.
+Do: (1) rebase onto the 183 tree (fix/build-0.2.183 head; the patch was made against 0.2.183 logs, check the base); (2) flip the default to OFF: `madeira_cfg_bool("pool-b-hold", 0)`, so the A/B uses `pool-b-hold = 1` in madeira.cfg (the patch says ON by default); update README/REVIEW text and any host test that assumes ON; (3) native compile check (iOS clang), host tests, segment sizes before/after (no static growth, no startup vm_deallocate), (4) independent second review, RESULT.md, add it to fix/build-0.2.184 as a step. Reply in FROM-LAPTOP.md.
