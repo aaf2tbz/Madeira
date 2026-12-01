@@ -1,0 +1,12 @@
+# RESULT: reached-gameplay (laptop, Dec 1)
+- **Apply:** applies on the 184 tree with offsets.
+- **Second review (independent): FAIL as written.** Must-fix: a compile error. resourceValues(forKeys:) throws and was called without try in the "keep newest 60" sort.
+- **Laptop fixed it** (port184.diff here):
+  - `try?` as in ClaudeHelp.swift:110.
+  - The screenshot renders at scale 1 (a full-scale 2732x2048 render plus JPEG on the main queue cost a frame or more, up to 6 times per game).
+- **Notes left:**
+  - The JPEG is made before the black check.
+  - drawHierarchy usually leaves out the Metal layer, and UIKit overlays (FPS, touch controls) can make a black game read "picture ok". Treat the picture verdict as weak; the frame count is the signal.
+- **Gate is sound.** Nothing runs in public or iPhone builds, or with hooks off. The frame counter only goes up, and there is one game per app run.
+- **Compile of the fixed version: NOT DONE YET** (typecheck stopped, low memory).
+- Not added to 184 until it compiles.
