@@ -1,0 +1,53 @@
+diff -ruN a/app/Madeira/ContentView.swift b/app/Madeira/ContentView.swift
+--- a/app/Madeira/ContentView.swift	2026-12-01 05:40:45.385714299 +0000
++++ b/app/Madeira/ContentView.swift	2026-12-01 05:40:45.406314946 +0000
+@@ -736,6 +736,13 @@
+             ?? MadeiraConfig.flag("MADEIRA_TRACKPAD_CLICK_SYNC")
+     }
+     private static var trackpadClickSyncLogged = 0
++    /// raw-abs-delta: see postPointer. Off: `env.MADEIRA_RAW_ABS_DELTA = 0` (game config or madeira.cfg).
++    /// Default on, but only acts while the program has raw mouse input registered.
++    private static func rawAbsDelta() -> Bool {
++        MadeiraConfig.gameValue("env.MADEIRA_RAW_ABS_DELTA").map { $0 != "0" }
++            ?? MadeiraConfig.flag("MADEIRA_RAW_ABS_DELTA")
++    }
++    private static var rawAbsDeltaLogged = 0
+ 
+     private func postPointer(_ flags: UInt32, data: Int32 = 0) {
+         if flags & (F_LDOWN | F_RDOWN) != 0, Self.trackpadClickSync() {
+@@ -744,6 +751,22 @@
+                 fputs("[trackpad-click-sync] press at cursor \(Int32(Self.cursor.x)),\(Int32(Self.cursor.y))\n", stderr)
+             }
+             postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), F_MOVE | F_ABS)
++            // raw-abs-delta: a program that reads the mouse by raw input (Batman: Arkham
++            // Asylum) gets no raw packet for the absolute move above (183 log: rawinput
++            // packets #1/#2 lLastX=0 lLastY=0 on press/release), so its own software cursor
++            // never reaches the tap. Home it with one big negative step, walk it to the
++            // cursor with one positive step, then press.
++            if Self.rawAbsDelta(), HardwareInput.shared.readsRawMouse,
++               !HardwareInput.shared.hardwareOwnsRelativeMotion {
++                let x = Int32(Self.cursor.x), y = Int32(Self.cursor.y)
++                if Self.rawAbsDeltaLogged < 5 {
++                    Self.rawAbsDeltaLogged += 1
++                    fputs("[raw-abs-delta] home then +\(x),\(y) before press\n", stderr)
++                }
++                postSurfacePointer(-30000, -30000, F_MOVE)
++                postSurfacePointer(x, y, F_MOVE)
++                postSurfacePointer(x, y, F_MOVE | F_ABS) // put Wine's own cursor back
++            }
+         }
+         // The touch pad's clicks follow the game's "swap left and right buttons".
+         postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), MouseTuning.current.swapped(flags), data: UInt32(bitPattern: data))
+diff -ruN a/app/Madeira/HardwareInput.swift b/app/Madeira/HardwareInput.swift
+--- a/app/Madeira/HardwareInput.swift	2026-12-01 05:40:45.386581195 +0000
++++ b/app/Madeira/HardwareInput.swift	2026-12-01 05:40:45.407062204 +0000
+@@ -2187,6 +2187,9 @@
+ 
+     /// Includes compatibility clicks reported as direct touches. Real surface
+     /// touches likewise must not warp a camera already driven by the raw mouse.
++    /// raw-abs-delta: the program has raw mouse input registered (MouseReader.raw / rawCapture).
++    var readsRawMouse: Bool { cursorState.reader & (MouseReader.raw | MouseReader.rawCapture) != 0 }
++
+     var hardwareOwnsRelativeMotion: Bool {
+         Self.mouseRoutingEnabled && Self.enabled && gcDeltaSeen && currentRoute == .relative
+     }
