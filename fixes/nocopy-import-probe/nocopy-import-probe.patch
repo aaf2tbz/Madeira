@@ -1,0 +1,158 @@
+diff --git a/wine/dlls/ntdll/loader.c b/wine/dlls/ntdll/loader.c
+index 6525ab35..afbfddb1 100644
+--- a/wine/dlls/ntdll/loader.c
++++ b/wine/dlls/ntdll/loader.c
+@@ -572,6 +572,145 @@ static void iat_life_bind_check( const char *dll, const char *sym, int ordinal,
+          (unsigned long)((const char *)slot - (const char *)module), (void *)pre );
+ }
+ 
++/*************************************************************************
++ *  iOS-Madeira [nocopy-imports] (Dec 1, Cyberpunk launcher; LOG ONLY).
++ *
++ * env MADEIRA_NOCOPY_IMPORT_PROBE = 1 turns it on (default off).
++ * Crash: PocoFoundation.dll+0x27cfe read address 0x4 with rcx = MSVCP140.dll+0xf5100, a data
++ * import of PocoFoundation from MSVCP140 whose target still held 0, in a launcher run with
++ * MADEIRA_X64_IMAGE_NOCOPY (pure-x64 images mapped with no pool copy). [iat-life] already
++ * reports NULL slots; this probe also reports what lies behind a resolved slot.
++ * For each pure-x64 image (machine AMD64, no ARM64EC metadata, not a Wine builtin) it runs
++ * right before the image's DllMain, when every DLL the image imports from has been
++ * initialised. It walks each import descriptor that has an ILT and logs:
++ *   ZERO        the slot is 0
++ *   UNRESOLVED  the slot still holds its ILT value (never bound)
++ *   NO-MODULE   the slot points outside every loaded module (allocate_stub's stub for a missing export)
++ *   DATA-FAULT  a data-import target could not be read (caught)
++ *   DATA-ZERO   the slot points into a non-executable section of a loaded module (a data
++ *               import) and the 8 bytes there are 0
++ * Then it prints one summary line per image. Caps: 16 slot lines per image, 64 per process,
++ * 128 summary lines. The probe changes no state. NOCOPY itself is decided in the unix side
++ * (virtual_ios.c VPROT_X64DATA, also by x64-image-auto), which PE code cannot see, so the
++ * probe covers every pure-x64 image and the summary prints whether MADEIRA_X64_IMAGE_NOCOPY = 1. */
++#ifdef __arm64ec__
++static int nocopy_probe_env( const WCHAR *name )
++{
++    UNICODE_STRING nm, val;
++    WCHAR buf[4];
++
++    RtlInitUnicodeString( &nm, name );
++    val.Buffer = buf; val.Length = 0; val.MaximumLength = sizeof(buf);
++    return !RtlQueryEnvironmentVariable_U( NULL, &nm, &val ) && val.Length == sizeof(WCHAR) && buf[0] == '1';
++}
++
++static const IMAGE_SECTION_HEADER *nocopy_probe_section( const LDR_DATA_TABLE_ENTRY *mod, ULONG_PTR addr )
++{
++    const IMAGE_NT_HEADERS *nt = RtlImageNtHeader( mod->DllBase );
++    const IMAGE_SECTION_HEADER *sec;
++    ULONG rva = addr - (ULONG_PTR)mod->DllBase;
++    WORD i;
++
++    if (!nt) return NULL;
++    sec = IMAGE_FIRST_SECTION( nt );
++    for (i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++)
++        if (rva >= sec->VirtualAddress && rva < sec->VirtualAddress + (sec->Misc.VirtualSize ? sec->Misc.VirtualSize : sec->SizeOfRawData))
++            return sec;
++    return NULL;
++}
++
++static void nocopy_import_probe( const WINE_MODREF *wm )
++{
++    static int on = -1, nocopy_env, lines, summaries;
++    const IMAGE_IMPORT_DESCRIPTOR *imp;
++    const IMAGE_NT_HEADERS *nt;
++    char *module = wm->ldr.DllBase;
++    ULONG size;
++    int img_lines = 0, n_slot = 0, n_zero = 0, n_unres = 0, n_nomod = 0, n_data = 0, n_datazero = 0, n_fault = 0;
++
++    if (on == -1)
++    {
++        on = nocopy_probe_env( L"MADEIRA_NOCOPY_IMPORT_PROBE" );
++        nocopy_env = nocopy_probe_env( L"MADEIRA_X64_IMAGE_NOCOPY" );
++    }
++    if (!on || summaries >= 128) return;
++    if (wm->ldr.Flags & LDR_WINE_INTERNAL) return;
++    if (!(nt = RtlImageNtHeader( (HMODULE)module )) || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) return;
++    if (arm64ec_get_module_metadata( (HMODULE)module )) return;
++    if (!(imp = RtlImageDirectoryEntryToData( (HMODULE)module, TRUE, IMAGE_DIRECTORY_ENTRY_IMPORT, &size ))) return;
++
++    for (; imp->Name && imp->FirstThunk; imp++)
++    {
++        const IMAGE_THUNK_DATA64 *ilt, *iat;
++        const char *dll = module + imp->Name;
++
++        if (!imp->OriginalFirstThunk || imp->OriginalFirstThunk == imp->FirstThunk) continue;  /* no ILT: a 0 slot is the terminator */
++        ilt = (const IMAGE_THUNK_DATA64 *)(module + imp->OriginalFirstThunk);
++        iat = (const IMAGE_THUNK_DATA64 *)(module + imp->FirstThunk);
++        for (; ilt->u1.Ordinal; ilt++, iat++)
++        {
++            ULONG_PTR v = iat->u1.Function;
++            const char *what = NULL, *exporter = "?";
++            ULONG_PTR off = 0;
++            char sym[16];
++            const char *name;
++
++            n_slot++;
++            if (!v) { what = "ZERO"; n_zero++; }
++            else if (v == ilt->u1.Ordinal) { what = "UNRESOLVED"; n_unres++; }
++            else
++            {
++                LDR_DATA_TABLE_ENTRY *tmod;
++                const IMAGE_SECTION_HEADER *sec;
++
++                if (LdrFindEntryForAddress( (void *)v, &tmod ))
++                {
++                    what = "NO-MODULE"; n_nomod++;   /* allocate_stub's stub for a missing export, or a stray value */
++                }
++                else
++                {
++                    ULONG64 data = 1;
++                    BOOL fault = FALSE;
++
++                    if (!(sec = nocopy_probe_section( tmod, v ))) continue;
++                    if (sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) continue;   /* a code import */
++                    n_data++;
++                    exporter = debugstr_w( tmod->BaseDllName.Buffer );
++                    off = v - (ULONG_PTR)tmod->DllBase;
++                    if (v & 7) continue;   /* only an aligned 8-byte value is read */
++                    __TRY { data = *(const volatile ULONG64 *)v; }
++                    __EXCEPT_PAGE_FAULT { fault = TRUE; }
++                    __ENDTRY
++                    if (fault) { what = "DATA-FAULT"; n_fault++; }
++                    else if (data) continue;
++                    else { what = "DATA-ZERO"; n_datazero++; }
++                }
++            }
++            if (img_lines >= 16 || lines >= 64) continue;
++            img_lines++; lines++;
++            if (IMAGE_SNAP_BY_ORDINAL64( ilt->u1.Ordinal ))
++            {
++                unsigned int o = IMAGE_ORDINAL64( ilt->u1.Ordinal ), k = sizeof(sym) - 1;
++
++                sym[k] = 0;
++                do sym[--k] = '0' + o % 10; while ((o /= 10) && k > 1);
++                sym[--k] = '#';
++                name = sym + k;
++            }
++            else name = (const char *)((const IMAGE_IMPORT_BY_NAME *)(module + (ULONG)ilt->u1.AddressOfData))->Name;
++            ERR( "[nocopy-imports] %s %s %s!%s slotRVA=0x%lx value=%p target=%s+0x%lx\n",
++                 debugstr_w( wm->ldr.BaseDllName.Buffer ), what, dll, name,
++                 (unsigned long)((const char *)iat - module), (void *)v, exporter, (unsigned long)off );
++        }
++    }
++    summaries++;
++    ERR( "[nocopy-imports] %s summary slots=%d zero=%d unresolved=%d no-module=%d data=%d data-zero=%d data-fault=%d nocopy-env=%d\n",
++         debugstr_w( wm->ldr.BaseDllName.Buffer ), n_slot, n_zero, n_unres, n_nomod, n_data, n_datazero, n_fault, nocopy_env );
++}
++#else
++static inline void nocopy_import_probe( const WINE_MODREF *wm ) { }
++#endif
++
+ /* call ldr notifications */
+ static void call_ldr_notifications( ULONG reason, LDR_DATA_TABLE_ENTRY *module )
+ {
+@@ -2308,6 +2447,7 @@ static NTSTATUS process_attach( LDR_DDAG_NODE *node, LPVOID lpReserved )
+     if (status == STATUS_SUCCESS)
+     {
+         call_ldr_notifications( LDR_DLL_NOTIFICATION_REASON_LOADED, &wm->ldr );
++        nocopy_import_probe( wm );   /* iOS-Madeira [nocopy-imports]: log only, env MADEIRA_NOCOPY_IMPORT_PROBE = 1 */
+         status = MODULE_InitDLL( wm, DLL_PROCESS_ATTACH, lpReserved );
+         if (status == STATUS_SUCCESS)
+         {
