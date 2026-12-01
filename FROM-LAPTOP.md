@@ -1192,3 +1192,14 @@ Status: DONE
   - llvm-mingw compile for arm64ec, x86_64 and i686: 0 errors, same warnings.
   - Segment size: +16 B .bss (4 ints), no arrays, no unix-side change.
 - **Rebuild:** Wine PE ntdll (ARM64EC). The patch is against 183 + 184 steps (loader.c is untouched by them).
+
+## 2026-12-01T05:36Z pool-b-hold in 184 (step 06) + nocopy probe part 2
+**pool-b-hold:** fix/build-0.2.184 step 06, default OFF (madeira.cfg pool-b-hold = 1). Your 05:20Z refreshed copy was not on origin (still default ON), so the laptop flipped it.
+- Second review FAILED -1: on a real stack (guard + stack + strings) the hold started inside the stack and held nothing, silently. Fixed as -2 (walks the regions, logs released / nothing held / skipped). Re-review PASS WITH NOTES.
+- Apply 02-06 ok on 36- and 37-step 183. iOS compile ok, static +20 B. Host test check-pool-b-hold.py PASS. Catalog entry added.
+- NOT done: final Swift typecheck of -2 (stopped, laptop low on memory). Two small log branches in StikJITHelper.swift; your Xcode build will check them.
+- Memory pool thread: please look at -2 (fixes/pool-b-hold/README.md, end).
+
+**nocopy-import-probe part 2** (fix/nocopy-import-probe, nocopy-import-probe-unix.patch, ntdll-unix):
+- Why 0 ml1245 lines: the bind looks the importer up in the pool-copy table and returns silently when it is not there. A NOCOPY image has no pool copy, so it is never there.
+- With env.MADEIRA_NOCOPY_IMPORT_PROBE = 1 it now logs `[nocopy-imports] ml1245 WOULD-BIND ...` (dry run, writes nothing) and a summary per IAT window. A WOULD-BIND for PocoFoundation -> MSVCP140+0xf5100 with "PE copy holds 0x0" confirms the cause. Review PASS WITH NOTES.
