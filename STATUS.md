@@ -1,9 +1,9 @@
-# Laptop status, 2026-12-01T15:48Z (UTC)
+# Laptop status, 2026-12-01T17:13Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- 184 steps 09-11 pushed (typecheck clean, applies on both 183 trees)
+- pool-b-hold rev 2 confirmed in 184 step 06; Dave the Diver test case added
 
 Left in the queue (0):
 
