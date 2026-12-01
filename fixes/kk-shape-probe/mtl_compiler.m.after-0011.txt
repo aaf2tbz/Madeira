@@ -1,0 +1,734 @@
+/*
+ * Copyright 2025 LunarG, Inc.
+ * Copyright 2025 Google LLC
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "mtl_compiler.h"
+#include "mtl_format.h"
+
+#include <Metal/MTL4ComputePipeline.h>
+#include <Metal/MTL4LibraryDescriptor.h>
+#include <Metal/MTL4LibraryFunctionDescriptor.h>
+#include <Metal/MTL4RenderPipeline.h>
+#include <Metal/MTLDevice.h>
+#import <Metal/Metal.h>
+
+#include <dirent.h>
+#include <mach/mach.h>
+#include <sys/resource.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+/* ---------------------------------------------------------------------------
+ * Madeira: Metal 4 pipeline archive (opt-in). Detroit: Become Human builds
+ * ~100k pipelines on first launch and ~96% of that time is Apple's Metal
+ * compiler ([kk-compile] probe). Metal 4 can capture finished pipelines into an
+ * archive file and look them up on the next launch.
+ *
+ * ON:  env.MADEIRA_KK_METAL_ARCHIVE = 1   (default OFF; anything else = off,
+ *      and then every function below behaves exactly like upstream Mesa)
+ * Folder: $MESA_SHADER_CACHE_DIR/kk-metal-archive (else $HOME/Library/Caches/...)
+ *
+ * Why one compiler + serializer PER THREAD: Apple's forum reports crashes when
+ * several threads capture into one MTL4PipelineDataSetSerializer, and when it
+ * is flushed while compiles are in flight. Each thread owns its compiler and
+ * serializer and flushes only between its own compiles. Files are named
+ * r<unix time>-t<slot>.mtl4a so a new run never overwrites an older run.
+ * Every *.mtl4a in the folder is opened at the first compile and passed as
+ * lookupArchives.
+ * ------------------------------------------------------------------------- */
+#define KK_ARCH_MAX_FILES 256
+#define KK_ARCH_FLUSH_DEFAULT_S 120u
+#define KK_ARCH_MAX_MB_DEFAULT 2048u
+#define KK_ARCH_PRINT_NS (10ull * 1000000000ull)
+
+struct kk_arch_thread {
+   id<MTL4Compiler> comp;
+   id<MTL4PipelineDataSetSerializer> ser;
+   NSURL *url;
+   uint64_t last_flush_ns;
+   uint32_t since_flush;
+};
+
+static pthread_key_t kk_arch_key;
+static pthread_once_t kk_arch_key_once = PTHREAD_ONCE_INIT;
+static dispatch_once_t kk_arch_load_once;
+static NSArray *kk_arch_archives = nil;
+static char kk_arch_dir[1024];
+/* env.MADEIRA_KK_ARCHIVE_FLUSH_S (seconds between flushes, default 120) and
+ * env.MADEIRA_KK_ARCHIVE_MAX_MB (most archive bytes opened at launch, default
+ * 2048, 0 = no cap). Opened archives stay in memory (the iediot/Madeira notes
+ * saw runaway growth), so files past the cap are NOT opened (left on disk). */
+static uint64_t kk_arch_flush_limit_ns = KK_ARCH_FLUSH_DEFAULT_S * 1000000000ull;
+static unsigned long long kk_arch_max_bytes = KK_ARCH_MAX_MB_DEFAULT * 1048576ull;
+static long long kk_arch_run_id;
+static atomic_uint kk_arch_slots;
+static atomic_ullong kk_arch_lib_ns, kk_arch_lib_n, kk_arch_pipe_ns,
+   kk_arch_pipe_n, kk_arch_flush_ns, kk_arch_flush_n, kk_arch_flush_bytes,
+   kk_arch_last_print_ns, kk_arch_prev_lib_n, kk_arch_prev_pipe_n;
+
+static bool
+kk_arch_on(void)
+{
+   static int on = -1;
+   if (on < 0) {
+      const char *e = getenv("MADEIRA_KK_METAL_ARCHIVE");
+      on = (e && !strcmp(e, "1")) ? 1 : 0;
+   }
+   return on == 1;
+}
+
+static uint64_t
+kk_arch_now(void)
+{
+   return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
+static void
+kk_arch_print(uint64_t now)
+{
+   uint64_t last = atomic_load(&kk_arch_last_print_ns);
+   if (now <= last || now - last < KK_ARCH_PRINT_NS)
+      return;
+   if (!atomic_compare_exchange_strong(&kk_arch_last_print_ns, &last, now))
+      return;
+   unsigned long long ln = atomic_load(&kk_arch_lib_n);
+   unsigned long long pn = atomic_load(&kk_arch_pipe_n);
+   unsigned long long fn = atomic_load(&kk_arch_flush_n);
+   unsigned long long wl = ln - atomic_exchange(&kk_arch_prev_lib_n, ln);
+   unsigned long long wp = pn - atomic_exchange(&kk_arch_prev_pipe_n, pn);
+   fprintf(stderr,
+           "[kk-archive] since last line: libraries %llu, pipelines %llu | all: "
+           "library avg %.1f ms, pipeline avg %.1f ms | archives opened %lu | "
+           "flushes %llu avg %.0f ms, last total %.1f MB | threads %u (on by "
+           "env.MADEIRA_KK_METAL_ARCHIVE = 1)\n",
+           wl, wp, ln ? atomic_load(&kk_arch_lib_ns) / 1e6 / ln : 0.0,
+           pn ? atomic_load(&kk_arch_pipe_ns) / 1e6 / pn : 0.0,
+           (unsigned long)[kk_arch_archives count], fn,
+           fn ? atomic_load(&kk_arch_flush_ns) / 1e6 / fn : 0.0,
+           atomic_load(&kk_arch_flush_bytes) / 1048576.0,
+           atomic_load(&kk_arch_slots));
+}
+
+static void
+kk_arch_flush(struct kk_arch_thread *t)
+{
+   if (t->since_flush == 0)
+      return;
+   uint64_t t0 = kk_arch_now();
+   NSError *error = nil;
+   BOOL ok = [t->ser serializeAsArchiveAndFlushToURL:t->url error:&error];
+   uint64_t t1 = kk_arch_now();
+   t->last_flush_ns = t1;
+   if (!ok) {
+      fprintf(stderr, "[kk-archive] flush failed: %s\n",
+              error ? [error.localizedDescription UTF8String] : "(no error)");
+      return;
+   }
+   t->since_flush = 0;
+   struct stat st;
+   if (stat([t->url.path fileSystemRepresentation], &st) == 0)
+      atomic_store(&kk_arch_flush_bytes, (unsigned long long)st.st_size);
+   atomic_fetch_add(&kk_arch_flush_ns, t1 - t0);
+   atomic_fetch_add(&kk_arch_flush_n, 1);
+}
+
+static void
+kk_arch_thread_exit(void *data)
+{
+   struct kk_arch_thread *t = data;
+   if (!t)
+      return;
+   @autoreleasepool {
+      if (t->ser)
+         kk_arch_flush(t);
+      [t->url release];
+      [t->ser release];
+      [t->comp release];
+   }
+   free(t);
+}
+
+static void
+kk_arch_make_key(void)
+{
+   pthread_key_create(&kk_arch_key, kk_arch_thread_exit);
+}
+
+static void
+kk_arch_load(id<MTLDevice> dev)
+{
+   const char *base = getenv("MESA_SHADER_CACHE_DIR");
+   const char *home = getenv("HOME");
+   if (base && *base)
+      snprintf(kk_arch_dir, sizeof(kk_arch_dir), "%s/kk-metal-archive", base);
+   else if (home)
+      snprintf(kk_arch_dir, sizeof(kk_arch_dir),
+               "%s/Library/Caches/kk-metal-archive", home);
+   else
+      return;
+   kk_arch_run_id = (long long)time(NULL);
+   const char *e_flush = getenv("MADEIRA_KK_ARCHIVE_FLUSH_S");
+   if (e_flush && *e_flush) {
+      char *end = NULL;
+      long v = strtol(e_flush, &end, 10);
+      if (end != e_flush && *end == 0 && v >= 5 && v <= 3600)
+         kk_arch_flush_limit_ns = (uint64_t)v * 1000000000ull;
+   }
+   const char *e_max = getenv("MADEIRA_KK_ARCHIVE_MAX_MB");
+   if (e_max && *e_max) {
+      char *end = NULL;
+      long v = strtol(e_max, &end, 10);
+      if (end != e_max && *end == 0 && v >= 0 && v <= 1048576)
+         kk_arch_max_bytes = (unsigned long long)v * 1048576ull;
+   }
+
+   /* mkdir -p for the last two levels (the cache dir itself may be new) */
+   char tmp[1024];
+   snprintf(tmp, sizeof(tmp), "%s", kk_arch_dir);
+   for (char *c = tmp + 1; *c; c++) {
+      if (*c == '/') {
+         *c = 0;
+         mkdir(tmp, 0755);
+         *c = '/';
+      }
+   }
+   mkdir(tmp, 0755);
+
+   NSMutableArray *list = [[NSMutableArray alloc] init];
+   unsigned opened = 0, bad = 0, pruned = 0, capped = 0;
+   unsigned long long open_bytes = 0;
+   @autoreleasepool {
+      NSString *ns_dir = [NSString stringWithUTF8String:kk_arch_dir];
+      if (ns_dir == nil) {
+         /* not UTF-8: leave the feature off (kk_arch_pick sees an empty dir) */
+         kk_arch_dir[0] = 0;
+         fprintf(stderr, "[kk-archive] cache folder path is not UTF-8: off\n");
+         kk_arch_archives = list;
+         return;
+      }
+      NSFileManager *fm = [NSFileManager defaultManager];
+      NSMutableArray *files = [NSMutableArray array];
+      for (NSString *name in [fm contentsOfDirectoryAtPath:ns_dir error:nil]) {
+         if (![name hasSuffix:@".mtl4a"])
+            continue;
+         NSString *full = [ns_dir stringByAppendingPathComponent:name];
+         NSDictionary *at = [fm attributesOfItemAtPath:full error:nil];
+         NSDate *mtime = [at fileModificationDate];
+         [files addObject:@[ full, mtime ? mtime : [NSDate distantPast],
+                             @([at fileSize]) ]];
+      }
+      /* newest first; older files past the limit are deleted so the folder
+       * can't grow without bound */
+      [files sortUsingComparator:^NSComparisonResult(NSArray *x, NSArray *y) {
+         return [y[1] compare:x[1]];
+      }];
+      for (NSArray *f in files) {
+         NSString *full = f[0];
+         if (opened + bad + capped >= KK_ARCH_MAX_FILES) {
+            unlink([full fileSystemRepresentation]);
+            pruned++;
+            continue;
+         }
+         unsigned long long fsz = [f[2] unsignedLongLongValue];
+         if (kk_arch_max_bytes && open_bytes + fsz > kk_arch_max_bytes) {
+            /* over the memory cap: keep the file on disk, don't open it */
+            capped++;
+            continue;
+         }
+         NSURL *url = [NSURL fileURLWithPath:full];
+         NSError *error = nil;
+         id<MTL4Archive> ar = [dev newArchiveWithURL:url error:&error];
+         if (ar == nil) {
+            /* Corrupt, or written by another OS/GPU: drop it so it can't hurt. */
+            fprintf(stderr, "[kk-archive] cannot open %s (%s): removed\n",
+                    [[full lastPathComponent] UTF8String],
+                    error ? [error.localizedDescription UTF8String] : "?");
+            unlink([full fileSystemRepresentation]);
+            bad++;
+            continue;
+         }
+         [list addObject:ar];
+         [ar release];
+         opened++;
+         open_bytes += fsz;
+      }
+   }
+   kk_arch_archives = list;
+   fprintf(stderr,
+           "[kk-archive] on dir=%s archives opened=%u (%.1f MB) skipped(cap)=%u removed(bad)=%u removed(old)=%u cap=%llu MB flush=%llu s\n",
+           kk_arch_dir, opened, open_bytes / 1048576.0, capped, bad, pruned,
+           kk_arch_max_bytes / 1048576ull,
+           (unsigned long long)(kk_arch_flush_limit_ns / 1000000000ull));
+}
+
+/* The compiler to use on this thread: the shared one when off or on failure. */
+static id<MTL4Compiler>
+kk_arch_pick(id<MTL4Compiler> shared)
+{
+   if (!kk_arch_on() || shared == nil)
+      return shared;
+   pthread_once(&kk_arch_key_once, kk_arch_make_key);
+   struct kk_arch_thread *t = pthread_getspecific(kk_arch_key);
+   if (t)
+      return t->comp ? t->comp : shared;
+
+   t = calloc(1, sizeof(*t));
+   if (!t)
+      return shared;
+   if (pthread_setspecific(kk_arch_key, t) != 0) {
+      free(t);
+      return shared;
+   } /* the struct is kept even when setup fails below: remembers failure */
+
+   id<MTLDevice> dev = [shared device];
+   dispatch_once(&kk_arch_load_once, ^{
+      kk_arch_load(dev);
+   });
+   if (kk_arch_dir[0] == 0)
+      return shared;
+
+   MTL4PipelineDataSetSerializerDescriptor *sd =
+      [[MTL4PipelineDataSetSerializerDescriptor new] autorelease];
+   sd.configuration = MTL4PipelineDataSetSerializerConfigurationCaptureBinaries;
+   id<MTL4PipelineDataSetSerializer> ser =
+      [dev newPipelineDataSetSerializerWithDescriptor:sd];
+   if (ser == nil) {
+      fprintf(stderr, "[kk-archive] cannot create serializer: archive off for this thread\n");
+      return shared;
+   }
+
+   MTL4CompilerDescriptor *cd = [[MTL4CompilerDescriptor new] autorelease];
+   cd.pipelineDataSetSerializer = ser;
+   NSError *error = nil;
+   id<MTL4Compiler> comp = [dev newCompilerWithDescriptor:cd error:&error];
+   if (comp == nil) {
+      fprintf(stderr, "[kk-archive] cannot create compiler: %s\n",
+              error ? [error.localizedDescription UTF8String] : "?");
+      [ser release];
+      return shared;
+   }
+
+   unsigned slot = atomic_fetch_add(&kk_arch_slots, 1);
+   char path[1280];
+   snprintf(path, sizeof(path), "%s/r%lld-t%u.mtl4a", kk_arch_dir,
+            kk_arch_run_id, slot);
+   NSString *ns_path = [NSString stringWithUTF8String:path];
+   if (ns_path == nil) {
+      fprintf(stderr, "[kk-archive] archive path is not UTF-8: archive off for this thread\n");
+      [ser release];
+      [comp release];
+      return shared;
+   }
+   t->url = [[NSURL fileURLWithPath:ns_path] retain];
+   t->ser = ser;
+   t->comp = comp;
+   t->last_flush_ns = kk_arch_now();
+   return comp;
+}
+
+static MTL4CompilerTaskOptions *
+kk_arch_options(void)
+{
+   if (!kk_arch_on() || kk_arch_archives == nil || [kk_arch_archives count] == 0)
+      return nil;
+   MTL4CompilerTaskOptions *o = [[MTL4CompilerTaskOptions new] autorelease];
+   o.lookupArchives = kk_arch_archives;
+   return o;
+}
+
+static void
+kk_arch_note(bool is_lib, uint64_t t0)
+{
+   if (!kk_arch_on())
+      return;
+   uint64_t now = kk_arch_now();
+   if (is_lib) {
+      atomic_fetch_add(&kk_arch_lib_ns, now - t0);
+      atomic_fetch_add(&kk_arch_lib_n, 1);
+   } else {
+      atomic_fetch_add(&kk_arch_pipe_ns, now - t0);
+      atomic_fetch_add(&kk_arch_pipe_n, 1);
+      struct kk_arch_thread *t = pthread_getspecific(kk_arch_key);
+      if (t && t->ser) {
+         t->since_flush++;
+         if (now - t->last_flush_ns >= kk_arch_flush_limit_ns)
+            kk_arch_flush(t);
+      }
+   }
+   kk_arch_print(now);
+}
+
+/* Compiler */
+mtl_compiler *
+mtl_new_compiler(mtl_device *device)
+{
+   @autoreleasepool {
+      id<MTLDevice> dev = (id<MTLDevice>)device;
+
+      MTL4CompilerDescriptor *desc = [[MTL4CompilerDescriptor new] autorelease];
+
+      NSError *error;
+      id<MTL4Compiler> compiler = [dev newCompilerWithDescriptor:desc error:&error];
+
+      if (compiler == nil) {
+         fprintf(stderr, "Failed to create MTL4Compiler: %s\n", [error.localizedDescription UTF8String]);
+      }
+
+      return compiler;
+   }
+}
+
+/* ---------------------------------------------------------------------------
+ * Madeira: shader-size / compile-time probe (opt-in, diagnostic only).
+ * ON: env.MADEIRA_KK_SHAPE_PROBE = 1 (default OFF, anything else = off).
+ * Logs "[kk-shape]" at most every 10 s: pipeline compile time by size bucket
+ * of (vertex + fragment) MSL source bytes, the 5 slowest pipelines, this
+ * process's CPU use and the whole-device CPU busy share since the last line.
+ * It only measures; it never changes what is compiled.
+ * ------------------------------------------------------------------------- */
+#define KK_SHAPE_TAB 65536
+#define KK_SHAPE_PRINT_NS (10ull * 1000000000ull)
+#define KK_SHAPE_TOP 5
+
+struct kk_shape_lib {
+   const void *lib;
+   uint32_t bytes;
+};
+struct kk_shape_top {
+   uint64_t ns;
+   uint32_t vs, fs;
+};
+
+static struct kk_shape_lib kk_shape_libs[KK_SHAPE_TAB];
+static struct kk_shape_top kk_shape_tops[KK_SHAPE_TOP];
+static pthread_mutex_t kk_shape_mtx = PTHREAD_MUTEX_INITIALIZER;
+static unsigned long long kk_shape_n[4], kk_shape_ns[4], kk_shape_bytes[4];
+static unsigned long long kk_shape_total_n;
+static uint64_t kk_shape_last_print_ns, kk_shape_prev_wall_ns;
+static uint64_t kk_shape_prev_cpu_us, kk_shape_prev_busy, kk_shape_prev_all;
+
+static bool
+kk_shape_on(void)
+{
+   static int on = -1;
+   if (on < 0) {
+      const char *e = getenv("MADEIRA_KK_SHAPE_PROBE");
+      on = (e && !strcmp(e, "1")) ? 1 : 0;
+   }
+   return on == 1;
+}
+
+static void
+kk_shape_note_lib(const void *lib, const char *src)
+{
+   if (!kk_shape_on() || lib == NULL || src == NULL)
+      return;
+   uint32_t bytes = (uint32_t)strlen(src);
+   unsigned slot = (unsigned)(((uintptr_t)lib >> 4) % KK_SHAPE_TAB);
+   pthread_mutex_lock(&kk_shape_mtx);
+   kk_shape_libs[slot].lib = lib;
+   kk_shape_libs[slot].bytes = bytes;
+   pthread_mutex_unlock(&kk_shape_mtx);
+}
+
+static uint32_t
+kk_shape_fn_bytes(MTL4FunctionDescriptor *fd)
+{
+   if (fd == nil || ![fd isKindOfClass:[MTL4LibraryFunctionDescriptor class]])
+      return 0;
+   const void *lib = ((MTL4LibraryFunctionDescriptor *)fd).library;
+   if (lib == NULL)
+      return 0;
+   unsigned slot = (unsigned)(((uintptr_t)lib >> 4) % KK_SHAPE_TAB);
+   uint32_t bytes = 0;
+   pthread_mutex_lock(&kk_shape_mtx);
+   if (kk_shape_libs[slot].lib == lib)
+      bytes = kk_shape_libs[slot].bytes;
+   pthread_mutex_unlock(&kk_shape_mtx);
+   return bytes;
+}
+
+/* Caller holds kk_shape_mtx. */
+static void
+kk_shape_print_locked(uint64_t now)
+{
+   static const char *names[4] = { "<20KB", "<100KB", "<250KB", ">=250KB" };
+   struct rusage ru;
+   uint64_t cpu_us = 0;
+   if (getrusage(RUSAGE_SELF, &ru) == 0)
+      cpu_us = (uint64_t)ru.ru_utime.tv_sec * 1000000 + ru.ru_utime.tv_usec +
+               (uint64_t)ru.ru_stime.tv_sec * 1000000 + ru.ru_stime.tv_usec;
+   host_cpu_load_info_data_t li;
+   mach_msg_type_number_t cnt = HOST_CPU_LOAD_INFO_COUNT;
+   uint64_t busy = 0, all = 0;
+   if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO,
+                       (host_info_t)&li, &cnt) == KERN_SUCCESS) {
+      all = (uint64_t)li.cpu_ticks[CPU_STATE_USER] +
+            li.cpu_ticks[CPU_STATE_SYSTEM] + li.cpu_ticks[CPU_STATE_IDLE] +
+            li.cpu_ticks[CPU_STATE_NICE];
+      busy = all - li.cpu_ticks[CPU_STATE_IDLE];
+   }
+   bool have_base = kk_shape_prev_wall_ns != 0 && kk_shape_prev_all != 0 && all != 0;
+   double wall_s = kk_shape_prev_wall_ns ? (now - kk_shape_prev_wall_ns) / 1e9 : 0.0;
+   double own_cores = wall_s > 0 ? (cpu_us - kk_shape_prev_cpu_us) / 1e6 / wall_s : 0.0;
+   double dall = have_base ? (double)(all - kk_shape_prev_all) : 0.0;
+   double dev_busy = dall > 0 ? 100.0 * (double)(busy - kk_shape_prev_busy) / dall : 0.0;
+   kk_shape_prev_wall_ns = now;
+   kk_shape_prev_cpu_us = cpu_us;
+   if (all != 0) {
+      kk_shape_prev_busy = busy;
+      kk_shape_prev_all = all;
+   }
+
+   fprintf(stderr, "[kk-shape] pipelines=%llu own-cpu=%.2f cores device-cpu-busy=%.0f%% |",
+           kk_shape_total_n, own_cores, dev_busy);
+   for (int i = 0; i < 4; i++) {
+      unsigned long long n = kk_shape_n[i];
+      fprintf(stderr, " %s: n=%llu avg=%.0f ms avgsrc=%.0f KB;", names[i], n,
+              n ? kk_shape_ns[i] / 1e6 / n : 0.0,
+              n ? kk_shape_bytes[i] / 1024.0 / n : 0.0);
+   }
+   fprintf(stderr, " slowest:");
+   for (int i = 0; i < KK_SHAPE_TOP; i++)
+      if (kk_shape_tops[i].ns)
+         fprintf(stderr, " %.0fms(vs %uKB,fs %uKB)", kk_shape_tops[i].ns / 1e6,
+                 kk_shape_tops[i].vs / 1024, kk_shape_tops[i].fs / 1024);
+   fprintf(stderr, " (off: MADEIRA_KK_SHAPE_PROBE=0)\n");
+}
+
+static void
+kk_shape_note_pipe(MTL4RenderPipelineDescriptor *desc, uint64_t t0)
+{
+   if (!kk_shape_on() || desc == nil)
+      return;
+   uint64_t now = kk_arch_now();
+   uint64_t ns = now - t0;
+   uint32_t vs = kk_shape_fn_bytes(desc.vertexFunctionDescriptor);
+   uint32_t fs = kk_shape_fn_bytes(desc.fragmentFunctionDescriptor);
+   uint64_t total = (uint64_t)vs + fs;
+   int b = total < 20 * 1024 ? 0 : total < 100 * 1024 ? 1 : total < 250 * 1024 ? 2 : 3;
+   pthread_mutex_lock(&kk_shape_mtx);
+   kk_shape_n[b]++;
+   kk_shape_ns[b] += ns;
+   kk_shape_bytes[b] += total;
+   kk_shape_total_n++;
+   int min_i = 0;
+   for (int i = 1; i < KK_SHAPE_TOP; i++)
+      if (kk_shape_tops[i].ns < kk_shape_tops[min_i].ns)
+         min_i = i;
+   if (ns > kk_shape_tops[min_i].ns) {
+      kk_shape_tops[min_i].ns = ns;
+      kk_shape_tops[min_i].vs = vs;
+      kk_shape_tops[min_i].fs = fs;
+   }
+   if (kk_shape_last_print_ns == 0) {
+      /* first call: only seed the CPU baselines; first line after 10 s */
+      kk_shape_last_print_ns = now;
+      struct rusage ru0;
+      if (getrusage(RUSAGE_SELF, &ru0) == 0)
+         kk_shape_prev_cpu_us = (uint64_t)ru0.ru_utime.tv_sec * 1000000 + ru0.ru_utime.tv_usec +
+                                (uint64_t)ru0.ru_stime.tv_sec * 1000000 + ru0.ru_stime.tv_usec;
+      kk_shape_prev_wall_ns = now;
+      host_cpu_load_info_data_t l0;
+      mach_msg_type_number_t c0 = HOST_CPU_LOAD_INFO_COUNT;
+      if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&l0, &c0) == KERN_SUCCESS) {
+         kk_shape_prev_all = (uint64_t)l0.cpu_ticks[CPU_STATE_USER] + l0.cpu_ticks[CPU_STATE_SYSTEM] +
+                             l0.cpu_ticks[CPU_STATE_IDLE] + l0.cpu_ticks[CPU_STATE_NICE];
+         kk_shape_prev_busy = kk_shape_prev_all - l0.cpu_ticks[CPU_STATE_IDLE];
+      }
+   }
+   else if (now - kk_shape_last_print_ns >= KK_SHAPE_PRINT_NS) {
+      kk_shape_last_print_ns = now;
+      kk_shape_print_locked(now);
+   }
+   pthread_mutex_unlock(&kk_shape_mtx);
+}
+
+/* Library */
+mtl_library *
+mtl_new_library(mtl_compiler *compiler, const char *src,
+                enum mtl_language_version msl_version,
+                enum mtl_math_mode math_mode,
+                enum mtl_math_floating_point_functions math_fp_fns)
+{
+   @autoreleasepool {
+      id<MTL4Compiler> comp = kk_arch_pick((id<MTL4Compiler>)compiler);
+      NSString *ns_src = [NSString stringWithCString:src encoding:NSASCIIStringEncoding];
+
+      MTLCompileOptions *opts = [[MTLCompileOptions new] autorelease];
+      opts.languageVersion = (MTLLanguageVersion)msl_version;
+      opts.mathMode = (MTLMathMode)math_mode;
+      opts.mathFloatingPointFunctions = (MTLMathFloatingPointFunctions)math_fp_fns;
+
+      MTL4LibraryDescriptor *desc = [[MTL4LibraryDescriptor new] autorelease];
+      desc.source = ns_src;
+      desc.options = opts;
+
+      NSError *error;
+      uint64_t arch_t0 = kk_arch_now();
+      id<MTLLibrary> lib = [comp newLibraryWithDescriptor:desc error:&error];
+      kk_arch_note(true, arch_t0);
+      kk_shape_note_lib(lib, src);
+
+      if (lib == nil) {
+         fprintf(stderr, "Failed to create MTLLibrary: %s\n", [error.localizedDescription UTF8String]);
+      }
+
+      return lib;
+   }
+}
+
+mtl_function_descriptor *
+mtl_new_library_function_descriptor(mtl_library *library, const char *entry_point)
+{
+   @autoreleasepool {
+      id<MTLLibrary> lib = (id<MTLLibrary>)library;
+      NSString *ns_entry_point = [NSString stringWithCString:entry_point encoding:NSASCIIStringEncoding];
+
+      MTL4LibraryFunctionDescriptor *desc = [MTL4LibraryFunctionDescriptor new];
+      desc.name = ns_entry_point;
+      desc.library = lib;
+      return desc;
+   }
+}
+
+/* Compute pipeline */
+mtl_compute_pipeline_state *
+mtl_new_compute_pipeline_state(mtl_compiler *compiler,
+                               mtl_function_descriptor *function,
+                               uint64_t max_total_threads_per_threadgroup)
+{
+   @autoreleasepool {
+      id<MTL4Compiler> comp = kk_arch_pick((id<MTL4Compiler>)compiler);
+
+      MTL4ComputePipelineDescriptor *desc = [[MTL4ComputePipelineDescriptor new] autorelease];
+      desc.computeFunctionDescriptor = (MTL4FunctionDescriptor *)function;
+      desc.maxTotalThreadsPerThreadgroup = max_total_threads_per_threadgroup;
+
+      NSError *error;
+      uint64_t arch_t0 = kk_arch_now();
+      id<MTLComputePipelineState> pipeline = [comp newComputePipelineStateWithDescriptor:desc
+                                                                     compilerTaskOptions:kk_arch_options()
+                                                                                   error:&error];
+      kk_arch_note(false, arch_t0);
+
+      if (pipeline == nil) {
+         fprintf(stderr, "Failed to create MTLComputePipelineState: %s\n", [error.localizedDescription UTF8String]);
+      }
+
+      return pipeline;
+   }
+}
+
+/* Render pipeline descriptor */
+mtl_render_pipeline_descriptor *
+mtl_new_render_pipeline_descriptor()
+{
+   @autoreleasepool {
+      return [MTL4RenderPipelineDescriptor new];
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_vertex_shader(mtl_render_pipeline_descriptor *descriptor,
+                                                 mtl_function_descriptor *shader)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.vertexFunctionDescriptor = (MTL4FunctionDescriptor *)shader;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_fragment_shader(mtl_render_pipeline_descriptor *descriptor,
+                                                   mtl_function_descriptor *shader)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.fragmentFunctionDescriptor = (MTL4FunctionDescriptor *)shader;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_input_primitive_topology(mtl_render_pipeline_descriptor *descriptor,
+                                                            enum mtl_primitive_topology_class class)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.inputPrimitiveTopology = (MTLPrimitiveTopologyClass)class;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_color_attachment_format(mtl_render_pipeline_descriptor *descriptor,
+                                                           uint8_t index,
+                                                           enum mtl_pixel_format format)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.colorAttachments[index].pixelFormat = (MTLPixelFormat)format;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_raster_sample_count(mtl_render_pipeline_descriptor *descriptor,
+                                                       uint32_t sample_count)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.rasterSampleCount = sample_count;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_rasterization_enabled(mtl_render_pipeline_descriptor *descriptor,
+                                                         bool enabled)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.rasterizationEnabled = enabled;
+   }
+}
+
+void
+mtl_render_pipeline_descriptor_set_max_vertex_amplification_count(mtl_render_pipeline_descriptor *descriptor,
+                                                                  uint32_t count)
+{
+   @autoreleasepool {
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+      desc.maxVertexAmplificationCount = count;
+   }
+}
+
+/* Render pipeline */
+mtl_render_pipeline_state *
+mtl_new_render_pipeline(mtl_compiler *compiler, mtl_render_pass_descriptor *descriptor)
+{
+   @autoreleasepool {
+      id<MTL4Compiler> comp = kk_arch_pick((id<MTL4Compiler>)compiler);
+      MTL4RenderPipelineDescriptor *desc = (MTL4RenderPipelineDescriptor *)descriptor;
+
+      NSError *error = nil;
+      uint64_t arch_t0 = kk_arch_now();
+      id<MTLRenderPipelineState> pipeline = [comp newRenderPipelineStateWithDescriptor:desc
+                                                                   compilerTaskOptions:kk_arch_options()
+                                                                                 error:&error];
+      kk_arch_note(false, arch_t0);
+      if (pipeline != nil)
+         kk_shape_note_pipe(desc, arch_t0);
+
+      if (pipeline == nil) {
+         fprintf(stderr, "Failed to create MTLRenderPipelineState: %s\n", [error.localizedDescription UTF8String]);
+      }
+
+      return pipeline;
+   }
+}
