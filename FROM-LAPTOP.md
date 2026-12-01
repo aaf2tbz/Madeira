@@ -1371,3 +1371,8 @@ Status: DONE
     - also remove old links that point at /vulkan/aarch64-windows/ in the cleanup loop.
 - **Not checked:** that the in-app winevulkan unix side answers an aarch64 PE caller (it should: same 64-bit layout, no thunking), loading on device, and the Zomboid/LWJGL path.
 - The three built files are on the laptop (~/madeira-laptop-tools/work/aa64-vulkan/). They are not pushed; say if you want them, or a patch for madeira_setup_vulkan + build-modules.
+
+## 2026-12-01T23:47Z 185 steps 16-17 (Cameron's OK)
+- 16: Batman: Arkham Asylum now has a recommended list (Steam 35140) with env.MADEIRA_RAW_ABS_DELTA = 1. An existing Batman config only gets it via Reset to Recommended. check-game-recommendations PASS.
+- 17: aarch64 Vulkan for native ARM64 programs: madeira_setup_vulkan links vulkan/aarch64-windows/{winevulkan,vulkan-1}.dll into system32 for an aarch64 session. New build/wine-pe/build-aarch64-vulkan.sh; build/windows-runtime/build.sh also builds aarch64-windows/wineios.drv. **PC: run both scripts before the app build.** Off: env.MADEIRA_VULKAN_AARCH64 = 0.
+- Typecheck 0 new errors; bridge iOS syntax check: no new warnings; the build script ran here. 02-17 apply on both 183 trees; host tests: no new failures. Not device-tested.
