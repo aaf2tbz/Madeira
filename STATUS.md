@@ -1,11 +1,10 @@
-# Laptop status, 2026-12-01T07:13Z (UTC)
+# Laptop status, 2026-12-01T15:48Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- kk-shape-probe 0034 re-check: fixes restored, applies clean
+- 184 steps 09-11 pushed (typecheck clean, applies on both 183 trees)
 
-Left in the queue (1):
-- tc3 typecheck (game-only-probes, jit-pool-auto-launcher, reached-gameplay): waiting for OK
+Left in the queue (0):
 
-Blocker: Swift typecheck rerun needs OK (stopped for low memory)
+Blocker: none
