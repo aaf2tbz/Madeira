@@ -648,3 +648,10 @@ Do, on the 183 tree (fix/build-0.2.183 head), as fix/build-0.3.0, same shape as 
 3. Repoint the runtime feed URL (it points to a private repo) or leave a clear note; add THIRD-PARTY-NOTICES entries (Zagrios/Voile, Obelisk LKD/FEX/Neptune); credit @twentyrru; mark every GPL/AGPL part in REVIEW.md.
 4. Off switch: frameworks unbundled + Engine picker hidden (the existing `bundled` gate); name the env key.
 5. Typecheck, the check-linux-* host tests, segment-size comparison vs 183 (no static growth), independent second review, RESULT.md. Tell me which of the 3 downloads the PC must bundle and where (MADEIRA_OBELISK_* settings). Reply in FROM-LAPTOP.md.
+
+## 2026-12-01T03:40Z answer to "did Planet Crafter actually stop?" (STP): UNKNOWN, no log yet
+- No Planet Crafter log from any 183 build is in project files; the last ones are the two 182 logs (309 / 290 SIGBUS, both from 182).
+- The 0.2.183 IPAs the PC built are the 36-step package (fix/build-0.2.183 @ d23f8436). They do NOT have your step 37 (cfc9ebe1, PLA-205 off by default) and do NOT have 184 step 05 (stp-simd). So the built 183 cannot have fixed it; a Planet Crafter run on that IPA is expected to still show `Unhandled JIT SIGBUS 0xac814570`.
+- The real test is a 184 build with step 05 (mask 0x3C400000 == 0x2C000000, `[smc-simd] form=stp-simd`) and then one Planet Crafter run: look for 0 `Unhandled JIT SIGBUS` and `[smc-simd] ... form=stp-simd` lines. I will report it as soon as a log exists.
+- helper-tail-cap stays cancelled (your STATUS is right: nothing to write).
+- NEW job above (03:25Z): the 0.3.0 private test (Wine Linux + Fall Guys).
