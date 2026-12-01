@@ -1,0 +1,142 @@
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 72c0cf2a..a8c0beb6 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -1611,7 +1611,8 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
+         for (NSString *dll in vulkan_dlls) {
+             NSString *path = [[win stringByAppendingPathComponent:dir] stringByAppendingPathComponent:dll];
+             NSString *dest = [fm destinationOfSymbolicLinkAtPath:path error:nil];
+-            if (dest && [dest rangeOfString:@"/vulkan/arm64ec-windows/"].location != NSNotFound)
++            if (dest && ([dest rangeOfString:@"/vulkan/arm64ec-windows/"].location != NSNotFound ||
++                         [dest rangeOfString:@"/vulkan/aarch64-windows/"].location != NSNotFound))
+                 [fm removeItemAtPath:path error:nil];
+         }
+ 
+@@ -1638,6 +1639,28 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
+         for (NSString *dll in vulkan_dlls)
+             linked += madeira_link_vulkan_file(fm, [win stringByAppendingPathComponent:dir], dll,
+                                                [stack stringByAppendingPathComponent:dll]);
++    /* aarch64-vulkan (185): a native ARM64 program (aarch64 session: system32 is the aarch64-windows farm) cannot
++     * load the ARM64EC pair, so it gets Wine's aarch64 winevulkan.dll + vulkan-1.dll from vulkan/aarch64-windows
++     * in system32 (build/wine-pe/build-aarch64-vulkan.sh). sysx64 keeps the EC pair for EC children. DXVK and
++     * vkd3d-proton stay ARM64EC only. env.MADEIRA_VULKAN_AARCH64 = 0: no aarch64 pair, as in 184. */
++    if (!use_arm64ec) {
++        NSString *aa64 = [bundle stringByAppendingPathComponent:@"vulkan/aarch64-windows"];
++        const char *off = getenv("MADEIRA_VULKAN_AARCH64");
++        if (off && off[0] == '0' && !off[1])
++            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: no aarch64 Vulkan DLLs (MADEIRA_VULKAN_AARCH64=0)\n");
++        else if (access([aa64 stringByAppendingPathComponent:@"winevulkan.dll"].fileSystemRepresentation, R_OK) != 0 ||
++                 access([aa64 stringByAppendingPathComponent:@"vulkan-1.dll"].fileSystemRepresentation, R_OK) != 0)
++            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: the bundle has no vulkan/aarch64-windows/{winevulkan,vulkan-1}.dll "
++                    "(build/wine-pe/build-aarch64-vulkan.sh): a native ARM64 program gets no Vulkan\n");
++        else {
++            int aa64_linked = 0;
++            for (NSString *dll in vulkan_dlls)
++                aa64_linked += madeira_link_vulkan_file(fm, [win stringByAppendingPathComponent:@"system32"], dll,
++                                                        [aa64 stringByAppendingPathComponent:dll]);
++            linked += aa64_linked;
++            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: %d aarch64 Vulkan DLL links in system32\n", aa64_linked);
++        }
++    }
+     if (vkd3d) {
+         if (access([stack stringByAppendingPathComponent:@"d3d12.dll"].fileSystemRepresentation, R_OK) == 0 &&
+             access([stack stringByAppendingPathComponent:@"d3d12core.dll"].fileSystemRepresentation, R_OK) == 0) {
+diff --git a/app/Madeira/vulkan/README.md b/app/Madeira/vulkan/README.md
+index a33515f0..fb7e173c 100644
+--- a/app/Madeira/vulkan/README.md
++++ b/app/Madeira/vulkan/README.md
+@@ -11,6 +11,9 @@ prefix: a program that probes for `vulkan-1.dll` must keep finding none by defau
+   dlls/vulkan-1/arm64ec-windows/vulkan-1.dll`, then `arm64ec-w64-mingw32-strip --strip-debug`.
+   Their unix side is linked into the app (`build/ntdll-unix/build.sh`, `build/win32u-unix/vulkan_ios.c`)
+   and loads the Vulkan library from `gl/` (MoltenVK by default).
++- `../aarch64-windows/` (`vulkan/aarch64-windows/`): the same two for a native ARM64 program (an aarch64 session),
++  built by `build/wine-pe/build-aarch64-vulkan.sh` (its own tree, wine/build-aarch64). Linked into system32 only for an
++  aarch64 session that asks for Vulkan; env.MADEIRA_VULKAN_AARCH64 = 0 leaves them out. DXVK and vkd3d-proton stay ARM64EC only.
+ - `d3d12.dll`, `d3d12core.dll`: vkd3d-proton, built by `build/vkd3d-proton/build.sh`
+   (git-ignored, like `gl/`). Used instead of madeira-d3d12's with `d3d12 = vkd3d`.
+ 
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index cb35b03e..999bb3e5 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -754,6 +754,8 @@ OVERLAY = {
+                 "note": "[start-scan] (Left 4 Dead 2) on (default): before a Dock start, the walk of the game folder that sizes the executable window runs off the main thread and stops after 200000 entries or 3 seconds; each start step is logged with its time. 0: the old walk on the main thread, no limits."},
+     "env.MADEIRA_KK_SHAPE_PROBE": {"category": "Vulkan routes", "title": "KosmicKrisp: log pipeline compile time by shader size", "kind": "bool", "default": "0",
+                 "note": "[kk-shape] (diagnostic, log only; Detroit first compile) off (default). 1: every 10 s the KosmicKrisp driver logs Metal pipeline compile time per shader-size bucket, the 5 slowest pipelines with their sizes, this process's CPU use and the whole device's CPU busy %. Nothing is changed. Mesa patch kosmickrisp-ios-0034."},
++    "env.MADEIRA_VULKAN_AARCH64": {"category": "Vulkan routes", "title": "Vulkan for native ARM64 programs", "kind": "bool", "default": "1",
++                "note": "[aarch64-vulkan] on (default): a native ARM64 Windows program (aarch64 session, for example the ARM64 Java for Project Zomboid) that asks for Vulkan gets Wine's aarch64 winevulkan.dll and vulkan-1.dll in system32 (from vulkan/aarch64-windows). 0: none, as in 0.2.184 (an ARM64 program then gets no Vulkan)."},
+     "env.MADEIRA_KK_DISK_CACHE": {"category": "Vulkan routes", "title": "KosmicKrisp: keep compiled shaders on disk", "kind": "bool", "default": "1",
+                 "note": "[kk-disk-cache] on (default): the KosmicKrisp Vulkan driver keeps the shaders it translates in Library/Caches (up to 4 GB), so a long first shader compile is not lost when the app closes and the next launch skips what was already done. Metal still builds its pipelines each run. 0: no disk cache, as before (MESA_SHADER_CACHE_DISABLE=true also works)."},
+     "env.MADEIRA_TLS_PROBE": {"category": "Debugging / logs", "title": "Raft: log TLS slot clears and the TLS at a crash", "kind": "bool", "default": "0",
+diff --git a/build/windows-runtime/build.sh b/build/windows-runtime/build.sh
+index 049247c6..dc67b13e 100755
+--- a/build/windows-runtime/build.sh
++++ b/build/windows-runtime/build.sh
+@@ -52,6 +52,10 @@ bash "$R/build/faultrep/build.sh"
+ "$TC/arm64ec-w64-mingw32-clang" -shared -O2 \
+     -Wl,--no-insert-timestamp \
+     -o "$R/app/Madeira/arm64ec-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
++# aarch64-vulkan (185): the same stub for aarch64 sessions (a native ARM64 program, e.g. the ARM64 Java).
++"$TC/aarch64-w64-mingw32-clang" -shared -O2 \
++    -Wl,--no-insert-timestamp \
++    -o "$R/app/Madeira/aarch64-windows/wineios.drv" "$R/build/wineios-drv/wineios.c"
+ "$TC/x86_64-w64-mingw32-clang" -shared -O2 -nostdlib -fno-stack-protector \
+     -Wl,--entry,DllMainCRTStartup,--no-insert-timestamp \
+     -o "$R/app/Madeira/arm64ec-windows/tftrace-x64.dll" "$R/build/tftrace/tftrace-x64.c" -lkernel32
+diff --git a/build/wine-pe/build-aarch64-vulkan.sh b/build/wine-pe/build-aarch64-vulkan.sh
+new file mode 100755
+index 00000000..66c1bdb9
+--- /dev/null
++++ b/build/wine-pe/build-aarch64-vulkan.sh
+@@ -0,0 +1,39 @@
++#!/bin/bash
++# Build Wine's Vulkan ICD and loader (winevulkan.dll, vulkan-1.dll) for aarch64-windows
++# into app/Madeira/vulkan/aarch64-windows/ (aarch64-vulkan, build 185).
++#
++# A native ARM64 program (PE machine 0xaa64, for example the ARM64 Java for Project
++# Zomboid) runs in an aarch64 session and cannot load the ARM64EC pair in
++# vulkan/arm64ec-windows/. madeira_setup_vulkan (WineProcessBridge.m) links this pair into
++# system32 for an aarch64 session that asks for Vulkan. The unix side is the same
++# one the app already links (build/win32u-unix/vulkan_ios.c).
++#
++# Own build tree wine/build-aarch64 (not build-arm64ec: adding aarch64 to that tree
++# would turn its builds into ARM64X). Host tools come from wine/build-arm64ec when it
++# has them (run build-modules.sh or build-ntdll.sh once first), else this tree builds them.
++# Laptop build (Linux, llvm-mingw 20260421, Dec 1 2026): winevulkan.dll 786,432 bytes,
++# vulkan-1.dll 524,288 bytes, both PE machine 0xaa64, after --strip-debug.
++set -eu
++R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
++TC="${LLVM_MINGW:-$R/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin}"
++export PATH="$TC:$PATH"
++if command -v brew >/dev/null 2>&1; then
++    BISON_BIN="$(brew --prefix bison 2>/dev/null)/bin"
++    [ -x "$BISON_BIN/bison" ] && export PATH="$BISON_BIN:$PATH"
++fi
++B="$R/wine/build-aarch64"
++DEST="${DEST:-$R/app/Madeira/vulkan/aarch64-windows}"
++JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 8)}"
++TOOLS=()
++[ -x "$R/wine/build-arm64ec/tools/winebuild/winebuild" ] && [ -x "$R/wine/build-arm64ec/tools/wrc/wrc" ] \
++    && TOOLS=(--with-wine-tools="$R/wine/build-arm64ec")
++if [ ! -f "$B/Makefile" ]; then
++    mkdir -p "$B" && (cd "$B" && ../configure --enable-archs=aarch64 --without-x --disable-tests \
++        --without-freetype --without-gnutls ${TOOLS[@]+"${TOOLS[@]}"})
++fi
++make -C "$B" -j"$JOBS" dlls/winevulkan/aarch64-windows/winevulkan.dll dlls/vulkan-1/aarch64-windows/vulkan-1.dll
++mkdir -p "$DEST"
++for f in winevulkan/aarch64-windows/winevulkan.dll vulkan-1/aarch64-windows/vulkan-1.dll; do
++    "$TC/aarch64-w64-mingw32-strip" --strip-debug -o "$DEST/$(basename "$f")" "$B/dlls/$f"
++done
++ls -l "$DEST"/winevulkan.dll "$DEST"/vulkan-1.dll
+diff --git a/wine/.gitignore b/wine/.gitignore
+index 96c96f5e..84e3b1b1 100644
+--- a/wine/.gitignore
++++ b/wine/.gitignore
+@@ -3,6 +3,7 @@
+ # scripts use these in-tree paths.
+ /build-macos/
+ /build-arm64ec/
++/build-aarch64/
+ 
+ # Other potential out-of-tree build dirs
+ /build/
