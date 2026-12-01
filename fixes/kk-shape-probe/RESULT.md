@@ -30,3 +30,6 @@ Not device-tested.
 
 ## 2026-12-01T07:13Z renumber re-check
 The renumber commit had reverted 2 review fixes; restored. Applies --fuzz=0 after 183 KK 0001-0033 (mtl_compiler.m context unchanged). Earlier compile PASS (0 warnings) stands for this text.
+
+## 2026-12-01T22:26Z in 184 as step 14
+KosmicKrisp built for iOS on the laptop with 183's KK 0001-0033 + 0034: links, 0 warnings in mtl_compiler.m. Catalog entry env.MADEIRA_KK_SHAPE_PROBE (default 0).
