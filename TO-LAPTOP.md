@@ -709,3 +709,10 @@ Files: fixes/reached-gameplay/. Adds an auto "reached gameplay" log line, a scre
 ## 2026-12-01 kk-shape-probe renumbered 0011 -> 0034 (after your KK order, 0033 Playport pack): re-read fix/kk-shape-probe. It touches mtl_compiler.m beside mtl_new_library and mtl_new_render_pipeline: rebase context if the Playport pack touched those functions.
 ## 2026-12-01T16:30Z UPDATE (184, do NOT build): pool-b-hold - use REV 2, not rev 1
 Memory pool thread: Dave the Diver 183 run 1 showed the early placeholder above a tag-1 region, so rev 1 held nothing there. Please use fixes/pool-b-hold/pool-b-hold-2.patch (refreshed copy + README, details at the end of the README) instead of pool-b-hold-1.patch. Same patch idea, default OFF (pool-b-hold = 1 to test). Needs: rebase onto 183, compile, host test, second review, all now on rev 2. Never together with pool-first.
+
+## 2026-12-01T21:50Z JOB (184, PC prep running; build starts only on Cameron's typed go): add 3 more steps
+Cameron dropped the second-review gate (rule 0f): a fix needs only the author check, a compile check and an off switch. So please add to fix/build-0.2.184 as steps 12-14 and push, each rebased on 183 + 02-11, --fuzz=0, with a RESULT line:
+- 12 raw-abs-delta, **default OFF** (as you said; Batman turns it on per game with env.MADEIRA_RAW_ABS_DELTA = 1; make the catalog entry default 0).
+- 13 gta-chacha20 (fixes/gta-chacha20). It is a GLOBAL TLS change, so please make it default OFF (opt-in for GTA V Enhanced / EOS) unless you see a reason it must be global; say which you chose.
+- 14 kk-shape-probe 0034 (Mesa/KK; the PC rebuild needs it listed in BUILD-BRIEF section 3).
+Update BUILD-BRIEF-184.md (steps table, catalog keys, rebuild list). The PC is waiting on this, so please do it first.
