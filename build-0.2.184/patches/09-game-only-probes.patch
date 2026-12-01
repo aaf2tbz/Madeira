@@ -1,0 +1,172 @@
+diff --git a/app/Madeira/ContentView.swift b/app/Madeira/ContentView.swift
+index fdc64e02..80c2333b 100644
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -3157,6 +3157,7 @@ struct ContentView: View {
+                 // game's LibraryPrefs switches before, on the main thread (Game details
+                 // writes those). Either one turns a switch on.
+                 Self.reassertBCDSwitches(profile)
++                GameOnlyProbes.apply(profile)   // (game-only-probes) other games' log-only probes off
+                 logStore.log("[launch-route] library profile applied")
+                 // madeira-bcd: a Dock session of one-time installs runs without the game's
+                 // address-space holds, which leave its 32-bit setups no room.
+@@ -3167,6 +3168,7 @@ struct ContentView: View {
+                 }
+             } else {
+                 _ = try? MadeiraConfig.applyGame(nil)   // no library game: no game's own lines
++                GameOnlyProbes.apply(nil)               // (game-only-probes) clears a library launch's probe switches
+             }
+ 
+             // [exe-window-auto] A library launch (not Dock) measures the game's own fixed-base
+diff --git a/app/Madeira/LibraryBCD.swift b/app/Madeira/LibraryBCD.swift
+index 1fd05c83..111d7ed6 100644
+--- a/app/Madeira/LibraryBCD.swift
++++ b/app/Madeira/LibraryBCD.swift
+@@ -379,6 +379,81 @@ enum JITPoolAuto {
+     }
+ }
+ 
++/// (game-only-probes) Log-only probes written for one game ran in every game, because the
++/// engine reads them as "on unless 0" (Raft's TlsFree walk, Overwatch's heap ring on every
++/// RtlAllocateHeap/RtlFreeHeap, the GDI+ probe in every launcher UI, Halo's block ring).
++/// Before a library launch this exports `0` for each probe whose game this is not; the game
++/// that needs a probe gets nothing exported and keeps the engine's default (on). A line in
++/// madeira.cfg or the game's own config (`env.MADEIRA_TLS_PROBE = 1`) still wins: those are
++/// exported after this. An entry that cannot be told apart (the Desktop, a store's own
++/// program with no app id) keeps every probe on, as before.
++/// `env.MADEIRA_GAME_ONLY_PROBES = 0` turns all of this off. ind-probe is a madeira.cfg key,
++/// not an env name, and the 0.2.181 catalog already says default off, so it is not handled here.
++enum GameOnlyProbes {
++    struct Probe {
++        let key: String
++        let steamIDs: Set<Int>
++        let programs: Set<String>   // lower-case file names
++        let titles: Set<String>     // lower-case, whole title
++        let words: [String]         // lower-case, anywhere in the title or path
++    }
++    static let probes: [Probe] = [
++        // Overwatch 2 (Battle.net starts it; the Steam copy is 2357570).
++        Probe(key: "MADEIRA_EC_EXIT_PROBE", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
++        Probe(key: "MADEIRA_EC_PTR_ORIGIN", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
++        // Batman: Arkham Asylum's launcher (BmLauncher.exe).
++        Probe(key: "MADEIRA_GDIP_PROBE", steamIDs: [35140], programs: ["bmlauncher.exe", "shippingpc-bmgame.exe"], titles: [], words: ["arkham asylum"]),
++        // Raft.
++        Probe(key: "MADEIRA_TLS_PROBE", steamIDs: [648800], programs: ["raft.exe"], titles: ["raft"], words: []),
++        // Halo: The Master Chief Collection.
++        Probe(key: "MADEIRA_HALO_EXIT_RING", steamIDs: [976730], programs: ["mcclauncher.exe", "mcc-win64-shipping.exe"], titles: [], words: ["master chief"]),
++    ]
++    /// Store programs: they start other games, so a probe stays on for them when no app id says which game.
++    static let hostPrograms: Set<String> = [
++        "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe", "eadesktop.exe",
++        "ealauncher.exe", "upc.exe", "ubisoftconnect.exe",
++    ]
++    static func programName(_ path: String) -> String {
++        (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
++    }
++    /// The keys this app run exported as 0 for the last launch, so the next launch can clear them.
++    private static var exportedOff: Set<String> = []
++
++    static func owns(_ p: Probe, _ entry: LibraryEntry) -> Bool {
++        if let id = entry.steamAppID ?? entry.steamID, p.steamIDs.contains(id) { return true }
++        let programs: Set<String> = [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)]
++        if !p.programs.isDisjoint(with: programs) { return true }
++        let title = entry.title.lowercased()
++        if p.titles.contains(title) { return true }
++        let hay = title + " " + entry.relativePath.lowercased()
++        return p.words.contains { hay.contains($0) }
++    }
++    /// A game known to be another one? Only then do the probes go off.
++    static func isKnownGame(_ entry: LibraryEntry) -> Bool {
++        if entry.desktop == true { return false }
++        if entry.steamAppID != nil || entry.steamID != nil { return true }
++        return hostPrograms.isDisjoint(with: [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)])
++    }
++
++    /// Call on the launch worker after the entry's own environment is set, before the session starts.
++    /// `entry` nil (no library game): every probe keeps the engine's default. Returns the keys exported as 0.
++    @discardableResult
++    static func apply(_ entry: LibraryEntry?) -> [String] {
++        for key in exportedOff { unsetenv(key) }   // an earlier launch's 0 must not reach this one
++        exportedOff = []
++        guard let entry, MadeiraConfig.flag("MADEIRA_GAME_ONLY_PROBES"), isKnownGame(entry) else { return [] }
++        var off: [String] = []
++        for p in probes where !owns(p, entry) {
++            setenv(p.key, "0", 1)
++            exportedOff.insert(p.key)
++            off.append(p.key)
++        }
++        let on = probes.filter { owns($0, entry) }.map(\.key)
++        LogStore.shared.log("[game-only-probes] \(entry.title): off for this game: \(off.joined(separator: " ")); kept on: \(on.isEmpty ? "none" : on.joined(separator: " ")) (env.MADEIRA_GAME_ONLY_PROBES = 0 turns this off; a line in madeira.cfg or the game's config still wins)")
++        return off
++    }
++}
++
+ /// short-map-notice: the user address map (TASK_VM_INFO.max_address) is shorter than 512 GB although the
+ /// extended-virtual-addressing entitlement is there. Sentry, Nov 16 2026: an iPhone19,4 launched with
+ /// address-map=[...,0x7180000000) 454GB and 3.3 GB free for every Slay the Spire 2, Tetris Effect, Mina
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 8c1afd31..1e66242a 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -69,6 +69,8 @@ OVERLAY = {
+                 "note": "Default on. Two buttons under Play on a game's page. They do the same as the copies in Advanced, which stay. Hidden when auto-tune is off (env.MADEIRA_AUTO_TUNE = 0). 0: only Advanced has them."},
+     "env.MADEIRA_STOPPED_FIX": {"category": "App & front end", "title": "Fix this game in the Stopped box", "kind": "bool", "default": "1",
+                 "note": "Default on. When a game stopped the same way twice and Madeira knows one fix, the Stopped box also offers Fix this game. 0: the box is as before."},
++    "env.MADEIRA_GAME_ONLY_PROBES": {"category": "Debugging / logs", "title": "Game-only log probes: other games get them off", "kind": "bool", "default": "1",
++                "note": "(game-only-probes) on (default): before a library game starts, Madeira exports 0 for the log-only probes written for another game (Overwatch exit probe and heap ring, Batman GDI+ probe, Raft TLS probe, Halo exit ring). A store program or the Desktop, which cannot be told apart, keeps them on. 0: every game gets every probe, as in 0.2.181."},
+     "env.MADEIRA_BULK_ACTIONS": {"category": "App & front end", "title": "All games: Reset All and Verify All", "kind": "bool", "default": "1",
+                 "note": "The Settings section that resets or verifies every game at once. 0 hides it (madeira.cfg only). Read when Settings opens."},
+     "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",
+@@ -732,24 +734,24 @@ OVERLAY = {
+                 "note": '[boot-time] (Overwatch 2): on (default): the system boot time is the current time minus the tick clock (the same clock as the shared data page and the performance counter). 0: as before.'},
+     "env.MADEIRA_PROC_LIST_SYSTEM": {"category": "Wine core (ntdll)", "title": 'Wine: show the Idle and System processes', "kind": "bool", "default": "1",
+                 "note": '[proc-list-system] (Overwatch 2): on (default): the process list includes Idle (pid 0) and System (pid 4), and opening process 4 says access denied. Needs MADEIRA_BOOT_TIME. 0: as before.'},
+-    "env.MADEIRA_EC_EXIT_PROBE": {"category": "Debugging / logs", "title": 'Overwatch 2: record what happens before it quits', "kind": "bool", "default": "1",
+-                "note": '[exit-probe] (Overwatch 2, log only): on (default): a 65536-block history for Overwatch.exe is kept and logged when the process ends, at the known crash addresses and at the first unrecoverable raise; the exit and message calls leading up to it are logged too. Needs MADEIRA_EC_CRASHMAILER_DUMP. 0: off.'},
++    "env.MADEIRA_EC_EXIT_PROBE": {"category": "Debugging / logs", "title": 'Overwatch 2: record what happens before it quits', "kind": "bool", "default": "0",
++                "note": '(game-only-probes) Off for every library game except Overwatch 2 / Battle.net, where Madeira leaves it on; a line here or in the game\'s own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [exit-probe] (Overwatch 2, log only): on (default): a 65536-block history for Overwatch.exe is kept and logged when the process ends, at the known crash addresses and at the first unrecoverable raise; the exit and message calls leading up to it are logged too. Needs MADEIRA_EC_CRASHMAILER_DUMP. 0: off.'},
+     "env.MADEIRA_EC_PFAF_INT3": {"category": "x86 emulation (FEX)", "title": 'FEX: alignment flag for int3 / invalid / single-step traps', "kind": "bool", "default": "1",
+                 "note": "[pfaf-int3] (Overwatch 2): on (default): the alignment flag reaches the program's handler for int3, invalid-instruction and single-step traps. Needs MADEIRA_EC_PFAF_KEEP. 0: as before."},
+     "env.MADEIRA_CFG_LOSSY_ENV": {"category": "Logs and reports", "title": "madeira.cfg: keep env lines when the file is not UTF-8", "kind": "bool", "default": "1",
+                 "note": "[cfg-lossy-env] on (default): if madeira.cfg has a byte that is not UTF-8 (for example a comment saved as Windows-1252), the file is read as Latin 1 so its env lines still reach the game. 0: as before (no env line is exported from such a file). From upstream Madeira PR 629 (spenstars1)."},
+     "env.MADEIRA_RING_FOLLOW_DEREF_OFF": {"category": "Debugging / logs", "title": "Black Ops III: skip the pointer dumps in ring-follow", "kind": "bool", "default": "0",
+                 "note": "[ring-follow] (diagnostic, log only): unset (default): with MADEIRA_RING_FOLLOW on, each snapshot also logs 96 bytes at what the registers and stack qwords point to (ring-follow-3). 1: skip those lines."},
+-    "env.MADEIRA_EC_PTR_ORIGIN": {"category": "Debugging / logs", "title": "Overwatch 2: where the bad pointer comes from", "kind": "bool", "default": "1",
+-                "note": "[ptr-origin] (Overwatch 2, log only): on (default, when MADEIRA_EC_EXIT_PROBE is on): keeps a ring of the last 16384 heap allocations and frees and, at the known crash address, logs where the read address sits (modules, region, heap blocks, stored copies). 0: off."},
++    "env.MADEIRA_EC_PTR_ORIGIN": {"category": "Debugging / logs", "title": "Overwatch 2: where the bad pointer comes from", "kind": "bool", "default": "0",
++                "note": "(game-only-probes) Off for every library game except Overwatch 2 / Battle.net, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [ptr-origin] (Overwatch 2, log only): on (default, when MADEIRA_EC_EXIT_PROBE is on): keeps a ring of the last 16384 heap allocations and frees and, at the known crash address, logs where the read address sits (modules, region, heap blocks, stored copies). 0: off."},
+     "env.MADEIRA_PC_HEADER_DYNTABLE": {"category": "Wine core (ntdll)", "title": "Wine: find images a program maps itself (C++ exceptions)", "kind": "bool", "default": "1",
+                 "note": "[pc-header-dyntable] (xcl titles): on (default): when an address is in no loaded module, RtlPcToFileHeader also looks at the function tables a program registered itself, and answers with that table's image when a PE image sits at its base and covers the address, so C++ exceptions thrown from such images are caught. JIT tables (no PE image) still give no answer, as on Windows. 0: as before."},
+     "env.MADEIRA_START_SCAN_BG": {"category": "App & front end", "title": "Dock start: scan the game folder in the background", "kind": "bool", "default": "1",
+                 "note": "[start-scan] (Left 4 Dead 2) on (default): before a Dock start, the walk of the game folder that sizes the executable window runs off the main thread and stops after 200000 entries or 3 seconds; each start step is logged with its time. 0: the old walk on the main thread, no limits."},
+     "env.MADEIRA_KK_DISK_CACHE": {"category": "Vulkan routes", "title": "KosmicKrisp: keep compiled shaders on disk", "kind": "bool", "default": "1",
+                 "note": "[kk-disk-cache] on (default): the KosmicKrisp Vulkan driver keeps the shaders it translates in Library/Caches (up to 4 GB), so a long first shader compile is not lost when the app closes and the next launch skips what was already done. Metal still builds its pipelines each run. 0: no disk cache, as before (MESA_SHADER_CACHE_DISABLE=true also works)."},
+-    "env.MADEIRA_TLS_PROBE": {"category": "Debugging / logs", "title": "Raft: log TLS slot clears and the TLS at a crash", "kind": "bool", "default": "1",
+-                "note": "[tls-probe] (Raft, log only): on (default): every TlsFree that clears a slot in other threads is logged with the threads whose slot held a value (first 256), and a fatal guest fault logs the faulting thread's non-zero TLS slots and a wider dump before its first two return addresses (first 4 faults). Nothing is changed. 0: off."},
++    "env.MADEIRA_TLS_PROBE": {"category": "Debugging / logs", "title": "Raft: log TLS slot clears and the TLS at a crash", "kind": "bool", "default": "0",
++                "note": "(game-only-probes) Off for every library game except Raft, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [tls-probe] (Raft, log only): on (default): every TlsFree that clears a slot in other threads is logged with the threads whose slot held a value (first 256), and a fatal guest fault logs the faulting thread's non-zero TLS slots and a wider dump before its first two return addresses (first 4 faults). Nothing is changed. 0: off."},
+     "env.MADEIRA_RING_FOLLOW_BIG_OFF": {"category": "Debugging / logs", "title": "Black Ops III: skip the big table dumps in ring-follow", "kind": "bool", "default": "0",
+                 "note": "[ring-follow] (diagnostic, log only, ring-follow-4-2): unset (default): with MADEIRA_RING_FOLLOW on, each run also logs 1 KB at rsi (the table the check reads) and 256 bytes at up to 8 new stack values that point into the exe image, each address once. 1: skip those lines (MADEIRA_RING_FOLLOW_DEREF_OFF = 1 skips them too)."},
+     "env.MADEIRA_TRACKPAD_CLICK_SYNC": {"category": "App & front end", "title": "Trackpad: press where the cursor is drawn", "kind": "bool", "default": "1",
+@@ -778,8 +780,8 @@ OVERLAY = {
+                 "note": "[search-stop] (diagnostic, log only, rev=ring-follow-5): unset (default): with MADEIRA_RING_FOLLOW on, the followed thread is polled while it searches the file and the search's begin/end are logged. 1: off, as in ring-follow-4-2."},
+     "env.MADEIRA_RING_FOLLOW_STOP_US": {"category": "Debugging / logs", "title": "Black Ops III: search-stop poll interval (us)", "kind": "int", "default": "1000",
+                 "note": "[search-stop] how often (microseconds, minimum 200) the search-stop probe polls the followed thread. Default 1000."},
+-    "env.MADEIRA_GDIP_PROBE": {"category": "Debugging / logs", "title": "GDI+: log drawing calls (Batman launcher)", "kind": "bool", "default": "1",
+-                "note": "[gdip-probe] (Batman: Arkham Asylum launcher, log only): on (default): the first 600 GDI+ create, text, fill, clear and GetDC/ReleaseDC calls of each program are logged with their inputs, result, target and pixel counts. Nothing is changed. 0: off."},
++    "env.MADEIRA_GDIP_PROBE": {"category": "Debugging / logs", "title": "GDI+: log drawing calls (Batman launcher)", "kind": "bool", "default": "0",
++                "note": "(game-only-probes) Off for every library game except Batman: Arkham Asylum, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [gdip-probe] (Batman: Arkham Asylum launcher, log only): on (default): the first 600 GDI+ create, text, fill, clear and GetDC/ReleaseDC calls of each program are logged with their inputs, result, target and pixel counts. Nothing is changed. 0: off."},
+     "env.MADEIRA_INSTALL_DRIVE_LINKS": {"category": "Steam & Dock", "title": "Dock: run install scripts of games on a drive", "kind": "bool", "default": "1",
+                 "note": "[dock-installers] on (default): a game in a Steam library on a connected drive (C:\\External\\<name>) has its install scripts read too, so its redistributables (VC++, PhysX) and registry values are set up before the first start, as Steam does. 0: only games inside drive_c, as before."},
+     "env.MADEIRA_INSTALL_ALL_LIBRARIES": {"category": "Steam & Dock", "title": "Dock: shared redistributables from every Steam library", "kind": "bool", "default": "1",
+@@ -806,8 +808,8 @@ OVERLAY = {
+                 "note": "[vcrt-arm64] on (default): only the arm64 leaf is volatile, so installers can write Runtimes\\X64 (Little Nightmares vc_redist error 1627). Only exactly 0 turns it off: parents volatile too, as in 0.2.100."},
+     "env.MADEIRA_ALIAS_TABLE_MAX": {"category": "FEX", "title": "Pool-alias table size", "kind": "int", "default": "1024",
+                 "note": "How many pool-alias entries FEX keeps (Fallout 4: the 256-entry table filled up). 1 to 1024; 256 is the old cap."},
+-    "env.MADEIRA_HALO_EXIT_RING": {"category": "FEX", "title": "Halo MCC: block ring dumped at exit (log only)", "kind": "bool", "default": "1",
+-                "note": "[halo-mcc-exit-ring-1] on (default): MCC-Win64-Shipping.exe keeps the last translated blocks and logs them at exit. 0: off."},
++    "env.MADEIRA_HALO_EXIT_RING": {"category": "FEX", "title": "Halo MCC: block ring dumped at exit (log only)", "kind": "bool", "default": "0",
++                "note": "(game-only-probes) Off for every library game except Halo MCC, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [halo-mcc-exit-ring-1] on (default): MCC-Win64-Shipping.exe keeps the last translated blocks and logs them at exit. 0: off."},
+     "env.MADEIRA_DOCK_INSTALL_DIR_WAIT": {"category": "Steam & Dock", "title": "Dock: wait for Steam's install folder before error 41", "kind": "bool", "default": "1",
+                 "note": "On (default): ask again every 500 ms for up to 10 s when Steam's install folder does not match yet, and log both paths. 0: as before."},
+     "env.MADEIRA_POOL_OCCUPANTS": {"category": "Memory", "title": "Log what fills the JIT pool window (log only)", "kind": "bool", "default": "1",

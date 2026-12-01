@@ -1,0 +1,178 @@
+diff --git a/app/Madeira/Library.swift b/app/Madeira/Library.swift
+index 33046191..a46cc79d 100644
+--- a/app/Madeira/Library.swift
++++ b/app/Madeira/Library.swift
+@@ -684,6 +684,9 @@ struct LibraryEntry: Codable, Identifiable {
+         guard startsSteamGameDirectly, let program = steamProgram, !program.isEmpty else { return relativePath }
+         return relativePath + "/" + program
+     }
++    /// (jit-pool-auto-launcher) The program a launch starts, for the launcher check; "" for a Steam game started
++    /// through Madeira Dock, where launchRelativePath is only the install folder (its name says nothing).
++    var jitPoolAutoProgram: String { steamAppID != nil && !startsSteamGameDirectly ? "" : launchRelativePath }
+     var launchWindowsPath: String { "C:\\" + launchRelativePath.replacingOccurrences(of: "/", with: "\\") }
+     /// "The game"'s working folder as a Windows path, or nil for the program's own folder.
+     var steamWorkingWindowsPath: String? {
+@@ -2064,7 +2067,7 @@ final class LibraryModel: ObservableObject {
+         if !poolAutoChecked, JITPoolMeter.current.exhausted > 0 {
+             poolAutoChecked = true
+             if let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }) {
+-                let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)
++                let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title, program: entry.jitPoolAutoProgram)
+                 if added { AutoTune.startTrial(rule: "jit-pool-auto", windowsPath: entry.windowsPath, title: entry.title) }   // (auto-fix)
+                 // Still on the starting screen: the game's program or a DLL found no room, so
+                 // the start has failed. Say so now with Close Madeira, instead of a screen that
+diff --git a/app/Madeira/LibraryBCD.swift b/app/Madeira/LibraryBCD.swift
+index 111d7ed6..3b101820 100644
+--- a/app/Madeira/LibraryBCD.swift
++++ b/app/Madeira/LibraryBCD.swift
+@@ -300,15 +300,32 @@ enum D3D9Identity {
+ enum JITPoolAuto {
+     static let lines: [(key: String, value: String)] = [("pool-split", "1"), ("env.MADEIRA_X64_IMAGE_NOCOPY", "1")]
+ 
+-    /// The lines `text` does not set yet.
+-    static func missing(_ text: String) -> [(key: String, value: String)] {
++    /// (jit-pool-auto-launcher) A launcher-type program: its name says "launcher", or it is
++    /// one of the launchers the recommended lists carry. NOCOPY is not written for it:
++    /// Cyberpunk's redprelauncher.exe faulted in 0.2.181 logs with pool-split + NOCOPY
++    /// (pending-prs/cyberpunk-strip-nocopy; the cause of that fault is not proven) and
++    /// reached the intro video with pool-split alone. pool-split is still added.
++    /// `env.MADEIRA_JIT_POOL_AUTO_LAUNCHER = 0` brings the old behaviour back (both lines for every game).
++    /// Not steam.exe or battle.net.exe: a Dock start of a Steam game runs steam.exe, and those games
++    /// (Slay the Spire 2, Satisfactory) are the ones NOCOPY was added for.
++    static let launcherPrograms: Set<String> = ["redprelauncher.exe", "playgtav.exe"]
++    static func programName(_ path: String) -> String {
++        (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
++    }
++    static func isLauncherProgram(_ path: String) -> Bool {
++        let name = programName(path)
++        return name.contains("launcher") || launcherPrograms.contains(name)
++    }
++
++    /// The lines `text` does not set yet. `launcher`: the game's program is launcher-type, so NOCOPY is left out.
++    static func missing(_ text: String, launcher: Bool = false) -> [(key: String, value: String)] {
+         let values = GameProfile.parse(text)
+-        return lines.filter { values[$0.key] == nil }
++        return lines.filter { values[$0.key] == nil && !(launcher && $0.key == "env.MADEIRA_X64_IMAGE_NOCOPY") }
+     }
+ 
+     /// `text` with the missing lines added, or nil when nothing is missing.
+-    static func added(to text: String) -> String? {
+-        let add = missing(text)
++    static func added(to text: String, launcher: Bool = false) -> String? {
++        let add = missing(text, launcher: launcher)
+         guard !add.isEmpty else { return nil }
+         var out = text
+         if !out.isEmpty, !out.hasSuffix("\n") { out += "\n" }
+@@ -318,7 +335,8 @@ enum JITPoolAuto {
+     }
+ 
+     /// Adds the missing lines to the game's config. Returns true when it changed it.
+-    static func apply(windowsPath: String, title: String) -> Bool {
++    /// `program`: what the entry starts (LibraryEntry.launchRelativePath), for the launcher check.
++    static func apply(windowsPath: String, title: String, program: String = "") -> Bool {
+         guard MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO") else {
+             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; automatic settings are off (MADEIRA_JIT_POOL_AUTO=0)")
+             return false
+@@ -329,15 +347,20 @@ enum JITPoolAuto {
+             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its lines were tried and taken out again, so they are not added back")
+             return false
+         }
++        let launcher = isLauncherProgram(program) && MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_LAUNCHER")
++        if launcher {
++            LogStore.shared.log("[jit-pool-auto] \(title): its program (\(programName(program))) is launcher-type; pool-split only, no NOCOPY (MADEIRA_JIT_POOL_AUTO_LAUNCHER=0 adds both)")
++        }
++        let already = launcher ? "its config already sets pool-split" : "its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY"
+         // (auto-lines-record) Write through Get Help's shared writer as auto-tune rule "jit-pool-auto", so the record
+         // knows these two lines are Madeira's (Reset to clean state and an AutoTune takeOut can take them out, and Get Help
+         // can see who added them). env.MADEIRA_JIT_POOL_AUTO_RECORD = 0: the old direct write below, no record.
+         if MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_RECORD") {
+-            let add = missing(GameProfile(windowsPath: windowsPath).text).map {
++            let add = missing(GameProfile(windowsPath: windowsPath).text, launcher: launcher).map {
+                 GetHelpCore.ConfigLine(key: $0.key, value: $0.value, plain: "")
+             }
+             guard !add.isEmpty else {
+-                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
++                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; \(already)")
+                 return false
+             }
+             if case .added = GetHelp.apply(add, windowsPath: windowsPath, title: title, source: .autoTune("jit-pool-auto")) {
+@@ -348,11 +371,11 @@ enum JITPoolAuto {
+         }
+         let file = GameProfile(windowsPath: windowsPath)
+         let text = file.text
+-        guard let out = added(to: text) else {
+-            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
++        guard let out = added(to: text, launcher: launcher) else {
++            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; \(already)")
+             return false
+         }
+-        let keys = missing(text).map(\.key).joined(separator: ", ")
++        let keys = missing(text, launcher: launcher).map(\.key).joined(separator: ", ")
+         file.text = out
+         guard file.text == out else {
+             LogStore.shared.log("[jit-pool-auto] \(title): could not write its config", level: .error)
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 1e66242a..8995a0a8 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -71,6 +71,8 @@ OVERLAY = {
+                 "note": "Default on. When a game stopped the same way twice and Madeira knows one fix, the Stopped box also offers Fix this game. 0: the box is as before."},
+     "env.MADEIRA_GAME_ONLY_PROBES": {"category": "Debugging / logs", "title": "Game-only log probes: other games get them off", "kind": "bool", "default": "1",
+                 "note": "(game-only-probes) on (default): before a library game starts, Madeira exports 0 for the log-only probes written for another game (Overwatch exit probe and heap ring, Batman GDI+ probe, Raft TLS probe, Halo exit ring). A store program or the Desktop, which cannot be told apart, keeps them on. 0: every game gets every probe, as in 0.2.181."},
++    "env.MADEIRA_JIT_POOL_AUTO_LAUNCHER": {"category": "Memory & JIT pool", "title": "Auto bigger pool: no NOCOPY for launcher programs", "kind": "bool", "default": "1",
++                "note": "(jit-pool-auto-launcher) on (default): when Madeira adds pool-split and env.MADEIRA_X64_IMAGE_NOCOPY to a game that ran out of JIT memory, a launcher-type program (name has \"launcher\", REDprelauncher, PlayGTAV, ...) gets pool-split only. 0: both lines for every game, as in 0.2.181."},
+     "env.MADEIRA_BULK_ACTIONS": {"category": "App & front end", "title": "All games: Reset All and Verify All", "kind": "bool", "default": "1",
+                 "note": "The Settings section that resets or verifies every game at once. 0 hides it (madeira.cfg only). Read when Settings opens."},
+     "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",
+diff --git a/tests/host/check-jit-pool-auto.py b/tests/host/check-jit-pool-auto.py
+index ef4cc107..88fb6737 100644
+--- a/tests/host/check-jit-pool-auto.py
++++ b/tests/host/check-jit-pool-auto.py
+@@ -40,7 +40,7 @@ check("poll checks once, when the pool ran out",
+ check("only a library entry, not the desktop",
+       re.search(r"let entry = activeEntry, entry\.desktop != true, entries\.contains\(where: \{ \$0\.id == entry\.id \}\)", poll) is not None)
+ check("the game's windowsPath (GameProfile's key) and title",
+-      "JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)" in poll and "poolAutoTitle = entry.title" in poll)
++      "JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title, program: entry.jitPoolAutoProgram)" in poll and "poolAutoTitle = entry.title" in poll)
+ begin = body(lib, "    func begin(_ entry: LibraryEntry, remember: Bool = true, dock: DockGame? = nil) {")
+ check("begin resets the check", "poolAutoChecked = false; poolAutoTitle = nil" in begin)
+ fin = body(lib, "    private func finish() {")
+@@ -87,6 +87,25 @@ check("pool-split = 0 stays 0", parse(added("pool-split = 0")) == {"pool-split":
+ check("both set: nothing to do", added("pool-split = 1\nenv.MADEIRA_X64_IMAGE_NOCOPY = 0\n") is None)
+ check("other lines kept", parse(added("env.FEX_MULTIBLOCK = 1"))["env.FEX_MULTIBLOCK"] == "1")
+ 
++# (jit-pool-auto-launcher) launcher-type programs get pool-split only; a Steam Dock start passes no program.
++check("launcher: names and switch in JITPoolAuto",
++      'static let launcherPrograms: Set<String> = ["redprelauncher.exe", "playgtav.exe"]' in bcd
++      and 'return name.contains("launcher") || launcherPrograms.contains(name)' in bcd
++      and 'isLauncherProgram(program) && MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_LAUNCHER")' in bcd
++      and '!(launcher && $0.key == "env.MADEIRA_X64_IMAGE_NOCOPY")' in bcd)
++check("launcher: a Steam game started through Dock passes no program (only its install folder is known)",
++      'var jitPoolAutoProgram: String { steamAppID != nil && !startsSteamGameDirectly ? "" : launchRelativePath }' in lib)
++def is_launcher(path):
++    name = re.split(r"[/\\]", path)[-1].lower()
++    return "launcher" in name or name in {"redprelauncher.exe", "playgtav.exe"}
++def missing_l(text, launcher):
++    v = parse(text)
++    return [k for k in ("pool-split", "env.MADEIRA_X64_IMAGE_NOCOPY") if k not in v and not (launcher and k == "env.MADEIRA_X64_IMAGE_NOCOPY")]
++check("launcher: REDprelauncher.exe gets pool-split only", missing_l("", is_launcher("Games/Cyberpunk 2077/REDprelauncher.exe")) == ["pool-split"])
++check("launcher: Games\\GTA\\PlayGTAV.exe is launcher-type", is_launcher("Games\\GTA\\PlayGTAV.exe"))
++check("launcher: steam.exe and an empty program are not", not is_launcher("Program Files (x86)/Steam/steam.exe") and not is_launcher(""))
++check("launcher: switch at 0 gives both lines", missing_l("", False) == ["pool-split", "env.MADEIRA_X64_IMAGE_NOCOPY"])
++
+ check("the catalog lists the switch, on by default, from LibraryBCD.swift",
+       re.search(r'key: "env\.MADEIRA_JIT_POOL_AUTO", [^\n]*kind: \.bool, defaultValue: "1"[^\n]*sources: \["app/Madeira/LibraryBCD\.swift"\]', cat) is not None
+       and '"env.MADEIRA_JIT_POOL_AUTO"' in gen)
+diff --git a/tests/host/check-jit-pool-notice-now.py b/tests/host/check-jit-pool-notice-now.py
+index 4ceeab42..3aa27253 100644
+--- a/tests/host/check-jit-pool-notice-now.py
++++ b/tests/host/check-jit-pool-notice-now.py
+@@ -32,7 +32,7 @@ def body(src, sig, end="\n    }\n"):
+ 
+ poll = body(lib, "    private func poll() {")
+ check("poll: apply first, then the notice only while the starting screen is up, behind the switch (183 auto-fix adds its startTrial line)",
+-      re.search(r"let added = JITPoolAuto\.apply\(windowsPath: entry\.windowsPath, title: entry\.title\)\s*\n(?:[^\n]*\n){3,4}\s*if startingScreen, MadeiraConfig\.flag\(\"MADEIRA_JIT_POOL_NOTICE_NOW\"\) \{", poll) is not None)
++      re.search(r"let added = JITPoolAuto\.apply\(windowsPath: entry\.windowsPath, title: entry\.title, program: entry\.jitPoolAutoProgram\)\s*\n(?:[^\n]*\n){3,4}\s*if startingScreen, MadeiraConfig\.flag\(\"MADEIRA_JIT_POOL_NOTICE_NOW\"\) \{", poll) is not None)
+ check("poll: the notice keeps the game and logs",
+       "poolRestartEntry = entry.id" in poll and "poolRestartNote = JITPoolAuto.startMessage(entry.title, added: added)" in poll
+       and "the starting screen says so now" in poll)
