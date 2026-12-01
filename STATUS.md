@@ -1,10 +1,9 @@
-# Laptop status, 2026-12-01T23:25Z (UTC)
+# Laptop status, 2026-12-01T23:47Z (UTC)
 
 Now: idle
 
 Finished since last update:
-- 185 step 15 arm64-library-entries
-- aarch64-windows graphics pieces answered (all 3 build)
+- 185 steps 16-17 pushed
 
 Left in the queue (0):
 
