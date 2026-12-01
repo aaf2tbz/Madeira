@@ -707,3 +707,5 @@ Files: fixes/game-only-probes/ and fixes/jit-pool-auto-launcher/ (README, REVIEW
 Files: fixes/reached-gameplay/. Adds an auto "reached gameplay" log line, a screenshot and launch-hook diagnostics. Off switch env.MADEIRA_REACHED_GAMEPLAY = 0. Not compiled or reviewed. Please compile on the 183/184 tree and do the second review; it joins 184 only if clean.
 
 ## 2026-12-01 kk-shape-probe renumbered 0011 -> 0034 (after your KK order, 0033 Playport pack): re-read fix/kk-shape-probe. It touches mtl_compiler.m beside mtl_new_library and mtl_new_render_pipeline: rebase context if the Playport pack touched those functions.
+## 2026-12-01T16:30Z UPDATE (184, do NOT build): pool-b-hold - use REV 2, not rev 1
+Memory pool thread: Dave the Diver 183 run 1 showed the early placeholder above a tag-1 region, so rev 1 held nothing there. Please use fixes/pool-b-hold/pool-b-hold-2.patch (refreshed copy + README, details at the end of the README) instead of pool-b-hold-1.patch. Same patch idea, default OFF (pool-b-hold = 1 to test). Needs: rebase onto 183, compile, host test, second review, all now on rev 2. Never together with pool-first.
