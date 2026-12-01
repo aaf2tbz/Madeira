@@ -32,6 +32,17 @@ func checkAppEntitlement(_ ent: String) -> Bool {
     return false
 }
 
+/// An entitlement whose value is a list of strings (such as
+/// com.apple.developer.networking.networkextension); empty when this app does not have it.
+func appEntitlementStrings(_ ent: String) -> [String] {
+    guard let task = _SecTaskCreateFromSelf(nil) else { return [] }
+    defer { Unmanaged<CFTypeRef>.fromOpaque(UnsafeRawPointer(task)).release() }
+    guard let value = _SecTaskCopyValueForEntitlement(task, ent as NSString, nil)?.takeRetainedValue() else {
+        return []
+    }
+    return (value as? [String]) ?? []
+}
+
 struct EntitlementStatus {
     let jitAllowed: Bool
     let increasedMemory: Bool
