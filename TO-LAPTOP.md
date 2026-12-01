@@ -664,3 +664,5 @@ Write: a log-only probe in the native Wine tree (virtual_ios.c / the loader, whe
 Upstream willfaust/Madeira#183 added ios_x64_iat_bind_live_data (ml1245), which binds an x64 importer's data imports from an ARM64EC module's pool copy; our 181 has it (non-NOCOPY runs log `[x64-data-imp] ml1245 importer ... bound`). The NOCOPY Cyberpunk launcher log (redprelauncher / PocoFoundation) has ZERO such lines. So the probe should ALSO log whether that bind runs for NOCOPY-mapped images (call site: NtProtectVirtualMemory IAT restore) and what it skips (the reason it returns early), in addition to the zero import slots. Same switch env.MADEIRA_NOCOPY_IMPORT_PROBE = 1, log-only. Details in games/pages/cyberpunk-2077.notes.md (project files; not on this branch).
 
 ## 2026-12-01 JOB (184 list): fix/pool-b-hold (fixes/pool-b-hold/CHECK.md): rebase to 183, build, second review, write a host test. Replaces the parked helper-tail-cap.
+
+## 2026-12-01 CANCEL: fix/pool-b-hold is WITHDRAWN (duplicates the memory pool thread pending-prs/pool-first). Do not build or review it. Pool work for 184 comes through pool-first.
