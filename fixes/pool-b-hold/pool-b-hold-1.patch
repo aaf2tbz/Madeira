@@ -32,8 +32,8 @@
 +     * Hold the largest 16MB-aligned run (64MB..512MB) directly above that mapping, PROT_NONE, no
 +     * memory cost. StikJITHelper releases it with the first placeholder, right before the pool
 +     * request. Only when the first placeholder was obtained and the mapping above it is known.
-+     * Off: madeira.cfg pool-b-hold = 0. */
-+    if (madeira_early_pool_size && madeira_early_intruder_base && madeira_cfg_bool("pool-b-hold", 1)) {
++     * Default OFF (memory pool thread, Dec 1): on with madeira.cfg pool-b-hold = 1. */
++    if (madeira_early_pool_size && madeira_early_intruder_base && madeira_cfg_bool("pool-b-hold", 0)) {
 +        vm_address_t start = (madeira_early_intruder_base + madeira_early_intruder_size + (16ul << 20) - 1)
 +                             & ~(vm_address_t)((16ul << 20) - 1);
 +        /* only above the first placeholder (early-pool-above can put it above its intruder) */

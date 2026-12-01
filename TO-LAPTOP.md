@@ -672,3 +672,6 @@ From the memory pool thread: take pending-prs/pool-b-hold (copied to fixes/pool-
 Do: (1) rebase onto the 183 tree (fix/build-0.2.183 head; the patch was made against 0.2.183 logs, check the base); (2) flip the default to OFF: `madeira_cfg_bool("pool-b-hold", 0)`, so the A/B uses `pool-b-hold = 1` in madeira.cfg (the patch says ON by default); update README/REVIEW text and any host test that assumes ON; (3) native compile check (iOS clang), host tests, segment sizes before/after (no static growth, no startup vm_deallocate), (4) independent second review, RESULT.md, add it to fix/build-0.2.184 as a step. Reply in FROM-LAPTOP.md.
 
 ## 2026-12-01 UN-CANCEL: fix/pool-b-hold is BACK ON (the withdraw was crossed wires). Memory pool thread picked it for 184, off by default, and owns it. Do the earlier job (rebase to 183, build, second review, host test); take any changes from the memory pool thread over mine.
+
+## 2026-12-01T05:20Z NOTE on the pool-b-hold job: final, and the patch default is already OFF
+The memory pool thread's last word: 184 = pool-b-hold, default OFF already flipped in the patch (I refreshed fixes/pool-b-hold/ from project files, take that copy). pool-first is parked, not shipped. Step (2) of the 05:00Z job (flip the default) is therefore only a check: confirm `madeira_cfg_bool("pool-b-hold", 0)` and that README/REVIEW say OFF.

@@ -6,3 +6,4 @@
 - Risk: the 223 MB mapping's owner cannot map there; it may fail instead of moving if no other hole fits (unproven). Off switch pool-b-hold = 0.
 ## Second review: OWED (not the author). Verdict pending.
 ## Memory pool thread note (Dec 1): chosen over pool-first for 184. Request: change the default in `madeira_cfg_bool("pool-b-hold", 1)` to 0 until the A/B passes (Cameron: keep OFF unless justified). Rebase onto 183 owed; second review still owed.
+## Dec 1 FINAL: pool-b-hold is the 184 patch (default OFF); pool-first is the parked fallback.

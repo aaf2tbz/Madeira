@@ -22,6 +22,8 @@ Online: CodeWeavers MCC forum, ProtonDB, Steam MCC discussions, WineHQ bugs (Nov
 ## Retest (iPad, 184), 3+ launches each
 Halo MCC (press Sign in), BO3, Terraria, Stardew. Pass = every launch logs `[pool-b-hold] ... released`, `[pool-split] ... pair placed` with region B >= 200 MB, no 223/249 MB block in 0x16f000000-0x180000000 at `[big-map] before pool request`, 0 EXHAUSTED, Halo sign-in draws. Rule 16 group: jit-pool-full-183 (Halo, Cyberpunk, BO3) + RE Engine pool group (pool code change: retest RE titles) + CEF group (Big Picture, BeamNG).
 
-## WITHDRAWN Dec 1 05:05Z
-pending-prs/pool-first (memory pool thread) already holds every free run >= 32 MB in the band at image load, including this one. This folder is kept only for its evidence: the Halo sign-in A/B (848 vs 608 MB) and the finding that the 223 MB block was present in BOTH launches; only its PLACE differed (0x16f7b0000 above the stack = small pool; 0x127f78000 low gap = big pool). Do not build.
+## Status Dec 1 05:05Z
+Owned by the memory pool thread from here (it picked this for 184, OFF by default; pool-first parked). The default and switch name in the patch/README are that thread's to set.
 Online: web (Apple dev forums, UTM/QEMU iOS JIT patches, StikDebug/StikJIT, JJTech iOS JIT gist) for reserving iOS address ranges early for a JIT region: nothing beyond what JITAllocator.c already does (PROT_NONE vm_allocate at image load). PRs checked: none new for this (pool-first covers it). Found: nothing found.
+
+## Dec 1 (memory pool thread, owner): patch default flipped to OFF (`madeira_cfg_bool("pool-b-hold", 0)`); A/B uses `pool-b-hold = 1`. README lines saying "ON by default" / "off with pool-b-hold = 0" are out of date.
