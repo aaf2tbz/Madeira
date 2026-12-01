@@ -124,10 +124,10 @@ index 9a97ffbd..b26bd065 100644
                  "note": "Opt-in, with pool-split on: when no pair of runs above the 0x140000000 executable window beats the single run, region A is a free run below the window and region B the largest run above it, with the window inside the pool's hole (WINE_IOS_JIT_HOLE; ntdll never hands out those offsets). Used only when A + B beats the single pool by 64 MB or more; with pool-mid the run between can become region M; pool-low does nothing in this layout. Resident Evil Requiem 182 model: 352 + 272 MB instead of 352 MB. Unproven on device. Off by default; read at launch, the game's own file wins."},
 diff --git a/tests/host/check-pool-b-hold.py b/tests/host/check-pool-b-hold.py
 new file mode 100644
-index 00000000..ae89e170
+index 00000000..1b02dc9a
 --- /dev/null
 +++ b/tests/host/check-pool-b-hold.py
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,129 @@
 +#!/usr/bin/env python3
 +"""[pool-b-hold] the image-load constructor (JITAllocator.c madeira_early_va_claim) holds the run above the
 +mapping the first placeholder ended at (the main thread's stack), below 0x180000000, for pool-split's region B;
@@ -211,6 +211,9 @@ index 00000000..ae89e170
 +    /* 1c. a small mapping between the stack and the run: skipped (one more region up) */
 +    reset(1); add(0x16ee7c000ul, 1ul << 20, 30); add(0x16f100000ul, 1ul << 20, 1); madeira_early_va_claim();
 +    EXPECT(madeira_early_poolb_base == 0x170000000ul && madeira_early_poolb_size == (256ul << 20), 17);
++    /* 1d. Dave the Diver 183: the placeholder ends at a tag-1 (malloc) region, not the stack: same hold */
++    reset(1); add(0x16ee7c000ul, 1ul << 20, 1); madeira_early_va_claim();
++    EXPECT(madeira_early_intruder_base == 0x16ee7c000ul && madeira_early_poolb_base == 0x16f000000ul && madeira_early_poolb_size == (272ul << 20) && madeira_early_poolb_state == 1, 18);
 +    /* 2. pool-b-hold = 0 explicitly */
 +    reset(0); add(0x16ee7c000ul, 1ul << 20, 30); madeira_early_va_claim();
 +    EXPECT(madeira_early_poolb_base == 0, 20);
