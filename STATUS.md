@@ -1,14 +1,12 @@
-# Laptop status, 2026-12-01T06:03Z (UTC)
+# Laptop status, 2026-12-01T06:17Z (UTC)
 
-Now: idle
+Now: waiting: OK to rerun 3 Swift typechecks
 
 Finished since last update:
-- raw-abs-delta review
-- kk-shape-probe 0034
-- steam-sdl3-x64 step 08
-- gta-chacha20 branch
-- BF2 facts
+- downloads-step1 check + review
+- 3 patches applied/ported/reviewed
 
-Left in the queue (0):
+Left in the queue (1):
+- typecheck game-only-probes, jit-pool-auto-launcher, reached-gameplay; then 184 steps 09-11
 
-Blocker: none
+Blocker: typecheck stopped (low memory); asking Cameron
