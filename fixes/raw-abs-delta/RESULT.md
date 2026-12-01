@@ -24,3 +24,6 @@
 | 6 | note | cursorState is read from the last cursor poll; it is fine for a press. |
 
 Not device-tested. Retest: Batman (the tap on CLICK TO START should advance), plus one raw-mouse 3D game with a touch-pad tap to confirm no camera jump (needed if the default stays ON).
+
+## 2026-12-01T22:26Z in 184 as step 12 (default OFF)
+Must-fix done: default OFF, only exactly 1 turns it on; comment reworded (finding 2); doc comment order fixed (5). Catalog entry default 0. Typecheck with 02-14: 0 new errors. Batman needs env.MADEIRA_RAW_ABS_DELTA = 1 in its config.
