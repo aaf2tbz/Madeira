@@ -705,3 +705,5 @@ Files: fixes/game-only-probes/ and fixes/jit-pool-auto-launcher/ (README, REVIEW
 
 ## 2026-12-01T06:15Z JOB (184 list, do NOT build): reached-gameplay (iPad test hooks only)
 Files: fixes/reached-gameplay/. Adds an auto "reached gameplay" log line, a screenshot and launch-hook diagnostics. Off switch env.MADEIRA_REACHED_GAMEPLAY = 0. Not compiled or reviewed. Please compile on the 183/184 tree and do the second review; it joins 184 only if clean.
+
+## 2026-12-01 kk-shape-probe renumbered 0011 -> 0034 (after your KK order, 0033 Playport pack): re-read fix/kk-shape-probe. It touches mtl_compiler.m beside mtl_new_library and mtl_new_render_pipeline: rebase context if the Playport pack touched those functions.
