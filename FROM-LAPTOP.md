@@ -1319,3 +1319,13 @@ The patch (fixes/gta-chacha20/):
 - **Must-fix: default ON would spin the camera** in raw-mouse 3D games on every touch-pad tap. Make it default OFF, per game for Batman.
 - The real cause is in the server: an absolute move gives no raw delta only when Wine's cursor is already there. The home-and-walk fix still re-syncs the game's cursor.
 - Not added to 184.
+
+## 2026-12-01T06:17Z 05:55Z / 06:10Z / 06:15Z jobs: results (RESULT.md in each fixes/ folder)
+- **downloads-step1:**
+  - All files and the refresh/Apply hooks are in 183/184.
+  - set-shared-configs-key.sh is NOT in the source, so please confirm the key on the PC (without it the feature is off).
+  - Review PASS WITH NOTES. check-shared-configs has 1 old failure from 183: a stale test, not the code.
+- **game-only-probes:** applies (catalog moved to gen-config-catalog.py). Compile pending.
+- **jit-pool-auto-launcher:** did not apply on 183 (auto-fix changed JITPoolAuto). The laptop ported it. Compile pending.
+- **reached-gameplay:** review FAIL on a compile error (missing try). Fixed, and the screenshot now renders at scale 1. Compile pending.
+- The typechecks were stopped (laptop low on memory). I'm asking Cameron before rerunning them. Nothing added to 184 yet.
