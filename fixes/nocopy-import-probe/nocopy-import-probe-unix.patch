@@ -1,0 +1,202 @@
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 817fdae1..c1b42114 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -7218,16 +7218,58 @@ static int ios_img_off_is_exec( const void *img, size_t img_size, size_t off )
+  * the importer's IAT directory is touched, and only slots whose target is a
+  * non-executable section of an ARM64EC/ARM64 module. x64 targets keep PE
+  * addresses: FEX runs their code at PE VAs, so their PE copy is the live one. */
++/* [nocopy-imports] (env MADEIRA_NOCOPY_IMPORT_PROBE = 1, log only; the PE side is in loader.c).
++ * The Cyberpunk launcher's NOCOPY log has no ml1245 line at all: a NOCOPY image gets no pool copy,
++ * so it has no ios_jit_mappings entry and ios_x64_iat_bind_live_data returned at its first test,
++ * silently. With the probe on, the bind says why it returns, and for an importer that is not in
++ * the pool table it finds the image by its headers and walks the IAT as a DRY RUN: every slot it
++ * WOULD bind is logged ("WOULD-BIND"), nothing is written, so the result is unchanged. */
++static int ios_ncp_probe_on( void )
++{
++    static int cached = -1;
++    if (cached < 0)
++    {
++        const char *s = getenv( "MADEIRA_NOCOPY_IMPORT_PROBE" );
++        cached = (s && s[0] == '1' && !s[1]) ? 1 : 0;
++    }
++    return cached;
++}
++
++/* The PE image that holds [rs, re), by its headers: at most 64MB below rs, 16KB steps. Probe only. */
++static uintptr_t ios_ncp_find_image( uintptr_t rs, uintptr_t re, size_t *img_size )
++{
++    uintptr_t b = rs & ~(uintptr_t)0x3fff, stop = b > (64ul << 20) ? b - (64ul << 20) : 0;
++    for (;; b -= 0x4000)
++    {
++        unsigned short mz = 0;
++        unsigned int lfanew = 0;
++        IMAGE_NT_HEADERS64 nt;
++        if (ios_safe_read( b, &mz, 2 ) && mz == IMAGE_DOS_SIGNATURE
++            && ios_safe_read( b + offsetof( IMAGE_DOS_HEADER, e_lfanew ), &lfanew, 4 ) && lfanew < 0x1000
++            && ios_safe_read( b + lfanew, &nt, sizeof(nt) ) && nt.Signature == IMAGE_NT_SIGNATURE
++            && nt.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC
++            && re <= b + nt.OptionalHeader.SizeOfImage)
++        {
++            *img_size = nt.OptionalHeader.SizeOfImage;
++            return b;
++        }
++        if (b <= stop || b < 0x4000) return 0;
++    }
++}
++
+ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+ {
+-    static int said, calls;
++    static int said, calls, ncp_said, ncp_in;
+     uintptr_t rs = (uintptr_t)base, re = rs + size, pe, lo, hi, page = 0;
++    size_t pe_size;
+     IMAGE_NT_HEADERS64 nt;
+     IMAGE_DATA_DIRECTORY dir;
+     unsigned int lfanew = 0;
+     void *owner;
+     uint64_t *p;
+     int i, imp = -1, page_rd = 0, page_ok = 0, scanned = 0, bound = 0, unreadable = 0;
++    int dry = 0, probe = ios_ncp_probe_on(), n_nomod = 0, n_x64 = 0, n_exec = 0, n_same = 0;
++    const char *why = NULL;
+ 
+     for (i = 0; i < ios_jit_mapping_count; i++)
+     {
+@@ -7235,21 +7277,61 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+         if (b && rs >= b && re <= b + ios_jit_mappings[i].size) { imp = i; break; }
+     }
+     /* ml1245: a pure x64 importer only; an EC module reads its pool-side IAT */
+-    if (imp < 0 || ios_jit_mapping_machine( imp ) != 0x8664 || ios_jit_mapping_is_hybrid( imp )) return;
++    if (imp >= 0 && (ios_jit_mapping_machine( imp ) != 0x8664 || ios_jit_mapping_is_hybrid( imp ))) return;
++    if (imp < 0)
++    {
++        /* [nocopy-imports]: not in the pool table (a NOCOPY image, or not an image at all) */
++        static uintptr_t seen_base[4]; static size_t seen_size[4]; static int seen_n;
++        int k;
++        if (!probe || ncp_said >= 64) return;       /* the log cap also ends the header scans */
++        pe = 0;
++        for (k = 0; k < seen_n && k < 4; k++)
++            if (rs >= seen_base[k] && re <= seen_base[k] + seen_size[k]) { pe = seen_base[k]; pe_size = seen_size[k]; break; }
++        if (!pe)
++        {
++            /* the scan budget: misses are not cached, so at most 512 header scans per process */
++            static int scans;
++            if (scans >= 512) return;
++            scans++;
++            pe = ios_ncp_find_image( rs, re, &pe_size );
++            if (!pe) return;                        /* not inside a PE image: an ordinary protect */
++            seen_base[seen_n % 4] = pe; seen_size[seen_n % 4] = pe_size; seen_n++;
++        }
++        dry = 1;
++    }
++    else
++    {
++        pe = (uintptr_t)ios_jit_mappings[imp].pe_base;
++        pe_size = ios_jit_mappings[imp].size;
++    }
+ 
+     /* The importer's headers are read fault-safe too, like its IAT pages below:
+      * this runs on every protection change inside an x64 image, and a packer or
+      * DRM stub may have made its own header page PAGE_NOACCESS. */
+-    pe = (uintptr_t)ios_jit_mappings[imp].pe_base;
+     if (!ios_safe_read( pe + offsetof( IMAGE_DOS_HEADER, e_lfanew ), &lfanew, sizeof(lfanew) )
+-        || (size_t)lfanew + sizeof(nt) > ios_jit_mappings[imp].size
+-        || !ios_safe_read( pe + lfanew, &nt, sizeof(nt) )) return;
+-    if (nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+-        nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IAT) return;
+-    dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT];
+-    lo = pe + dir.VirtualAddress > rs ? pe + dir.VirtualAddress : rs;
+-    hi = pe + dir.VirtualAddress + dir.Size < re ? pe + dir.VirtualAddress + dir.Size : re;
+-    if (!dir.Size || lo >= hi) return;
++        || (size_t)lfanew + sizeof(nt) > pe_size
++        || !ios_safe_read( pe + lfanew, &nt, sizeof(nt) )) why = "headers unreadable";
++    else if (nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
++             nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IAT) why = "not PE32+ or no IAT directory";
++    else if (dry && nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) why = "not AMD64";
++    if (!why)
++    {
++        dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT];
++        lo = pe + dir.VirtualAddress > rs ? pe + dir.VirtualAddress : rs;
++        hi = pe + dir.VirtualAddress + dir.Size < re ? pe + dir.VirtualAddress + dir.Size : re;
++        if (!dir.Size || lo >= hi) why = "the protect range does not touch the IAT";
++    }
++    if (why)
++    {
++        /* only for images outside the pool table: the in-table returns are the normal path */
++        if (probe && dry && ncp_said < 64 && strcmp( why, "the protect range does not touch the IAT" ))
++        {
++            ncp_said++;
++            dprintf( 2, "[nocopy-imports] ml1245 importer pe=%p (not in the pool table) range %p+%#lx: skipped, %s\n",
++                     (void *)pe, (void *)rs, (unsigned long)size, why );
++        }
++        return;
++    }
+ 
+     owner = ios_jit_current_peb();
+     for (p = (uint64_t *)((lo + 7) & ~(uintptr_t)7); (uintptr_t)(p + 1) <= hi; p++)
+@@ -7285,16 +7367,34 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+             uintptr_t b = (uintptr_t)ios_jit_mappings[t].pe_base;
+             if (b && val >= b && val < b + ios_jit_mappings[t].size) break;
+         }
+-        if (t == ios_jit_mapping_count) continue;
++        if (t == ios_jit_mapping_count) { n_nomod++; continue; }
+         /* ml1245: only targets that run from the pool. ml1244 tested the machine
+          * word for 0xA641/0xAA64 here, which no EC DLL carries (they read 0x8664),
+          * so on device it never bound a single slot. */
+-        if (!ios_jit_mapping_is_hybrid( t )) continue;
++        if (!ios_jit_mapping_is_hybrid( t )) { n_x64++; continue; }
+         if (ios_img_off_is_exec( ios_jit_mappings[t].pe_base, ios_jit_mappings[t].size,
+-                                 val - (uintptr_t)ios_jit_mappings[t].pe_base )) continue;
++                                 val - (uintptr_t)ios_jit_mappings[t].pe_base )) { n_exec++; continue; }
+         nv = ios_jit_translate_addr_for_owner( (void *)(uintptr_t)val, owner );
+-        if ((uint64_t)(uintptr_t)nv == val) continue;
++        if ((uint64_t)(uintptr_t)nv == val) { n_same++; continue; }
+ 
++        if (dry)
++        {
++            /* [nocopy-imports] dry run: what ml1245 would bind here; nothing is written */
++            if (ncp_said < 64)
++            {
++                uint64_t pe_val = 0xbad0bad0, pool_val = 0xbad0bad0;
++                ncp_said++;
++                ios_safe_read( val & ~(uint64_t)7, &pe_val, 8 );
++                ios_safe_read( (uintptr_t)nv & ~(uintptr_t)7, &pool_val, 8 );
++                dprintf( 2, "[nocopy-imports] ml1245 WOULD-BIND importer pe=%p slotRVA=%#lx: %#llx -> %p (data export of pe=%p+%#llx; "
++                            "PE copy holds %#llx, pool copy holds %#llx)\n", (void *)pe, (unsigned long)((uintptr_t)p - pe),
++                         (unsigned long long)val, nv, ios_jit_mappings[t].pe_base,
++                         (unsigned long long)(val - (uintptr_t)ios_jit_mappings[t].pe_base),
++                         (unsigned long long)pe_val, (unsigned long long)pool_val );
++            }
++            bound++;
++            continue;
++        }
+         if (said < 24)
+         {
+             said++;
+@@ -7305,6 +7405,26 @@ static void ios_x64_iat_bind_live_data( char *base, size_t size )
+         if (page_ok) { *p = (uint64_t)(uintptr_t)nv; bound++; }
+     }
+ 
++    if (dry)
++    {
++        if (ncp_said < 64)
++        {
++            ncp_said++;
++            dprintf( 2, "[nocopy-imports] ml1245 importer pe=%p (NOT in the pool table: ml1245 returns here without binding) IAT window %p+%#lx: "
++                        "%d slot(s), %d would bind; skipped: %d no-module, %d x64 target, %d exec section, %d same address%s\n",
++                     (void *)pe, (void *)lo, (unsigned long)(hi - lo), scanned, bound, n_nomod, n_x64, n_exec, n_same,
++                     unreadable ? ", unreadable IAT page(s)" : "" );
++        }
++        return;
++    }
++    if (probe && ncp_in < 16)
++    {
++        ncp_in++;
++        dprintf( 2, "[nocopy-imports] ml1245 importer pe=%p IAT window %p+%#lx: %d slot(s), %d bound; skipped: %d no-module, "
++                    "%d x64 target, %d exec section, %d same address\n", (void *)pe, (void *)lo, (unsigned long)(hi - lo),
++                 scanned, bound, n_nomod, n_x64, n_exec, n_same );
++    }
++
+     /* One line per x64 IAT window for the first few calls, then only windows
+      * that bound something: a silent log must mean "never reached", not "maybe". */
+     if (++calls <= 6 || (bound && calls <= 400))

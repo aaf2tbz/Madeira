@@ -15,3 +15,15 @@ The laptop wrote it. A separate reviewer did a read-only pass, and the laptop fi
 **Compile:** llvm-mingw syntax compile of loader.c for arm64ec, x86_64 and i686: 0 errors, warning set identical to the base (2 / 1 / 1).
 
 **Verdict:** PASS WITH NOTES (log only, off by default).
+
+## Part 2 (unix, ml1245 dry run), Dec 1: independent review, read-only
+| # | finding | done |
+|---|---|---|
+| 1 | With the probe on, every protect on non-image memory scanned up to 4096 pages; misses were not cached and print nothing, so the 64-line cap never stopped it (timing change while probing). | **Fixed**: at most 512 header scans per process. |
+| 2 | Off = same behaviour: every return and the binding loop unchanged except counters; the dry run never writes. | OK |
+| 3 | Statics written by several threads without a lock: a log line can be wrong or the cap slightly exceeded; reads only, no crash. | Noted |
+| 4 | The slot read `val = *p` is the existing code (after the region check); the dry run now also does it for NOCOPY images. | Noted (page readability checked first, as before) |
+| 5 | A protect inside a pool copy's range can find the copy's own MZ and log a dry run for it. | Noted, log only |
+| - | Scan termination, lock order (runs before virtual_mutex, like ml1245), format strings, static size | OK |
+
+**Verdict (part 2): PASS WITH NOTES** (log only, off by default).

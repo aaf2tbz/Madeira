@@ -1,4 +1,4 @@
-# nocopy-import-probe (184 list, log only, written by the laptop Dec 1)
+# nocopy-import-probe (184 list, log only, written by the laptop Dec 1; unix part added Dec 1 for the 04:45Z addendum)
 
 **Off by default.** `env.MADEIRA_NOCOPY_IMPORT_PROBE = 1` turns it on (game config or madeira.cfg). It changes no behaviour.
 
@@ -37,12 +37,27 @@ Cyberpunk's launcher runs with MADEIRA_X64_IMAGE_NOCOPY and crashes at PocoFound
 - **No line for PocoFoundation, but the summary shows data=N:** the value was non-zero at attach time and was zeroed later. Then the next probe is a write-watch on that slot.
 - **ZERO / UNRESOLVED:** an import-binding defect. [iat-life] should show it too.
 
+## Part 2 (04:45Z addendum): does ml1245 run for NOCOPY images? (nocopy-import-probe-unix.patch)
+- **File:** build/ntdll-unix/virtual_ios.c, `ios_x64_iat_bind_live_data` (ml1245; called from NtProtectVirtualMemory, the loader's IAT restore). Same switch: env.MADEIRA_NOCOPY_IMPORT_PROBE = 1.
+- **Why there are 0 ml1245 lines in the NOCOPY log (from the code):** the bind first looks the importer up in `ios_jit_mappings` (the pool-copy table) and returns at once when it is not there. A NOCOPY image ([x64-image], VPROT_X64DATA) gets no pool copy, so it has no entry, and the bind returns silently before any log line. So PocoFoundation's data imports from an ARM64EC module are never pointed at the module's live pool copy. If MSVCP140 is Wine's ARM64EC builtin, its DllMain writes its pool copy and the PE copy PocoFoundation reads stays 0: that fits the crash (read of 0x4 with rcx = MSVCP140+0xf5100). **The probe confirms or rules this out.**
+- **What it logs (probe on only; nothing is written, behaviour unchanged):**
+  - For a protect inside a PE image that is not in the pool table: it finds the image by its headers (MZ/PE scan, at most 64 MB down, fault-safe reads, a cache of 4 images, at most 512 scans per process) and walks the IAT exactly as ml1245 would, as a dry run:
+```
+[nocopy-imports] ml1245 WOULD-BIND importer pe=0x... slotRVA=0x...: 0x<PE addr> -> 0x<pool addr> (data export of pe=0x...+0xf5100; PE copy holds 0x0, pool copy holds 0x...)
+[nocopy-imports] ml1245 importer pe=0x... (NOT in the pool table: ml1245 returns here without binding) IAT window 0x...+0x...: N slot(s), M would bind; skipped: a no-module, b x64 target, c exec section, d same address
+```
+  - When it returns early for such an image: `[nocopy-imports] ml1245 importer pe=... (not in the pool table) range ...: skipped, <why>`.
+  - For images in the pool table (non-NOCOPY run), the first 16 IAT windows: `[nocopy-imports] ml1245 importer pe=... IAT window ...: N slot(s), M bound; skipped: ...`.
+- **Reading it:** a WOULD-BIND line for PocoFoundation with `pe=<MSVCP140>+0xf5100`, `PE copy holds 0x0` and a non-zero pool copy = the cause is found: ml1245 must also run for NOCOPY importers (a fix, next step; this is log only). `x64 target` counts instead = MSVCP140 is an x64 (game) copy, and ml1245 is not the answer.
+- Caps: 64 lines for not-in-table images, 16 for in-table windows.
+
 ## Sizes
 - Static data: four `int` in the arm64ec ntdll (16 B .bss). No arrays: the ordinal text buffer is on the stack.
-- No unix-side change, no vm_deallocate.
+- Unix side (part 2): five static ints and a 4-entry cache (about 84 B in ntdll-unix), no arrays in the PE ntdll; no vm_deallocate.
 - Cost when off: one cached compare per DLL attach.
 
 ## Checks
 - llvm-mingw syntax compile (pe.sh) of loader.c for arm64ec, x86_64 and i686: 0 errors. The warning set is identical to the base on arm64ec.
 - The patch is against 0.2.183 + the 184 steps (fix/build-0.2.184). loader.c is untouched by 184's steps, so it also applies on 183.
-- **Rebuild:** Wine PE ntdll (ARM64EC).
+- **Rebuild:** Wine PE ntdll (ARM64EC) for part 1, ntdll-unix for part 2.
+- Part 2 compile: iOS clang syntax compile of virtual_ios.c: 0 errors, warning set identical to the base. It applies with --fuzz=0 on 183 (36/37-step) and on the 184 steps.
