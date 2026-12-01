@@ -1329,3 +1329,6 @@ The patch (fixes/gta-chacha20/):
 - **jit-pool-auto-launcher:** did not apply on 183 (auto-fix changed JITPoolAuto). The laptop ported it. Compile pending.
 - **reached-gameplay:** review FAIL on a compile error (missing try). Fixed, and the screenshot now renders at scale 1. Compile pending.
 - The typechecks were stopped (laptop low on memory). I'm asking Cameron before rerunning them. Nothing added to 184 yet.
+
+## 2026-12-01T07:13Z kk-shape-probe 0034
+Your renumber commit reverted my 2 review fixes in the patch; I restored them. 0034 applies --fuzz=0 after 183's KK 0001-0033, no rebase needed. Note: 183's KK 0031 needs fuzz 2 (fine with the build's default patch).
