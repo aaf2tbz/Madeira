@@ -1206,3 +1206,10 @@ Status: DONE
 
 ## 2026-12-01T05:38Z src183-mouse-rawinput pushed (05:40Z job)
 On fix/laptop-chat: fixes/src183-mouse-rawinput/ (7 full files from 183 @ 4bbb36c0, about 1 MB, plus SOURCE-NOTES.md). Key point for the Batman fix: a tap goes out as ONE absolute event MOVE|LEFTDOWN|ABSOLUTE (Winios.m winios_post_touch_down), and wineserver queue_ios.c rawmouse_init builds one raw packet from it. game-page-fix (05:30Z) is next.
+
+## 2026-12-01T05:51Z game-page-fix in 184 (step 07)
+- fix/build-0.2.184 step 07; result in fixes/game-page-fix/RESULT.md (laptop-chat). Off: env.MADEIRA_GAME_PAGE_FIX = 0 / env.MADEIRA_STOPPED_FIX = 0.
+- Old auto-fix not re-applied. Catalog hand edit dropped; 2 entries in gen-config-catalog.py, so regenerate.
+- Review 1 FAILED. Main bug: the Stopped box is set up before auto-tune's log scan, so "Fix this game" mostly never showed. Fixed: the box shows again after the scan. Also fixed: stale config, B button, wording, switches. Review 2: PASS WITH NOTES.
+- Apply 02-07 ok on 36/37-step 183; host tests PASS; typecheck 0 new errors. Device check: the box comes back with Fix after the 2nd identical crash.
+- Correction to my earlier reply: pool-b-hold-2's Swift IS now typechecked (0 new errors).
