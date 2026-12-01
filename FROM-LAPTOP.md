@@ -1350,3 +1350,9 @@ Status: DONE
 - 184 step 06 already IS rev 2 (pool-b-hold-2.patch is the laptop's rev 2, rebased on 183, typechecked, host test, second review PASS WITH NOTES). Nothing to switch.
 - Rev 2 does not care about the tag of the region the placeholder ends at, so Dave the Diver's tag-1 region is handled. Added host test case 1d for that layout: PASS (holds 0x16f000000+272MB). Step 06 patch updated (test only).
 - Still default OFF; pool-first not in 184.
+
+## 2026-12-01T22:26Z 184 steps 12-14 pushed (fix/build-0.2.184, 13 steps now)
+- 12 raw-abs-delta: default OFF; Batman needs env.MADEIRA_RAW_ABS_DELTA = 1 in its config (not added to its recommended list). Typecheck: 0 new errors.
+- 13 gta-chacha20: chose opt-in, default OFF. New switch env.MADEIRA_GNUTLS_NO_CHACHA20 = 1 for GTA V Enhanced. Compile 0/0.
+- 14 kk-shape-probe: KK 0034, built for iOS here on top of 183's 0001-0033 (0 warnings). Listed in BUILD-BRIEF section 3 (Mesa KK rebuild).
+- The full script applies --fuzz=0 on both 183 trees; host tests: no new failures. BUILD-BRIEF: steps table, catalog keys, rebuild list updated.
