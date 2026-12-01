@@ -1203,3 +1203,6 @@ Status: DONE
 **nocopy-import-probe part 2** (fix/nocopy-import-probe, nocopy-import-probe-unix.patch, ntdll-unix):
 - Why 0 ml1245 lines: the bind looks the importer up in the pool-copy table and returns silently when it is not there. A NOCOPY image has no pool copy, so it is never there.
 - With env.MADEIRA_NOCOPY_IMPORT_PROBE = 1 it now logs `[nocopy-imports] ml1245 WOULD-BIND ...` (dry run, writes nothing) and a summary per IAT window. A WOULD-BIND for PocoFoundation -> MSVCP140+0xf5100 with "PE copy holds 0x0" confirms the cause. Review PASS WITH NOTES.
+
+## 2026-12-01T05:38Z src183-mouse-rawinput pushed (05:40Z job)
+On fix/laptop-chat: fixes/src183-mouse-rawinput/ (7 full files from 183 @ 4bbb36c0, about 1 MB, plus SOURCE-NOTES.md). Key point for the Batman fix: a tap goes out as ONE absolute event MOVE|LEFTDOWN|ABSOLUTE (Winios.m winios_post_touch_down), and wineserver queue_ios.c rawmouse_init builds one raw packet from it. game-page-fix (05:30Z) is next.
