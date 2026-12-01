@@ -1,5 +1,5 @@
---- a/src/kosmickrisp/bridge/mtl_compiler.m
-+++ b/src/kosmickrisp/bridge/mtl_compiler.m
+--- a/src/kosmickrisp/bridge/mtl_compiler.m	2026-11-30 22:57:27.190054103 -0700
++++ b/src/kosmickrisp/bridge/mtl_compiler.m	2026-11-30 22:57:27.192124634 -0700
 @@ -15,6 +15,8 @@
  #import <Metal/Metal.h>
  
@@ -9,10 +9,20 @@
  #include <pthread.h>
  #include <stdatomic.h>
  #include <stdio.h>
-@@ -384,6 +386,172 @@
+@@ -384,6 +386,183 @@
     }
  }
  
++/* One host port for the probe's life: mach_host_self() adds a send-right reference on every call. */
++static mach_port_t
++kk_shape_host(void)
++{
++   static mach_port_t host = MACH_PORT_NULL;
++   if (host == MACH_PORT_NULL)
++      host = mach_host_self();
++   return host;
++}
++
 +/* ---------------------------------------------------------------------------
 + * Madeira: shader-size / compile-time probe (opt-in, diagnostic only).
 + * ON: env.MADEIRA_KK_SHAPE_PROBE = 1 (default OFF, anything else = off).
@@ -96,7 +106,7 @@
 +   host_cpu_load_info_data_t li;
 +   mach_msg_type_number_t cnt = HOST_CPU_LOAD_INFO_COUNT;
 +   uint64_t busy = 0, all = 0;
-+   if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO,
++   if (host_statistics(kk_shape_host(), HOST_CPU_LOAD_INFO,
 +                       (host_info_t)&li, &cnt) == KERN_SUCCESS) {
 +      all = (uint64_t)li.cpu_ticks[CPU_STATE_USER] +
 +            li.cpu_ticks[CPU_STATE_SYSTEM] + li.cpu_ticks[CPU_STATE_IDLE] +
@@ -132,12 +142,13 @@
 +}
 +
 +static void
-+kk_shape_note_pipe(MTL4RenderPipelineDescriptor *desc, uint64_t t0)
++kk_shape_note_pipe(MTL4RenderPipelineDescriptor *desc, uint64_t t0, uint64_t t1)
 +{
 +   if (!kk_shape_on() || desc == nil)
 +      return;
 +   uint64_t now = kk_arch_now();
-+   uint64_t ns = now - t0;
++   /* t1: taken right after the compile, before kk_arch_note (an archive flush there is not compile time) */
++   uint64_t ns = t1 - t0;
 +   uint32_t vs = kk_shape_fn_bytes(desc.vertexFunctionDescriptor);
 +   uint32_t fs = kk_shape_fn_bytes(desc.fragmentFunctionDescriptor);
 +   uint64_t total = (uint64_t)vs + fs;
@@ -166,7 +177,7 @@
 +      kk_shape_prev_wall_ns = now;
 +      host_cpu_load_info_data_t l0;
 +      mach_msg_type_number_t c0 = HOST_CPU_LOAD_INFO_COUNT;
-+      if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&l0, &c0) == KERN_SUCCESS) {
++      if (host_statistics(kk_shape_host(), HOST_CPU_LOAD_INFO, (host_info_t)&l0, &c0) == KERN_SUCCESS) {
 +         kk_shape_prev_all = (uint64_t)l0.cpu_ticks[CPU_STATE_USER] + l0.cpu_ticks[CPU_STATE_SYSTEM] +
 +                             l0.cpu_ticks[CPU_STATE_IDLE] + l0.cpu_ticks[CPU_STATE_NICE];
 +         kk_shape_prev_busy = kk_shape_prev_all - l0.cpu_ticks[CPU_STATE_IDLE];
@@ -182,7 +193,7 @@
  /* Library */
  mtl_library *
  mtl_new_library(mtl_compiler *compiler, const char *src,
-@@ -408,6 +576,7 @@
+@@ -408,6 +587,7 @@
        uint64_t arch_t0 = kk_arch_now();
        id<MTLLibrary> lib = [comp newLibraryWithDescriptor:desc error:&error];
        kk_arch_note(true, arch_t0);
@@ -190,12 +201,14 @@
  
        if (lib == nil) {
           fprintf(stderr, "Failed to create MTLLibrary: %s\n", [error.localizedDescription UTF8String]);
-@@ -553,6 +722,8 @@
+@@ -552,7 +732,10 @@
+       id<MTLRenderPipelineState> pipeline = [comp newRenderPipelineStateWithDescriptor:desc
                                                                     compilerTaskOptions:kk_arch_options()
                                                                                   error:&error];
++      uint64_t shape_t1 = kk_arch_now();
        kk_arch_note(false, arch_t0);
 +      if (pipeline != nil)
-+         kk_shape_note_pipe(desc, arch_t0);
++         kk_shape_note_pipe(desc, arch_t0, shape_t1);
  
        if (pipeline == nil) {
           fprintf(stderr, "Failed to create MTLRenderPipelineState: %s\n", [error.localizedDescription UTF8String]);
