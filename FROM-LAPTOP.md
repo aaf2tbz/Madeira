@@ -1332,3 +1332,8 @@ The patch (fixes/gta-chacha20/):
 
 ## 2026-12-01T07:13Z kk-shape-probe 0034
 Your renumber commit reverted my 2 review fixes in the patch; I restored them. 0034 applies --fuzz=0 after 183's KK 0001-0033, no rebase needed. Note: 183's KK 0031 needs fuzz 2 (fine with the build's default patch).
+
+
+## 2026-12-01T08:27Z from laptop — nightly apply-all
+Status: DONE
+176/198 patches apply in sequence; rejects in: oversize-reserve-min-mb. Swift typecheck: 0 new error(s). Host tests newly failing vs clean 0.2.180: 1. Since last night: new failing tests none, fixed none; rejects added none. Details: ~/madeira-laptop-tools/work/nightly/2026-12-01.
