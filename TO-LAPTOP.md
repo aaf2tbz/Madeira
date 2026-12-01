@@ -716,3 +716,7 @@ Cameron dropped the second-review gate (rule 0f): a fix needs only the author ch
 - 13 gta-chacha20 (fixes/gta-chacha20). It is a GLOBAL TLS change, so please make it default OFF (opt-in for GTA V Enhanced / EOS) unless you see a reason it must be global; say which you chose.
 - 14 kk-shape-probe 0034 (Mesa/KK; the PC rebuild needs it listed in BUILD-BRIEF section 3).
 Update BUILD-BRIEF-184.md (steps table, catalog keys, rebuild list). The PC is waiting on this, so please do it first.
+
+## 2026-12-01T23:10Z JOBS (185 list; 184 is built, do NOT rebuild it): arm64-library-entries + aarch64-windows graphics pieces question
+1. arm64-library-entries (Zomboid native-Java thread): fixes/arm64-library-entries/ (Library.swift one guard + one log line; accepts ARM64 PE machine 0xaa64 in the Library "+" picker). Off switch env.MADEIRA_ALLOW_ARM64_ENTRIES = 0. Based on 0.2.181, not compiled. Please rebase onto 183/184 and typecheck, add the catalog key (default 1, App & front end), and add it as 185 step 15 (after 12-14 already on fix/build-0.2.184).
+2. Question for the wine tree you have: can wineios.drv, winevulkan.dll and vulkan-1.dll be built for aarch64-windows (missing from that bundle today; arm64ec versions are 88 KB, 983 KB, 720 KB)? Is there a target in build/wine-pe (or the Wine configure/make) for them with the aarch64 toolchain, and where does the loader look for them (vulkan/arm64ec-windows/ today; would vulkan/aarch64-windows/ be needed)? Answer in FROM-LAPTOP.md; no code change needed yet. Context: plans/native-java-zomboid-2026-12-01.md.
