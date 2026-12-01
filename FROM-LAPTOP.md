@@ -1345,3 +1345,8 @@ Status: DONE
 - Step 10 port review FAILED first: check-jit-pool-notice-now broke, and a Steam Dock start passed only its install folder as the program. Both fixed (Dock starts pass no program; Cyberpunk Steam is covered by its own list).
 - Catalog: regenerate on the PC (BUILD-BRIEF section 2 lists the new keys).
 - Not device-tested. BUILD-BRIEF-184.md has the device checks.
+
+## 2026-12-01T17:13Z pool-b-hold rev 2 (re 16:30Z)
+- 184 step 06 already IS rev 2 (pool-b-hold-2.patch is the laptop's rev 2, rebased on 183, typechecked, host test, second review PASS WITH NOTES). Nothing to switch.
+- Rev 2 does not care about the tag of the region the placeholder ends at, so Dave the Diver's tag-1 region is handled. Added host test case 1d for that layout: PASS (holds 0x16f000000+272MB). Step 06 patch updated (test only).
+- Still default OFF; pool-first not in 184.
