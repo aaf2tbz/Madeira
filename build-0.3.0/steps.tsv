@@ -1,0 +1,2 @@
+#n	patch	fix	off switch
+01	01-wine-linux-engine.patch	Wine Linux engine (@twentyrru, madeira-linux wine-linux-0.2.180 @ 7226622) merged onto 183: per-game Engine picker (Epic games), Voile runtime download, Linux swap + donor pool, launch progress, notices. PRIVATE TEST ONLY	build without MADEIRA_OBELISK_CORE_FRAMEWORK / MADEIRA_OBELISK_GUESTFILES: nothing bundled, Engine picker hidden, every game on Wine iOS
