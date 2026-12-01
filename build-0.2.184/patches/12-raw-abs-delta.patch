@@ -1,0 +1,70 @@
+diff --git a/app/Madeira/ContentView.swift b/app/Madeira/ContentView.swift
+index 3d96ff68..1e43c23b 100644
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -736,6 +736,14 @@ final class MetalBackedView: UIView {
+             ?? MadeiraConfig.flag("MADEIRA_TRACKPAD_CLICK_SYNC")
+     }
+     private static var trackpadClickSyncLogged = 0
++    /// raw-abs-delta: see postPointer. Default OFF (a raw-mouse 3D game would see its camera jump on a touch-pad
++    /// tap); `env.MADEIRA_RAW_ABS_DELTA = 1` in the game's config (Batman: Arkham Asylum) or madeira.cfg turns it on.
++    /// Even then it only acts while the program has raw mouse input registered.
++    private static func rawAbsDelta() -> Bool {
++        MadeiraConfig.gameValue("env.MADEIRA_RAW_ABS_DELTA").map { $0 == "1" }
++            ?? MadeiraConfig.flag("MADEIRA_RAW_ABS_DELTA", fallback: false)
++    }
++    private static var rawAbsDeltaLogged = 0
+ 
+     private func postPointer(_ flags: UInt32, data: Int32 = 0) {
+         if flags & (F_LDOWN | F_RDOWN) != 0, Self.trackpadClickSync() {
+@@ -744,6 +752,23 @@ final class MetalBackedView: UIView {
+                 fputs("[trackpad-click-sync] press at cursor \(Int32(Self.cursor.x)),\(Int32(Self.cursor.y))\n", stderr)
+             }
+             postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), F_MOVE | F_ABS)
++            // raw-abs-delta: a program that keeps its own cursor from raw input (Batman: Arkham
++            // Asylum) gets a raw packet for the absolute move above only when Wine's cursor
++            // was not already there (the server sends x - cursor.x), so the game's cursor can
++            // drift from Wine's and the tap misses (183 log: packets #1/#2 lLastX=0 lLastY=0).
++            // Re-sync: home it with one big negative step, walk it to the cursor with one
++            // positive step, then press.
++            if Self.rawAbsDelta(), HardwareInput.shared.readsRawMouse,
++               !HardwareInput.shared.hardwareOwnsRelativeMotion {
++                let x = Int32(Self.cursor.x), y = Int32(Self.cursor.y)
++                if Self.rawAbsDeltaLogged < 5 {
++                    Self.rawAbsDeltaLogged += 1
++                    fputs("[raw-abs-delta] home then +\(x),\(y) before press\n", stderr)
++                }
++                postSurfacePointer(-30000, -30000, F_MOVE)
++                postSurfacePointer(x, y, F_MOVE)
++                postSurfacePointer(x, y, F_MOVE | F_ABS) // put Wine's own cursor back
++            }
+         }
+         // The touch pad's clicks follow the game's "swap left and right buttons".
+         postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), MouseTuning.current.swapped(flags), data: UInt32(bitPattern: data))
+diff --git a/app/Madeira/HardwareInput.swift b/app/Madeira/HardwareInput.swift
+index 9d7f508b..172dccf5 100644
+--- a/app/Madeira/HardwareInput.swift
++++ b/app/Madeira/HardwareInput.swift
+@@ -2185,6 +2185,9 @@ final class HardwareInput: ObservableObject {
+     // stop, and iOS has no API to warp or re-centre it. The GCMouse + pointer
+     // lock path is the complete solution where the OS provides it.
+ 
++    /// raw-abs-delta: the program has raw mouse input registered (MouseReader.raw / rawCapture).
++    var readsRawMouse: Bool { cursorState.reader & (MouseReader.raw | MouseReader.rawCapture) != 0 }
++
+     /// Includes compatibility clicks reported as direct touches. Real surface
+     /// touches likewise must not warp a camera already driven by the raw mouse.
+     var hardwareOwnsRelativeMotion: Bool {
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 8995a0a8..39158955 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -756,6 +756,8 @@ OVERLAY = {
+                 "note": "(game-only-probes) Off for every library game except Raft, where Madeira leaves it on; a line here or in the game's own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [tls-probe] (Raft, log only): on (default): every TlsFree that clears a slot in other threads is logged with the threads whose slot held a value (first 256), and a fatal guest fault logs the faulting thread's non-zero TLS slots and a wider dump before its first two return addresses (first 4 faults). Nothing is changed. 0: off."},
+     "env.MADEIRA_RING_FOLLOW_BIG_OFF": {"category": "Debugging / logs", "title": "Black Ops III: skip the big table dumps in ring-follow", "kind": "bool", "default": "0",
+                 "note": "[ring-follow] (diagnostic, log only, ring-follow-4-2): unset (default): with MADEIRA_RING_FOLLOW on, each run also logs 1 KB at rsi (the table the check reads) and 256 bytes at up to 8 new stack values that point into the exe image, each address once. 1: skip those lines (MADEIRA_RING_FOLLOW_DEREF_OFF = 1 skips them too)."},
++    "env.MADEIRA_RAW_ABS_DELTA": {"category": "App & front end", "title": "Trackpad: re-sync a raw-mouse game's own cursor before a press", "kind": "bool", "default": "0",
++                "note": "[raw-abs-delta] (Batman: Arkham Asylum title screen) off (default). 1 (in the game's config): before each trackpad press, a program that reads raw mouse input gets one big negative step and then a step to the cursor, so its own software cursor lands on the tap. Not for mouse-look 3D games: their camera would jump on each tap. Needs MADEIRA_TRACKPAD_CLICK_SYNC."},
+     "env.MADEIRA_TRACKPAD_CLICK_SYNC": {"category": "App & front end", "title": "Trackpad: press where the cursor is drawn", "kind": "bool", "default": "1",
+                 "note": "[trackpad-click-sync] on (default): each trackpad press (tap click, long-press drag, two-finger right click) first moves Wine's cursor to the drawn trackpad cursor, so the first taps of a Dock session no longer click the top-left corner. 0: the press carries no position, as before. Read at each press."},
+     "env.MADEIRA_TAP_CLICK_HOLD": {"category": "App & front end", "title": "Taps: hold the click for a moment", "kind": "bool", "default": "1",

@@ -1,0 +1,58 @@
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 39158955..ff268d29 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -758,6 +758,8 @@ OVERLAY = {
+                 "note": "[ring-follow] (diagnostic, log only, ring-follow-4-2): unset (default): with MADEIRA_RING_FOLLOW on, each run also logs 1 KB at rsi (the table the check reads) and 256 bytes at up to 8 new stack values that point into the exe image, each address once. 1: skip those lines (MADEIRA_RING_FOLLOW_DEREF_OFF = 1 skips them too)."},
+     "env.MADEIRA_RAW_ABS_DELTA": {"category": "App & front end", "title": "Trackpad: re-sync a raw-mouse game's own cursor before a press", "kind": "bool", "default": "0",
+                 "note": "[raw-abs-delta] (Batman: Arkham Asylum title screen) off (default). 1 (in the game's config): before each trackpad press, a program that reads raw mouse input gets one big negative step and then a step to the cursor, so its own software cursor lands on the tap. Not for mouse-look 3D games: their camera would jump on each tap. Needs MADEIRA_TRACKPAD_CLICK_SYNC."},
++    "env.MADEIRA_GNUTLS_NO_CHACHA20": {"category": "Wine libraries", "title": "TLS: do not offer ChaCha20 (GTA V Enhanced login)", "kind": "bool", "default": "0",
++                "note": "[gta-chacha20] off (default): Wine's TLS (secur32 / GnuTLS) offers ChaCha20-Poly1305 as before. 1 (in the game's config): it is left out, so servers pick AES-GCM as with a Windows client; for GTA V Enhanced / Epic Online Services, whose login fails on a ChaCha20 session (SChannel has no algorithm id for it). Read once per process."},
+     "env.MADEIRA_TRACKPAD_CLICK_SYNC": {"category": "App & front end", "title": "Trackpad: press where the cursor is drawn", "kind": "bool", "default": "1",
+                 "note": "[trackpad-click-sync] on (default): each trackpad press (tap click, long-press drag, two-finger right click) first moves Wine's cursor to the drawn trackpad cursor, so the first taps of a Dock session no longer click the top-left corner. 0: the press carries no position, as before. Read at each press."},
+     "env.MADEIRA_TAP_CLICK_HOLD": {"category": "App & front end", "title": "Taps: hold the click for a moment", "kind": "bool", "default": "1",
+diff --git a/wine/dlls/secur32/schannel_gnutls.c b/wine/dlls/secur32/schannel_gnutls.c
+index b353da2b..591dc455 100644
+--- a/wine/dlls/secur32/schannel_gnutls.c
++++ b/wine/dlls/secur32/schannel_gnutls.c
+@@ -432,9 +432,26 @@ static int pull_timeout(gnutls_transport_ptr_t transport, unsigned int timeout)
+     return 0;
+ }
+ 
++/* iOS-Madeira gta-chacha20: GTA V Enhanced EOS login fails once a server picks
++ * ChaCha20-Poly1305 (gnutls cipher 23). Windows SChannel has no CALG for it, so
++ * get_cipher_algid()/get_mac_algid()/get_cipher_len() all report 0 / unknown and
++ * the caller gives up. MADEIRA_GNUTLS_NO_CHACHA20=1 (opt-in, per game) drops it
++ * from what we offer so servers pick AES-GCM, the way a Windows client looks.
++ * Default (unset or anything else): ChaCha20 offered, as before. */
++static BOOL drop_chacha20(void)
++{
++    static int drop = -1;
++    if (drop < 0)
++    {
++        const char *e = getenv( "MADEIRA_GNUTLS_NO_CHACHA20" );
++        drop = (e && e[0] == '1' && !e[1]);
++    }
++    return drop;
++}
++
+ static NTSTATUS set_priority(schan_credentials *cred, gnutls_session_t session)
+ {
+-    char priority[128] = "NORMAL:%LATEST_RECORD_VERSION", *p;
++    char priority[256] = "NORMAL:%LATEST_RECORD_VERSION", *p;
+     BOOL server = !!(cred->credential_use & SECPKG_CRED_INBOUND);
+     const struct protocol_priority_flag *protocols =
+         server ? server_protocol_priority_flags : client_protocol_priority_flags;
+@@ -480,6 +497,12 @@ static NTSTATUS set_priority(schan_credentials *cred, gnutls_session_t session)
+         p += strlen(p);
+     }
+ 
++    if (drop_chacha20())
++    {
++        strcpy(p, ":-CHACHA20-POLY1305");
++        p += strlen(p);
++    }
++
+     TRACE("Using %s priority\n", debugstr_a(priority));
+     err = pgnutls_priority_set_direct(session, priority, NULL);
+     if (err != GNUTLS_E_SUCCESS)
