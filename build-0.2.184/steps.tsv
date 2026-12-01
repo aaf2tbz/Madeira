@@ -1,5 +1,4 @@
 #n	patch	fix	off switch
-01	01-jit-alias-release-default-off.patch	jit-alias-release (PLA-205) off by default: Unity Mono STP SIGBUS (183 step 37; SKIPPED if your 183 has it)	env.MADEIRA_JIT_ALIAS_RELEASE = 1 turns it back on
 02	02-texts-and-tests-follow-183.patch	auto-fix / gethelp-remove texts in six languages; check-get-help and check-jit-pool-notice-now follow 183	-
 03	03-catalog-reloc-imagebase-needle-default.patch	gen-config-catalog: env.MADEIRA_RELOC_IMAGEBASE listed (default 1), env.MADEIRA_NEEDLE_SCAN default 0	-
 04	04-pool-pair-below.patch	pool-pair-below (opt-in, RE Requiem): JIT pool pair with region A below the exe window, the window in WINE_IOS_JIT_HOLE; native hole-aware pool test (ios_jit_rx_in_pool) at every write/alias site; FEX stack patch 0031. WHOLE-BUILD: ntdll-unix + FEX	default OFF; pool-pair-below = 1 (game config or madeira.cfg) turns it on. With no hole the native test equals the old one
