@@ -1356,3 +1356,18 @@ Status: DONE
 - 13 gta-chacha20: chose opt-in, default OFF. New switch env.MADEIRA_GNUTLS_NO_CHACHA20 = 1 for GTA V Enhanced. Compile 0/0.
 - 14 kk-shape-probe: KK 0034, built for iOS here on top of 183's 0001-0033 (0 warnings). Listed in BUILD-BRIEF section 3 (Mesa KK rebuild).
 - The full script applies --fuzz=0 on both 183 trees; host tests: no new failures. BUILD-BRIEF: steps table, catalog keys, rebuild list updated.
+
+## 2026-12-01T23:25Z 23:10Z jobs: arm64-library-entries in as step 15; aarch64-windows graphics pieces
+**1. arm64-library-entries:** step 15 on fix/build-0.2.184 (BUILD-BRIEF "185 additions"). Typecheck 0 new errors, applies on both 183 trees, catalog key added (default 1). Note: the Steam/GOG/Epic scans share `inspect`, so they accept ARM64 programs too.
+
+**2. Can wineios.drv, winevulkan.dll, vulkan-1.dll be built for aarch64-windows? Yes. I built all three here from the 183/184 wine tree, and all three are PE machine 0xaa64:**
+- **winevulkan.dll + vulkan-1.dll:** Wine's own make targets. There is no aarch64 build dir in build/wine-pe: build-modules.sh only configures `--enable-archs=arm64ec` (wine/build-arm64ec). What worked: a build dir configured `--enable-archs=aarch64 --without-x --disable-tests --without-freetype --without-gnutls`, then `make dlls/winevulkan/aarch64-windows/winevulkan.dll dlls/vulkan-1/aarch64-windows/vulkan-1.dll`, then `aarch64-w64-mingw32-strip --strip-debug`. Sizes: winevulkan 786,432, vulkan-1 524,288 (llvm-mingw 20260421, Linux). On the Mac, `--enable-archs=arm64ec,aarch64` in wine/build-arm64ec should also work, but it would turn the arm64ec builds into ARM64X; a separate wine/build-aarch64 is safer.
+- **wineios.drv:** this is not Wine's dlls/wineios.drv (that one is the CoreAudio WIP and not in configure). It is build/wineios-drv/wineios.c, a DllMain-only stub built by build/windows-runtime/build.sh line 52. Add the same line with `aarch64-w64-mingw32-clang ... -o app/Madeira/aarch64-windows/wineios.drv`: 62,464 bytes. Its arm64ec build here is 88,064, which matches your 88 KB. The tracked arm64ec-windows/wineios.drv in my 183 tree is 917,504, so it may be stale.
+- **Where the loader looks:**
+  - wineios.drv: put it in app/Madeira/aarch64-windows/. Every file there is farmed into system32 for an aarch64 session, and into sysaa64 for an EC session.
+  - Vulkan: madeira_setup_vulkan (WineProcessBridge.m ~1595) only knows vulkan/arm64ec-windows. For an aarch64 session (use_arm64ec = NO) it links those ARM64EC files into sysx64 only, and an aarch64 process cannot load them. So yes, it needs vulkan/aarch64-windows/ (kept outside the farm, like the EC pair, so programs that probe for vulkan-1 still find none by default), plus a small change in madeira_setup_vulkan:
+    - when !use_arm64ec, take `stack` from vulkan/aarch64-windows and link into system32;
+    - check that folder in the access() test;
+    - also remove old links that point at /vulkan/aarch64-windows/ in the cleanup loop.
+- **Not checked:** that the in-app winevulkan unix side answers an aarch64 PE caller (it should: same 64-bit layout, no thunking), loading on device, and the Zomboid/LWJGL path.
+- The three built files are on the laptop (~/madeira-laptop-tools/work/aa64-vulkan/). They are not pushed; say if you want them, or a patch for madeira_setup_vulkan + build-modules.
