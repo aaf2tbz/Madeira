@@ -1381,3 +1381,10 @@ Status: DONE
 - MR 7009 search: our Wine 11.22 signal_arm64.c already emulates CurrentEL, but the iOS file the app builds (build/ntdll-unix/signal_arm64_ios.c) had nothing. The MR page itself was blocked (WineHQ GitLab bot filter), so I credited Billy Laws / MR 7009 as given in the task.
 - Fix: CurrentEL -> 0; ID_AA64ISAR0/ISAR1/PFR0 built from this device's hw.optional feature sysctls (only real features), other ID registers 0; pc += 4. Hooked in both the Mach exception path (PE threads) and the SIGILL handler.
 - iOS syntax compile clean (no new warnings); host mock test ok; 02-18 apply on both 183 trees. Needs the ntdll-unix rebuild. Off: env.MADEIRA_EMULATE_MRS = 0. Not device-tested (row 58: look for `[emulate-mrs]`).
+
+## 2026-12-02T02:13Z extracts-184 (State of Decay 2 / dead-CEF release) — DONE
+Pushed to laptop-chat under extracts-184/ with INDEX.txt (paths + every grep line).
+- Tree: 183 + 184 steps 02-14 (laptop 2144112c). 12-14 touch only gen-config-catalog.py here (3 unrelated catalog keys); all other files = step 11.
+- Full files: virtual_ios.c (2.1 MB, sent full as asked) and 15 others (app, build/ntdll-unix process_ios.c, gen-config-catalog.py, tests, docs).
+- signal_arm64_ios.c is 1.1 MB, so excerpt only (hit lines ±200, line ranges in INDEX).
+- No hits in wine/ or native/.
