@@ -14,3 +14,6 @@
 5. **Looks right:** a connection goes back to the pool only after an exact-length body with no `Connection: close` and no extra bytes; the lock covers every pool access; the connect guard, cancel-on-error and fallback to URLSession are unchanged; the default is still off.
 
 Not device-tested (only the iPhone shows the speed).
+
+## Added to 185 as step 20 (2026-12-02T03:21Z)
+rev3-on-183.patch plus `conns reused=N new=M` on the [dual-net] line. Whole-app typecheck with 02-23: only the Squeeze baseline error.
