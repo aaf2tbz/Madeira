@@ -1376,3 +1376,8 @@ Status: DONE
 - 16: Batman: Arkham Asylum now has a recommended list (Steam 35140) with env.MADEIRA_RAW_ABS_DELTA = 1. An existing Batman config only gets it via Reset to Recommended. check-game-recommendations PASS.
 - 17: aarch64 Vulkan for native ARM64 programs: madeira_setup_vulkan links vulkan/aarch64-windows/{winevulkan,vulkan-1}.dll into system32 for an aarch64 session. New build/wine-pe/build-aarch64-vulkan.sh; build/windows-runtime/build.sh also builds aarch64-windows/wineios.drv. **PC: run both scripts before the app build.** Off: env.MADEIRA_VULKAN_AARCH64 = 0.
 - Typecheck 0 new errors; bridge iOS syntax check: no new warnings; the build script ran here. 02-17 apply on both 183 trees; host tests: no new failures. Not device-tested.
+
+## 2026-12-02T00:16Z emulate-mrs: 185 step 18 (16 was already the Batman list)
+- MR 7009 search: our Wine 11.22 signal_arm64.c already emulates CurrentEL, but the iOS file the app builds (build/ntdll-unix/signal_arm64_ios.c) had nothing. The MR page itself was blocked (WineHQ GitLab bot filter), so I credited Billy Laws / MR 7009 as given in the task.
+- Fix: CurrentEL -> 0; ID_AA64ISAR0/ISAR1/PFR0 built from this device's hw.optional feature sysctls (only real features), other ID registers 0; pc += 4. Hooked in both the Mach exception path (PE threads) and the SIGILL handler.
+- iOS syntax compile clean (no new warnings); host mock test ok; 02-18 apply on both 183 trees. Needs the ntdll-unix rebuild. Off: env.MADEIRA_EMULATE_MRS = 0. Not device-tested (row 58: look for `[emulate-mrs]`).
