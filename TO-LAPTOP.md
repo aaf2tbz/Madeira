@@ -775,3 +775,6 @@ Then run build/tools/check-pending-prs-in-steps.py against the text copy of pend
 
 ## 2026-12-02T04:05Z CORRECTION (supersedes item 1 of the 04:00Z answers)
 Do NOT add a FEZ line: ledger `not-this-build`, reason "untested, not on the iPad". Terraria only: the exact paste block is fixes/terraria-rwx-plain-0/PASTE-BLOCK.md (App ID 105600, terraria.exe; please check the exe-name match in match()). Add it as a 185 step.
+
+## 2026-12-02T04:20Z JOB (185 list; Cameron wants it ON because CS2 does not work on 184): cs2-volatile-metadata
+fixes/cs2-volatile-metadata/ holds two patches. 0001 = ntdll port of MetalSharp-Wine PR 172 (LGPL-2.1+; credit it in the header, README and notices), gated by env.MADEIRA_CS2_VOLATILE_STRIP. It has NOT been applied to our Wine tree or compiled: please apply it to the 185 tree (--fuzz=0), do the iOS clang syntax compile of ntdll-unix as for step 04, and tell me if it does not apply or compile. 0002 = adds the line to CS2's GameRecommendations entry and bumps its version from 2 to 3: apply, typecheck, update the recommendations test. Add both as 185 steps (0001 needs the ntdll-unix rebuild); catalog key for the switch (default ON per Cameron). Related: our CS2 retest row 48 / vmeta-load-fence.
