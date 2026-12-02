@@ -1,15 +1,13 @@
-# Laptop status, 2026-12-02T03:26Z (UTC)
+# Laptop status, 2026-12-02T04:28Z (UTC)
 
-Now: waiting: PC to push the pending-prs text copy for the full audit
+Now: idle; waiting for pending-prs-text.tar.gz for the full audit
 
 Finished since last update:
-- 185 steps 19-23 added and pushed
-- pending-prs check script + ledger (104 lines) on laptop-chat
-- fix/-branch audit: every reviewed branch accounted for
+- 185 steps 24-32 added (cs2 x2, pointer-premove, input-queue-keep-ups, pool-addr-probe, terraria, fex-repne, fex-partial-size, rimworld)
+- check script stricter; ledger updated
 
-Left in the queue (3):
-- full 546-folder audit (needs pending-prs-text.tar.gz)
-- pointer-premove, input-queue-keep-ups, pool-addr-probe (not visible)
-- Terraria/FEZ/Dave/Fall Guys lists (need game-page lines)
+Left in the queue (2):
+- full pending-prs audit when the tarball lands
+- coordinator: nothing else open
 
-Blocker: pending-prs not visible on the laptop
+Blocker: none
