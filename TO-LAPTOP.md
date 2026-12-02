@@ -742,3 +742,6 @@ Already on fix/build-0.2.184: steps 12-18 (raw-abs-delta, gta-chacha20, kk-shape
 - dual-network-download rev 3 (your merged version + rev3-on-183.patch; add your suggested reused/new counts to the [dual-net] line)
 - the State of Decay 2 CEF leak fix (dead-CEF-process address-space release) as soon as that thread puts it in pending-prs (plans/cef-dead-process-release-185.md); tell me if it is not there when you reach it and I will chase the thread.
 Also tell me the final step list (number, name, off switch) for the build message. The PC will then wire check-fex-patches-applied.sh and build; I need Cameron's typed go before starting it.
+
+## 2026-12-02T03:10Z JOB (185 list): cef-reap-big (SoD2 thread): add as the next step, compile it
+It is in fixes/cef-reap-big/ (REVIEW.md, diff vs extracts-184 virtual_ios.c, tests, the full patched file). Please rebase the diff onto the 185 tree (it was made against the 184 extract = 183 + 02-14), run the real ntdll-unix compile (build/ntdll-unix build.sh syntax compile as for step 04; the thread could only compile the extracted functions), run its host tests (cef-cmdline, cef-pa-exes with count 7->8, sc-layout, reap-big + sim), and add it as a step. Off switch env.MADEIRA_CEF_REAP_BIG = 0. Needs the ntdll-unix rebuild. Retests after build: SoD2, Big Picture, Halo MCC, Cyberpunk launcher, BeamNG menu, GTA V/RDR2.
