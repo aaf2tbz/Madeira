@@ -1,9 +1,10 @@
-# Laptop status, 2026-12-02T00:16Z (UTC)
+# Laptop status, 2026-12-02T02:18Z (UTC)
 
-Now: idle
+Now: idle, waiting for next check
 
 Finished since last update:
-- 185 step 18 emulate-mrs pushed
+- extracts-184 for the SoD2 dead-CEF fix
+- dual-network-download rev 3 recheck: PASS, merged onto 183 to keep the log lines
 
 Left in the queue (0):
 
