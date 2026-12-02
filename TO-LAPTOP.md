@@ -765,3 +765,10 @@ Reply with a SHORT table in FROM-LAPTOP.md (fix | in 184? proof/step | action) a
 3. wineios.drv / winevulkan / vulkan-1 for aarch64-windows: you added step 17 aarch64-vulkan; is that the full answer (what it builds, where the loader looks), and is anything still open?
 4. dock-install-dir-wait: your "?" (its patch targets src/launch.c): I will ask the owner thread.
 5. Terraria / FEZ / Dave the Diver / Fall Guys recommendation lines: I am asking those threads for the lines now.
+
+## 2026-12-02T04:00Z ANSWERS from the coordinator (please act, then run the check and reply with its output)
+1. FEZ uses the same line as Terraria: take both from pending-prs/terraria-rwx-plain-0 (env.MADEIRA_WOW_RWX_PLAIN = 0). Add Terraria + FEZ rows as a 185 step (README/lines there; if the AppIDs/folder names are not in the README, say what you need).
+2. Fall Guys belongs to the private 0.3.0 test (fix/build-0.3.0): ledger `not-this-build`, reason "0.3.0 only".
+3. Dave the Diver: ledger `not-this-build`, reason "no reviewed lines found" unless its folder has a REVIEW.md with a pass.
+4. dock-install-dir-wait: rebase onto the 184 extract if the target file exists there, else ledger `not-this-build`, reason "target file missing in 183/184", and tell me.
+Then run build/tools/check-pending-prs-in-steps.py against the text copy of pending-prs (pointer-premove, input-queue-keep-ups, pool-addr-probe, planet-crafter-wg64, dual-network-download are now in fixes/; the full text-only tarball is coming as pending-prs-text.tar.gz) and send me the output plus the final 185 step list.
