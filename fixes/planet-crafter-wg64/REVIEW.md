@@ -1,0 +1,26 @@
+# REVIEW (author's note, Nov 27 2026): second pass NOT done yet (needs a fresh reviewer before build thread lists it).
+What it can break: only a game matched as "Planet Crafter.exe"; every other game keeps the standard list. WG_64BIT turns the 64-bit video parser on for that game; known to expose 0xc00d5212/msvproc.dll next (INDEX Nov 2).
+Golden games: not affected (per-program list). Run Planet Crafter only.
+Off switch: env.MADEIRA_WG_64BIT = 0 in the game's config.
+
+Update: patch written (data-only Swift: one list + one steamTitles row; matches program 'planet crafter.exe', App ID 1284190, folder 'the planet crafter'). Touches no other game's list. Compile and tests/host/check-game-recommendations.py not run.
+Update: patch now includes the check-game-recommendations.py edits (id set, title count +5, no-fork-defaults tuple). Not run; second review still pending.
+
+## Second review (build thread, Nov 27 22:25Z)
+PASS. Rev with test edits applies cleanly to the 0.2.180 tree; check-game-recommendations.py on the patched copy: all PASS, Swift part SKIP (no compiler; laptop typechecks, macOS CI runs the fixture). Settings match the device-tested set (WG_64BIT=1, WG_VIDEO_FORMAT=argb32, D3D11_NO_VIDEO_DEVICE=1, EC_HOOK_TRACE=0); off: env.MADEIRA_WG_64BIT = 0. Not device-tested as an applied list.
+Nov 28: patch edits also the Swift fixture count (75/104). Off-switch wording corrected in README (WG_64BIT=0 turns off the parser only).
+
+## Second review (Claude API, Nov 28 2026)
+Independent pass by claude-opus-5-5 (adaptive thinking) from the patch, README/REVIEW and excerpts of the 0.2.180 source. It had no compiler and no device, so 'unproven' means not shown by the text it saw. Its source excerpts were incomplete for Wine/FEX/build files, so 'applies' claims are replaced by the real `patch --dry-run` result below.
+Apply check (patch --dry-run on merged 0.2.180 tree): planet-crafter-wg64.patch: p1 OK
+Verdict: PASS_WITH_NOTES; off switch: present.
+- note: Applies to 0.2.180: unproven. Neither target file is in the excerpts I was given: "### app/Madeira/GameRecommendations.swift: NOT FOUND in 0.2.180 source" and "### tests/host/check-game-recommendations.py: NOT FOUND in 0.2.180 source". I cannot check the context lines (e.g. "env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1", "SteamTitle(appIDs: [986800], folders: [\"avicii - invector\"]"). The build thread's
+- note: Gate before build: the current revision has not passed the Swift fixture. Laptop rev 2 failed ("check-game-recommendations.py exit 1 at the Swift fixture \"74 titles in the Steam table, 103 lists\""). The fix ("check(R.steamTitles.count == 75 && R.all.count == 104") was "Not re-run here (no swiftc); laptop must re-run." The build thread's PASS ran the Swift part as "SKIP (no compiler". Do not list
+- note: The data change itself looks correct and narrow. The Python loop requires `titles_src.count('list: %s)' % presets[ident]['name']) == 1`, and the new row ends in "list: planetCrafter)", which satisfies it. The id "planet-crafter" is added to the expected set, the loop, and the no-defaults tuple. The SteamTitle count rises from `len(MERGED) + 4` to `+ 5`, consistent with exactly one new row.
+- note: Default is safe for other games. The list is matched only by `appIDs: [1284190], folders: ["the planet crafter"], programs: ["planet crafter.exe"]`, so BO3 and OW2 are not matched. Per the README it is applied only to a game with no config of its own. Whether matching lowercases the program name and folder is unproven from the excerpts; the existing "avicii invector.exe" row uses the same lowercas
+- note: Add a fixture case for the GOG path. Nothing in the patch asserts that something like id(#"C:\GOG Games\The Planet Crafter\Planet Crafter.exe"#) == "planet-crafter". The reported device is GOG ("C:/GOG Games/The Planet Crafter/Planet Crafter_Data/..."), and the README admits "Not device-tested as an applied list". Cyberpunk already has the same kind of GOG check ("id(#\"C:\\GOG Games\\Cyberpunk 20
+- note: Off switch wording is honest but only partial. `env.MADEIRA_WG_64BIT = 0` refuses the parser again. The README says the other two lines being inert in that case "is unproven". A full revert means deleting all four lines from the game's config.
+- conflict: Line-level collision on the shared fixture line `check(R.steamTitles.count == 74 && R.all.count == 103, ...)`. cyberpunk-direct-start, grounded-direct-start, subnautica2-engine-ini and ubisoft-farcry all hand-merge the same files. The checklist says "fixture counts (titles/lists) must add up: planet
+- conflict: The same multi-patch collision applies to `assert titles_src.count('SteamTitle(') == len(MERGED) + 4` and to the expected-id set line and the no-defaults tuple line. Any other patch adding a SteamTitle row or a preset id edits the same lines, so a single merged edit is required.
+- conflict: The insertion point at the top of `static let steamTitles: [SteamTitle] = [` is a likely hunk overlap with other patches adding rows. The laptop apply-all test must check this at line level.
+- conflict: No duplicate-key conflict is visible: the four keys exist only in this new list. Any per-game list that also sets MADEIRA_WG_* would show up in the apply-all duplicate-key check.

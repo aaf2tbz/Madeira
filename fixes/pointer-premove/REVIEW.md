@@ -1,0 +1,1 @@
+Author check (Dec 2): reuses tapClick(pre:), flushTapUp already sends a waiting press first; trackpad postPointer still does its own click-sync move, harmless. Compile owed to laptop. Per rule 0f no review gate.

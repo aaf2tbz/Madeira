@@ -1,0 +1,6 @@
+# pointer-premove (R-W1) — for 185. Swift only, NOT compiled (no iOS toolchain here), NOT device-tested.
+Patch vs 0.2.181 `app/Madeira/ContentView.swift`. Trackpad tap, trackpad two-finger right click and Touch-mode two/three-finger taps now move the pointer first and press `env.MADEIRA_TAP_PREMOVE_MS` (80 ms) later, like the Touch-mode left tap already does. Reuses tapClick(pre:).
+Off: `env.MADEIRA_POINTER_PREMOVE = 0` (game config or madeira.cfg). Log: existing `[tap-premove] move first, press after N ms`.
+Evidence: only ContentView `tapClick` call at the Touch left tap passed `pre:`; HL2 183 log shows `[srv-input] btn msg=0x201` reaching the window yet nothing happens. Whether a missing move-first is the cause is UNPROVEN (Stardew clicks work on the same path).
+Online: Wine bug 50339, forum.winehq.org p=130518 (touch taps not clicks), Wine bug 58301; ScummVM/moonlight same class. Dec 2 re-search: no Winlator, GameNative, winemac or wineandroid PR for move-then-press found (titles only; PR lists not individually opened = "nothing found").
+Retest: HL2, CS2, Zomboid menus with trackpad tap + Stardew control; ALL inputs before "stuck" (rule 17). Cameron's own finger tap test wanted.

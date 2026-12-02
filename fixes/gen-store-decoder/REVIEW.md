@@ -1,0 +1,4 @@
+# REVIEW gen-store-decoder
+Author check (rule 0f, no second review gate): decoder cross-checked against LLVM (see README); header compiles clean with clang -std=c11 -Wall -Wextra -Wpedantic. Not AGPL, no third-party/BCD code (decoder written from the Arm ARM encoding tables). Off switch present: env.MADEIRA_GEN_STORE = 0 (read in ntdll and in FEX).
+Risks: (1) glue in signal_arm64_ios.c uses state.__x[0..28], __fp, __lr, __sp and neon_state.__v as in the neighbouring ml629 code, but is uncompiled; (2) 0033 needs 0032 applied first (step 05); (3) the generic path only runs when older emulators declined, so the worst case is the old [store-undecoded] behaviour; a wrong decode would write wrong bytes, which the 34-case semantic test is meant to rule out.
+Apply order: step 05 (0032) -> 0033; signal file: bo3-stp-sd-emul -> oversize-reserve-min-mb -> fh6-keep-jit-regs -> gen-store glue (re-diff if hunks move).

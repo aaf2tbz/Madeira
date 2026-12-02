@@ -1,0 +1,1 @@
+Author check (Dec 2): host-test-ring.c asserts full ring + move dropped, LEFTUP kept, oldest move removed, order kept, key-up kept. Lock held throughout; drain advances tail under same lock. Compile in the app owed to laptop. No review gate (rule 0f).
