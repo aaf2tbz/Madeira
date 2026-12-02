@@ -1,0 +1,67 @@
+diff --git a/app/Madeira/ContentView.swift b/app/Madeira/ContentView.swift
+index 1e43c23b..1c1f9559 100644
+--- a/app/Madeira/ContentView.swift
++++ b/app/Madeira/ContentView.swift
+@@ -418,7 +418,8 @@ final class MetalBackedView: UIView {
+     /// left-button only, so these go through winios_pointer with ABSOLUTE.
+     private func tmAbsoluteClick(down: UInt32, up: UInt32, at p: CGPoint) {
+         let (x, y) = mapPoint(p)
+-        tapClick(down: { $0.postSurfacePointer(x, y, down | $0.F_ABS) },
++        tapClick(pre: premoveAt(x, y),
++                 down: { $0.postSurfacePointer(x, y, down | $0.F_ABS) },
+                  up: { $0.postSurfacePointer(x, y, up | $0.F_ABS) })
+     }
+ 
+@@ -477,6 +478,19 @@ final class MetalBackedView: UIView {
+     /// The tap now moves first and presses `env.MADEIRA_TAP_PREMOVE_MS` later (default 80).
+     /// Off: `env.MADEIRA_TAP_PREMOVE_MS = 0`.
+     private static var tapPremoveLogged = 0
++
++    /// pointer-premove (R-W1): trackpad taps, two-finger right click and Touch-mode
++    /// right/middle taps (tmAbsoluteClick) sent the pointer jump and the press back
++    /// to back; only the Touch-mode left tap moved first. Off: `env.MADEIRA_POINTER_PREMOVE = 0`
++    /// (game config or madeira.cfg). Lead time is the same env.MADEIRA_TAP_PREMOVE_MS.
++    private static func pointerPremoveOn() -> Bool {
++        MadeiraConfig.gameValue("env.MADEIRA_POINTER_PREMOVE").map { $0 != "0" }
++            ?? (MadeiraConfig.get("env.MADEIRA_POINTER_PREMOVE") != "0")
++    }
++    private func premoveAt(_ x: Int32, _ y: Int32) -> ((MetalBackedView) -> Void)? {
++        guard Self.pointerPremoveOn() else { return nil }
++        return { $0.postSurfacePointer(x, y, $0.F_MOVE | $0.F_ABS) }
++    }
+     private static func tapPremove() -> Double {
+         let raw = MadeiraConfig.gameValue("env.MADEIRA_TAP_PREMOVE_MS") ?? MadeiraConfig.get("env.MADEIRA_TAP_PREMOVE_MS")
+         let ms = raw.flatMap(Double.init) ?? 80
+@@ -1020,7 +1034,8 @@ final class MetalBackedView: UIView {
+             if activeTouches(event).isEmpty {
+                 if !twoFingerMoved && now - twoFingerStartTime < 0.40
+                     && !InputSettings.shared.relative {   // ml643: see touchesBegan
+-                    tapClick(down: { $0.postPointer($0.F_RDOWN) }, up: { $0.postPointer($0.F_RUP) })
++                    tapClick(pre: premoveAt(Int32(Self.cursor.x), Int32(Self.cursor.y)),
++                             down: { $0.postPointer($0.F_RDOWN) }, up: { $0.postPointer($0.F_RUP) })
+                 }
+                 twoFingerActive = false
+             }
+@@ -1043,7 +1058,8 @@ final class MetalBackedView: UIView {
+         // weapon. Left/right click are on-screen buttons there instead.
+         if !movedBeyondSlop && now - touchStartTime < 0.5 && !InputSettings.shared.relative {
+             fputs("[trackpad] ended: click\n", stderr)
+-            tapClick(down: { $0.postPointer($0.F_LDOWN) }, up: { $0.postPointer($0.F_LUP) })
++            tapClick(pre: premoveAt(Int32(Self.cursor.x), Int32(Self.cursor.y)),
++                     down: { $0.postPointer($0.F_LDOWN) }, up: { $0.postPointer($0.F_LUP) })
+         }
+     }
+ 
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 1423f490..b0f449d8 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -808,6 +808,8 @@ OVERLAY = {
+                 "note": "[dock-installers] (Batman: Arkham Asylum, PhysXLoader.dll) on (default): Steam keeps shared redistributables (Steamworks Shared/_CommonRedist) in whichever library got them first, so every Steam library's copy is read, not only the game's own; the first copy of each program is used. 0: only the game's own library."},
+     "env.MADEIRA_PAD_CLAIM_RECHECK": {"category": "Controllers", "title": "Controller: claim the pad's events again if the first try had no window", "kind": "bool", "default": "1",
+                 "note": "[pad-claim] on (default): if there was no key window at app start, try again every 0.5 s (up to 40 times), and again when a scene becomes active or a controller connects. 0: as in 0.2.100."},
++    "env.MADEIRA_POINTER_PREMOVE": {"category": "Windows, display & input", "title": "Trackpad taps and two/three-finger taps: move the pointer first", "kind": "bool", "default": "1",
++                "note": "[tap-premove] pointer-premove (Half-Life 2 menus) on (default): trackpad tap, trackpad two-finger right click and Touch-mode right/middle taps move the pointer first and press env.MADEIRA_TAP_PREMOVE_MS later, as the Touch-mode left tap already does. 0: move and press back to back, as in 0.2.184."},
+     "env.MADEIRA_TAP_PREMOVE_MS": {"category": "Windows, display & input", "title": "Touch mode tap: move the pointer first, press this many ms later", "kind": "int", "default": "80",
+                 "note": "[tap-premove] a single Touch-mode tap moves the pointer first, then presses this many milliseconds later (0 to 500). 0: move and press in one event, as in 0.2.100."},
+     "env.MADEIRA_L4D2_WORKSHOP_SYNC": {"category": "Steam & Dock", "title": "Left 4 Dead 2: copy downloaded Workshop add-ons into addons", "kind": "bool", "default": "1",

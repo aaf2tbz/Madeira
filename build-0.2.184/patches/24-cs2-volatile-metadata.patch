@@ -1,0 +1,108 @@
+diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
+index a0b81d32..741e4fd8 100644
+--- a/THIRD-PARTY-NOTICES.md
++++ b/THIRD-PARTY-NOTICES.md
+@@ -150,6 +150,7 @@ and MetalSharp's FEX patches, written by **BOR1NG (Avery Felts, <https://github.
+ 
+ | Fix (off switch) | MetalSharp source | Where |
+ |---|---|---|
++| cs2-volatile-metadata, 0.2.185 (`env.MADEIRA_CS2_VOLATILE_STRIP = 0`): Counter-Strike 2's x64 modules lose their volatile metadata, so FEX orders every access | MetalSharp-Wine PR 172, commit c7136c8 (Avery Felts, LGPL-2.1-or-later) | `wine/dlls/ntdll/signal_arm64ec.c` |
+ | bsd-sockets (`env.MADEIRA_BSD_SOCKETS = 0`) | MetalSharp-Wine 0155 (LGPL-2.1) | `wine/dlls/ntdll/unix/socket.c`, `virtual.c`, `unix_private.h`, `wine/dlls/ws2_32/unixlib.c`, `wine/server/fd.c`, `file.h`, `sock.c`, `build/wineserver/fd_ios.c`, `build/ntdll-unix/virtual_ios.c` |
+ | isec-bound (`env.MADEIRA_EC_ISEC_BOUND = 0`) | MetalSharp-Wine 554d343543 (LGPL-2.1) | `wine/dlls/ntdll/signal_arm64ec.c` |
+ | ro-view-cow (opt-in `env.MADEIRA_EC_RO_VIEW_COW = 1`) | MetalSharp-Wine (LGPL-2.1) | `build/ntdll-unix/virtual_ios.c` |
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 64b59333..1423f490 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -740,6 +740,8 @@ OVERLAY = {
+                 "note": "[emulate-mrs] (Project Zomboid with the ARM64 Java) on (default): when a native ARM64 Windows program reads CurrentEL or an ID_AA64* feature register (not allowed on iOS), Wine answers instead of stopping it: CurrentEL 0, the feature registers from this device's own feature list (hw.optional), others 0. The first 8 reads are logged. 0: the program gets an illegal-instruction exception, as in 0.2.184."},
+     "env.MADEIRA_GEN_STORE": {"category": "Wine core (ntdll)", "title": "Wine/FEX: one decoder for every store into JIT pages", "kind": "bool", "default": "1",
+                 "note": "[gen-store] rev=gen-store-1 on (default): when a store into a JIT or alias page faults and no per-form emulator handled it, Wine decodes it with one generic AArch64 store decoder (STR/STUR/STTR, STP/STNP, ST1-ST4) and writes it through the alias; FEX's SIMD-store decline (ml-erE389) also covers the remaining SIMD store forms. The first 16 are logged. 0: as in 0.2.184 ([store-undecoded])."},
++    "env.MADEIRA_CS2_VOLATILE_STRIP": {"category": "Wine core (ntdll)", "title": "Counter-Strike 2: order every memory access (drop volatile metadata)", "kind": "bool", "default": "1",
++                "note": "[cs2-vmeta] (MetalSharp-Wine PR 172, Avery Felts) on (default), only for ...\\game\\bin\\win64\\cs2.exe: its x64 modules lose their MSVC volatile metadata, so FEX orders every access and Source 2's lock-free queue no longer reads a freed node (AV READ of 8 at tier0.dll+0x5693f). May cost speed. 0: as in 0.2.184."},
+     "env.MADEIRA_PROC_LIST_SYSTEM": {"category": "Wine core (ntdll)", "title": 'Wine: show the Idle and System processes', "kind": "bool", "default": "1",
+                 "note": '[proc-list-system] (Overwatch 2): on (default): the process list includes Idle (pid 0) and System (pid 4), and opening process 4 says access denied. Needs MADEIRA_BOOT_TIME. 0: as before.'},
+     "env.MADEIRA_INT2D_LOG": {"category": "Debugging / logs", "title": "Log what a game's handler gets for a breakpoint (int 0x2d / int3)", "kind": "bool", "default": "1",
+diff --git a/wine/dlls/ntdll/signal_arm64ec.c b/wine/dlls/ntdll/signal_arm64ec.c
+index 709df461..4c92660f 100644
+--- a/wine/dlls/ntdll/signal_arm64ec.c
++++ b/wine/dlls/ntdll/signal_arm64ec.c
+@@ -2975,6 +2975,70 @@ static void ios_notify_data_section_view( HANDLE handle, void *addr, SIZE_T size
+     pNotifyMapViewOfSection( handle, addr, (void *)(ULONG_PTR)(offset ? offset->QuadPart : 0), size, alloc, protect );
+ }
+ 
++/* cs2-volatile-metadata (185): port of MetalSharp-Wine PR 172 (Avery Felts, merged 2026-12-01, commit c7136c8;
++ * LGPL-2.1-or-later, as Wine), MetalSharp's comment follows. Madeira changes: the env gate and a log line.
++ *
++ * MetalSharp: programs whose x64 modules lose their volatile metadata before the emulator sees them.
++ *
++ * MSVC's volatile metadata lists the memory accesses of a module that need x86's ordering; FEX orders those and
++ * leaves every other access in the module unordered, which is faster. That is only right for code that marks all
++ * the memory its threads share as volatile. Source 2's lock-free queue (CTSQueue, in tier0.dll and inlined in
++ * rendersystemdx11.dll and the other modules) doesn't: its pop reads the head's count, the head, the head node's
++ * next pointer and the count again, and takes an unchanged count as proof that the next pointer was the head's.
++ * The count and the head are listed, the next pointer is a plain load. Left unordered, that load can come after
++ * the second read of the count, by when another thread has popped the node and put it on the free list, where its
++ * next pointer is null: Counter-Strike 2 crashed 25 to 45 s in, reading through that null (rendersystemdx11.dll,
++ * tier0.dll). Without the metadata FEX orders every access in these modules, as in a module that has none. */
++static BOOL process_strips_volatile_metadata(void)
++{
++    static const WCHAR cs2W[] = L"\\game\\bin\\win64\\cs2.exe";
++    static int strips = -1;
++
++    if (strips == -1)
++    {
++        /* iOS-Madeira: on by default for ...\game\bin\win64\cs2.exe only (Cameron, Dec 2 2026: CS2 does not run on
++         * 184); env MADEIRA_CS2_VOLATILE_STRIP = 0 (CS2's own config) turns it off. */
++        const UNICODE_STRING *path = &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName;
++        SIZE_T len = path->Length / sizeof(WCHAR), suffix = ARRAY_SIZE(cs2W) - 1;
++        UNICODE_STRING nm, val;
++        WCHAR buf[8];
++
++        RtlInitUnicodeString( &nm, L"MADEIRA_CS2_VOLATILE_STRIP" );
++        val.Buffer = buf; val.Length = 0; val.MaximumLength = sizeof(buf);
++        strips = !(!RtlQueryEnvironmentVariable_U( NULL, &nm, &val ) && val.Length == sizeof(WCHAR) && buf[0] == '0') &&
++                 path->Buffer && len >= suffix && !wcsnicmp( path->Buffer + len - suffix, cs2W, suffix );
++        if (strips) ERR( "[cs2-vmeta] cs2.exe: x64 modules lose their volatile metadata (FEX orders every access); "
++                         "env.MADEIRA_CS2_VOLATILE_STRIP = 0 turns this off\n" );
++    }
++    return strips;
++}
++
++static void strip_volatile_metadata( void *module )
++{
++    IMAGE_NT_HEADERS *nt = RtlImageNtHeader( module );
++    IMAGE_LOAD_CONFIG_DIRECTORY *cfg;
++    ULONG size, old_prot;
++    SIZE_T protect_size = sizeof(cfg->VolatileMetadataPointer);
++    void *protect_addr;
++
++    if (!nt || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) return;
++    if (!(cfg = RtlImageDirectoryEntryToData( module, TRUE, IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG, &size ))) return;
++    if (size < offsetof( IMAGE_LOAD_CONFIG_DIRECTORY, VolatileMetadataPointer ) + sizeof(cfg->VolatileMetadataPointer) ||
++        cfg->Size < offsetof( IMAGE_LOAD_CONFIG_DIRECTORY, VolatileMetadataPointer ) + sizeof(cfg->VolatileMetadataPointer) ||
++        !cfg->VolatileMetadataPointer)
++        return;
++    protect_addr = &cfg->VolatileMetadataPointer;
++    if (NtProtectVirtualMemory( NtCurrentProcess(), &protect_addr, &protect_size, PAGE_READWRITE, &old_prot )) return;
++    cfg->VolatileMetadataPointer = 0;
++    NtProtectVirtualMemory( NtCurrentProcess(), &protect_addr, &protect_size, old_prot, &old_prot );
++    {
++        static LONG strip_n;
++        LONG n = InterlockedIncrement( &strip_n );
++        if (n <= 16) ERR( "[cs2-vmeta] #%d stripped the volatile metadata of %p\n", (int)n, module );
++    }
++}
++
++
+ static void notify_map_view_of_section( HANDLE handle, void *addr, SIZE_T size, ULONG alloc,
+                                         ULONG protect, NTSTATUS *ret_status )
+ {
+@@ -3033,6 +3097,7 @@ static void notify_map_view_of_section( HANDLE handle, void *addr, SIZE_T size,
+         return;
+     }
+     ios_note_big_image( addr, size );
++    if (process_strips_volatile_metadata()) strip_volatile_metadata( addr );   /* cs2-volatile-metadata */
+     status = pNotifyMapViewOfSection( NULL, addr, NULL, size, alloc, protect );
+     if (NT_SUCCESS(status)) return;
+     NtUnmapViewOfSection( GetCurrentProcess(), addr );
