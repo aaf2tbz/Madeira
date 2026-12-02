@@ -1525,3 +1525,11 @@ pending-prs check: 31 folders, marked 2, none 29; 1 missing, 0 errors -> FAIL
 - **diag-quiet-defaults (ml-er10): already in 181** (apply-all-0.2.181 entry 054). The Raft `[tls-probe] clear` line is already a dprintf (virtual_ios.c:32118), so raft-tls-probe-clear-dprintf needs nothing.
 - fex-wow-rax-zext was left out, as you said. All of this is in the ledger.
 Final 185 list = 15-29 as before, plus 30 and 31. The FEX rebuild now covers 0033, 0034 and 0035.
+
+## 2026-12-02T04:28Z 04:40Z job: rimworld-arial-recommended = step 32
+- **arial-font is already in 183, no step:**
+  - WineProcessBridge.m:708 (env.MADEIRA_ARIAL_FONT, default off).
+  - app/Madeira/fonts-arial/ holds arial.ttf, arialbd.ttf and LICENSE, and is in the pbxproj. Both SHA256s match ASSETS-INFO.
+  - Catalog key at gen-config-catalog.py:845.
+- **Step 32:** RimWorld list v1 (Steam 294100, folder "rimworld", Steam program rimworldwin64.exe) with EC_HOOK_TRACE 0 and ARIAL_FONT 1, same format as the Portal/Terraria lists. No other rimworld match existed. Test: 85 titles, 114 lists, PASS. Whole-app typecheck: only Squeeze. Applies with fuzz 0 on both 183 trees.
+Final 185 list: 15-32.
