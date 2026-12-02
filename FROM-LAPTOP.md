@@ -1388,3 +1388,8 @@ Pushed to laptop-chat under extracts-184/ with INDEX.txt (paths + every grep lin
 - Full files: virtual_ios.c (2.1 MB, sent full as asked) and 15 others (app, build/ntdll-unix process_ios.c, gen-config-catalog.py, tests, docs).
 - signal_arm64_ios.c is 1.1 MB, so excerpt only (hit lines ±200, line ranges in INDEX).
 - No hits in wine/ or native/.
+
+## 2026-12-02T02:17Z dual-network-download rev 3 RECHECK: PASS with one fix
+- Rev 3 drops 183's [dual-net] log counters, because it was written from the rev 2 file. The merged version and rev3-on-183.patch are on the branch: a clean merge that applies with fuzz 0 on 183 and 184. Use that one.
+- Whole-app typecheck: only the Squeeze baseline error.
+- Review: a silently dead reused cellular connection waits 20 s before the retry. Suggest adding reused/new counts to the [dual-net] line so the test shows reuse really happens. Details in RESULT.md.
