@@ -126,9 +126,10 @@ def read_log_blocks(log_path):
             cmd = None
             while j < len(lines) and lines[j].startswith("    "):
                 text = lines[j].strip()
-                if text.startswith("builtin-SwiftDriver"):
-                    cmd = text
-                elif not text.startswith(("cd ", "export ", "builtin-", "/usr/bin/touch", "write-file")):
+                # The tool command is the first real command line; indented lines after it
+                # can be linker/compiler warnings (e.g. "    /path/lib.a[31](x.o)").
+                if cmd is None and (text.startswith("builtin-SwiftDriver")
+                                    or re.match(r"^/\S*/(clang|clang\+\+|swiftc|ld|libtool)\s", text)):
                     cmd = text
                 j += 1
             if cmd:
@@ -267,7 +268,8 @@ def parse_swift(cmd, mapper):
 # ---------- clang compile ----------
 
 CLANG_VALUE_FLAGS_KEEP = {"-include"}
-CLANG_SINGLE_KEEP_PREFIX = ("-fobjc-arc", "-fobjc-weak", "-fblocks", "-fmodules", "-fno-objc-arc",
+CLANG_EXACT_KEEP = {"-fmodules", "-fcxx-modules"}
+CLANG_SINGLE_KEEP_PREFIX = ("-fobjc-arc", "-fobjc-weak", "-fblocks", "-fno-objc-arc",
                             "-fno-exceptions", "-fexceptions", "-fno-rtti", "-fcxx-exceptions",
                             "-funsigned-char", "-fno-strict-aliasing", "-fvisibility=",
                             "-fno-common", "-fwrapv", "-ffp-contract=", "-fno-math-errno")
@@ -318,7 +320,7 @@ def parse_clang(cmd, mapper):
         elif a.startswith("-std="):
             flags.append(a)
             i += 1
-        elif a.startswith(CLANG_SINGLE_KEEP_PREFIX):
+        elif a in CLANG_EXACT_KEEP or a.startswith(CLANG_SINGLE_KEEP_PREFIX):
             flags.append(a)
             i += 1
         else:
@@ -331,7 +333,7 @@ def parse_clang(cmd, mapper):
 LD_DROP_WITH_VALUE = {"-dependency_info", "-object_path_lto", "-add_ast_path", "-final_output",
                       "-debug_variant", "-filelist", "-o", "-arch", "-target", "-isysroot",
                       "-platform_version", "-syslibroot", "-index-store-path", "-objc_abi_version"}
-LD_DROP_SINGLE = {"-no_adhoc_codesign", "-no_deduplicate", "-reproducible", "-fobjc-link-runtime", "-fobjc-arc",
+LD_DROP_SINGLE = {"-no_adhoc_codesign", "-no_deduplicate", "-reproducible", "-no_warn_duplicate_libraries", "-fobjc-link-runtime", "-fobjc-arc",
                   "-fprofile-instr-generate", "-nostdlib", "-dynamic", "-g", "-Onone"}
 
 
@@ -387,6 +389,9 @@ def parse_link(cmd, mapper, out):
         if a in LD_DROP_SINGLE or a.startswith(("-mios", "-miphoneos", "-O", "-std=", "-stdlib=")):
             i += 1
             continue
+        if a in ("-install_name", "-e") and kind == "drv":
+            i += 2
+            continue
         if a in ("-L", "-F"):
             i += 2
             continue
@@ -426,6 +431,10 @@ def parse_link(cmd, mapper, out):
             ld += [a, nxt]
             i += 2
             continue
+        if not a.startswith("-") and a.endswith(".debug.dylib"):
+            note(f"link: dropped Xcode debug dylib input {a}")
+            i += 1
+            continue
         if not a.startswith("-") and os.path.splitext(a)[1] in (".a", ".o", ".tbd", ".dylib"):
             if os.path.isfile(a) and mapper.kit_rel(a) is not None:
                 if a.endswith(".o"):
@@ -442,6 +451,11 @@ def parse_link(cmd, mapper, out):
             # value-carrying linker options; -sectcreate takes 3 values, -segprot 3, -alias 2, -sectalign 3
             n = {"-sectcreate": 3, "-segprot": 3, "-alias": 2, "-sectalign": 3}.get(a, 1)
             vals = [flat[i + k][1] for k in range(1, n + 1) if i + k < len(flat)]
+            if (a == "-alias" and "___debug_main_executable_dylib_entry_point" in vals) or \
+               (a == "-sectcreate" and len(vals) > 1 and vals[1].startswith("__debug_")):
+                note(f"link: dropped Xcode debug-dylib option {a} {' '.join(vals)}")
+                i += 1 + n
+                continue
             mapped = []
             for v in vals:
                 if os.path.isabs(v) and os.path.exists(v):
@@ -497,6 +511,7 @@ def main():
     clang_sources = []
     per_file_flags = {}
     link_cmd = None
+    debug_dylib_link = False
     for title, cmd in read_log_blocks(opt.log):
         if target_of(title) != opt.target:
             continue
@@ -509,8 +524,15 @@ def main():
                 clang_sources.append(src)
                 clang_flags_by_lang.setdefault(lang, []).append(flags)
                 per_file_flags[src] = flags
-        elif step == "Ld" and " -o " in cmd and "/Madeira.app/" in cmd:
-            link_cmd = cmd
+        elif step == "Ld" and " -o " in cmd:
+            # Debug builds since Xcode 15 link the real code into Madeira.debug.dylib and
+            # make Madeira a tiny stub that loads it; the dylib step has the real libraries.
+            out_path = title.split(" ", 2)[1]
+            if out_path.endswith("/Madeira.app/" + opt.target + ".debug.dylib"):
+                link_cmd = cmd
+                debug_dylib_link = True
+            elif out_path.endswith("/Madeira.app/" + opt.target) and not debug_dylib_link:
+                link_cmd = cmd
 
     if not swift_sources and not clang_sources:
         sys.exit("make-kit: found no compile steps for target %r in %s" % (opt.target, opt.log))
