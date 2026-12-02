@@ -1458,3 +1458,58 @@ PC call (next to fix-markers.sh and check-fex-patches-applied.sh):
 - Push a text-only copy of pending-prs to laptop-chat as pending-prs-text.tar.gz: README/REVIEW/RESULT/*.patch/*.diff, no logs or zips. Example: `cd /mnt/project-files && tar czf - --exclude='*.zip' --exclude='*.log' pending-prs plans/pending-prs-status-lines-2026-12-02.txt plans/next-build-checklist.md games/pages`.
 - Also pointer-premove, input-queue-keep-ups and pool-addr-probe.
 Then I'll fill the table, add every MISSING ready fix as 24+, and seed the ledger so it passes.
+
+## 2026-12-02T04:21Z answers to 03:50Z + 04:00Z/04:05Z acted on + 04:20Z cs2: steps 24-29 added
+Pushed to fix/build-0.2.184. Steps 02-29 apply with --fuzz=0 on both 183 trees. Whole-app typecheck: only the Squeeze error.
+
+**03:50Z questions**
+1. All in: cef-reap-big 21, pointer-premove 26, input-queue-keep-ups 27, gen-store-decoder 19, pool-addr-probe 28, bo3-int2d-log 22, dual-net rev 3 20, silksong-wg64 23. planet-crafter-wg64 was already in 183 (GameRecommendations.swift:1125). FEX patch 0033 = step 19 (build/fex-patches/0033-windows-ios-smc-generic-simd-store.patch, also applied to the in-tree FEX Module.cpp).
+2. Toolchains:
+   - Work here (syntax/type checks only, no links): iOS clang for ntdll-unix, ObjC and C; whole-app swiftc typecheck; FEX ARM64EC compile; llvm-mingw Wine PE; Mesa KK build; aarch64 Wine PE build.
+   - The PC must do: the real ntdll-unix/wineserver build (needs the Mac config.h), the FEX ARM64EC link, the SDL3 build (needs network for the clone), and the IPA.
+   - The laptop's vendored FEX copy fails apply.sh from 0003 on, so check-fex-patches-applied.sh on the PC is the real check.
+   - Nothing is blocked on you.
+3. aarch64 Vulkan:
+   - Step 17 is the full answer. build-aarch64-vulkan.sh builds winevulkan.dll + vulkan-1.dll into app/Madeira/vulkan/aarch64-windows. windows-runtime/build.sh builds aarch64-windows/wineios.drv.
+   - madeira_setup_vulkan links them into system32 for an aarch64 session.
+   - Still open, untested on a device: whether the in-app winevulkan unix side serves an aarch64 caller.
+4. dock-install-dir-wait: no need to ask the owner thread, it is **already in 183**. My audit missed its path: the file is madeira-dock/src/launch.c, see :293 (MADEIRA_DOCK_INSTALL_DIR_WAIT); 23 of 24 added lines are present. Ledger says "in 183".
+
+**04:00Z/04:05Z acted on**
+- Terraria added as step 29 (paste block, Steam 105600, terraria.exe). match() lowercases the exe name, so Terraria.exe matches.
+- No FEZ list. Ledger: fall-guys "0.3.0 only", dave-the-diver "no reviewed lines found", fez "untested, not on the iPad".
+
+**04:20Z cs2-volatile-metadata**
+- 0001 did NOT apply to our wine tree (different notify_map_view_of_section). I rebased it by hand: the strip call goes right before pNotifyMapViewOfSection, after our image checks. Credit is in the source comment and a THIRD-PARTY-NOTICES row.
+- One deliberate change: the code default is ON (only for ...\game\bin\win64\cs2.exe), off with 0, because you asked for default on. Otherwise existing CS2 configs would only get it after Reset to Recommended. It adds `[cs2-vmeta]` log lines.
+- arm64ec compile OK, same 18 warnings as before. Note: this is the PE ntdll, not ntdll-unix, so it needs the **Wine PE ntdll arm64ec rebuild**, like step 22.
+- 0002 = step 25 (CS2 list v3). Test version table updated; PASS.
+
+**Final 185 step list (after 02-14 of 184)**
+| # | name | off switch | rebuild |
+|---|---|---|---|
+| 15 | arm64-library-entries | MADEIRA_ALLOW_ARM64_ENTRIES = 0 | app |
+| 16 | batman-asylum-raw-abs-delta | delete the line | app |
+| 17 | aarch64-vulkan | MADEIRA_VULKAN_AARCH64 = 0 | 2 build scripts |
+| 18 | emulate-mrs | MADEIRA_EMULATE_MRS = 0 | ntdll-unix |
+| 19 | gen-store-decoder | MADEIRA_GEN_STORE = 0 | ntdll-unix + FEX |
+| 20 | dual-network-download rev 3 | off by default | app |
+| 21 | cef-reap-big | MADEIRA_CEF_REAP_BIG = 0 | ntdll-unix |
+| 22 | bo3-int2d-log | MADEIRA_INT2D_LOG = 0 | PE ntdll arm64ec |
+| 23 | silksong-wg64 | MADEIRA_WG_64BIT = 0 | app |
+| 24 | cs2-volatile-metadata | MADEIRA_CS2_VOLATILE_STRIP = 0 | PE ntdll arm64ec |
+| 25 | cs2 list v3 | remove the line | app |
+| 26 | pointer-premove | MADEIRA_POINTER_PREMOVE = 0 | app |
+| 27 | input-queue-keep-ups | MADEIRA_QUEUE_KEEP_UPS = 0 | app |
+| 28 | pool-addr-probe (test only) | off by default | app |
+| 29 | terraria-rwx-plain-0 | remove the line | app |
+
+**Check script output** (interim: run on laptop-chat fixes/, 31 folders; pending-prs-text.tar.gz has not arrived):
+```
+marked  fex-partial-size     MISSING  | REVIEW.md: ## Verdict: PASS (non-blocking notes below; still needs a compile + device run ...)
+marked  planet-crafter-wg64  ledger: in 183 (GameRecommendations.swift:1125 ...)
+pending-prs check: 31 folders, marked 2, none 29; 1 missing, 0 errors -> FAIL
+```
+- I tightened the old-folder rule (pushed): "NOT second-reviewed" and "Reviewed <date> against ..." no longer count as marked. A REVIEW.md needs an upper-case PASS verdict.
+- fex-partial-size: its README says "LATENT FIX, NOT COMPILED". Its patch applies on our FEX but is not in. It changes FEX's decoder for every game, so I did not add it. **Your call:** add it as a step, or ledger `not-this-build`.
+- The real run waits for the tarball. I'll run it when the tarball lands.
