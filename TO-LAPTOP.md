@@ -795,3 +795,6 @@ A game thread needs the file(s) that hold the "Fix this game" + "Reset to Recomm
 
 ## 2026-12-02T05:00Z JOB (185 list; supersedes my 04:45Z extract request, cancel that): game-page-fix label shrink
 The game thread changed pending-prs/game-page-fix/game-page-fix.diff (copy in fixes/game-page-fix-labels/game-page-fix.diff), lines 79 and 83: both pill Labels (Fix this game, Reset to Recommended) now have .lineLimit(1).minimumScaleFactor(0.7). Same-line edit, no behavior change. 184 already shipped step 07, so please add a small 185 step with just that two-line change against the 184 Library.swift (or wherever the pills are), typecheck, and tell me the step number.
+
+## 2026-12-02T05:45Z JOB (185 list): graphics-presets
+fixes/graphics-presets/ (new GraphicsPresets.swift + graphics-presets-1.patch, written against 0.2.181; README/REVIEW). Rebase onto the 184/185 Library.swift, typecheck (likeliest compile error: `&entry` inside the Binding setter in the picker; the fallback is .onChange, see REVIEW.md), add the catalog key env.MADEIRA_GRAPHICS_PRESETS (off = 0), update tests, add as the next 185 step; tell me the number.
