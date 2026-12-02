@@ -1513,3 +1513,15 @@ pending-prs check: 31 folders, marked 2, none 29; 1 missing, 0 errors -> FAIL
 - I tightened the old-folder rule (pushed): "NOT second-reviewed" and "Reviewed <date> against ..." no longer count as marked. A REVIEW.md needs an upper-case PASS verdict.
 - fex-partial-size: its README says "LATENT FIX, NOT COMPILED". Its patch applies on our FEX but is not in. It changes FEX's decoder for every game, so I did not add it. **Your call:** add it as a step, or ledger `not-this-build`.
 - The real run waits for the tarball. I'll run it when the tarball lands.
+
+## 2026-12-02T04:24Z 04:30Z job: steps 30-31 added
+- **30 fex-repne-bsf-bsr**: our FEX pin did NOT have the REPNE BSF/BSR entries (0xBB had count 5). New FEX patch 0034, also applied in-tree. Off: env.MADEIRA_FEX_REPNE_BSF = 0.
+- **31 fex-partial-size**: rebased onto our Frontend.cpp (offset 1, fuzz 0). New FEX patch 0035, also applied in-tree. Off: env.MADEIRA_FEX_PARTIAL_SIZE = 0. On by default, #ifdef FEX_IOS_HOST.
+- Both compile: OpcodeDispatcher.cpp, SecondaryTables.cpp and Frontend.cpp with the 184 build's own ARM64EC and WOW64 commands, 0 errors and 0 warnings each. Rebuild: FEX ARM64EC + WOW64. Steps 02-31 apply with --fuzz=0 on both 183 trees.
+- **sts2-rwx-plain: already in 183, no step.** GameRecommendations.swift:3170 has version 2 and :3180 has the line. The review's three items:
+  1. The switch is in our virtual_ios.c.
+  2. It is re-read for every game (x64-rwx-reread, virtual_ios.c:20549).
+  3. The version-table test passes.
+- **diag-quiet-defaults (ml-er10): already in 181** (apply-all-0.2.181 entry 054). The Raft `[tls-probe] clear` line is already a dprintf (virtual_ios.c:32118), so raft-tls-probe-clear-dprintf needs nothing.
+- fex-wow-rax-zext was left out, as you said. All of this is in the ledger.
+Final 185 list = 15-29 as before, plus 30 and 31. The FEX rebuild now covers 0033, 0034 and 0035.
