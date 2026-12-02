@@ -1,0 +1,104 @@
+diff --git a/FEX/FEXCore/Source/Interface/Core/Frontend.cpp b/FEX/FEXCore/Source/Interface/Core/Frontend.cpp
+index 5d7c3fb8..1802396d 100644
+--- a/FEX/FEXCore/Source/Interface/Core/Frontend.cpp
++++ b/FEX/FEXCore/Source/Interface/Core/Frontend.cpp
+@@ -15,6 +15,8 @@ $end_info$
+ 
+ #include <array>
+ #include <algorithm>
++#include <atomic>
++#include <cstdlib>
+ #include <cstring>
+ #include <FEXCore/Config/Config.h>
+ #include <FEXCore/Core/X86Enums.h>
+@@ -1124,6 +1126,29 @@ Decoder::DecodedBlockStatus Decoder::DecodeInstruction(uint64_t PC) {
+     // A decode error can be caused by substituting zero for an inaccessible
+     // instruction byte, so the instruction fetch fault takes priority.
+     if (HitNonExecutableRange) {
++#ifdef FEX_IOS_HOST
++      /* madeira-bcd partial-size (env MADEIRA_FEX_PARTIAL_SIZE = 0 turns it off). Idea from FEX-Emu/FEX issue #6141
++       * ("[Overwatch]: hang ~2 min after launch", MIT; our own code): InstSize is only set when decoding finishes,
++       * so when the zero FEX substitutes for an unreadable byte makes the decoder bail out early, InstSize is still
++       * 0 although InstructionSize bytes WERE read from executable memory. That returned NOEXEC_INST, i.e. a fault
++       * at the readable instruction start, and a decrypt-on-fault handler (Blizzard's loader) sees nothing to
++       * unlock there and resumes into the same fault forever. Hardware reports the first unreadable byte: treat
++       * it as a partial decode of the bytes actually read. */
++      static int PartialSizeMode = -1;   /* plain int: word-sized global, matching the iOS relocation guards */
++      if (PartialSizeMode < 0) {
++        const char* Opt = getenv("MADEIRA_FEX_PARTIAL_SIZE");
++        PartialSizeMode = (Opt && Opt[0] == '0') ? 0 : 1;
++      }
++      if (PartialSizeMode && !DecodeInst->InstSize && InstructionSize > 0 && InstructionSize < MAX_INST_SIZE) {
++        DecodeInst->InstSize = InstructionSize;
++        static std::atomic<uint32_t> PartialSizeCount {0};
++        const uint32_t N = PartialSizeCount.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (N <= 16) {
++          LogMan::Msg::EFmt("[partial-size] #{} pc {:#x}: decode stopped after {} readable bytes -> partial fault at {:#x} "
++                            "rev=partial-size", N, PC, InstructionSize, PC + InstructionSize);
++        }
++      }
++#endif
+       return DecodeInst->InstSize ? DecodedBlockStatus::PARTIAL_DECODE_INST : DecodedBlockStatus::NOEXEC_INST;
+     }
+ 
+diff --git a/build/fex-patches/0035-fexcore-partial-size.patch b/build/fex-patches/0035-fexcore-partial-size.patch
+new file mode 100644
+index 00000000..e7c5e5c0
+--- /dev/null
++++ b/build/fex-patches/0035-fexcore-partial-size.patch
+@@ -0,0 +1,42 @@
++diff -ru a/FEXCore/Source/Interface/Core/Frontend.cpp b/FEXCore/Source/Interface/Core/Frontend.cpp
++--- a/FEXCore/Source/Interface/Core/Frontend.cpp	2026-11-21 08:13:39.239807253 +0000
+++++ b/FEXCore/Source/Interface/Core/Frontend.cpp	2026-11-21 08:13:46.565850944 +0000
++@@ -14,6 +14,8 @@
++ 
++ #include <array>
++ #include <algorithm>
+++#include <atomic>
+++#include <cstdlib>
++ #include <cstring>
++ #include <FEXCore/Config/Config.h>
++ #include <FEXCore/Core/X86Enums.h>
++@@ -1124,6 +1126,29 @@
++     // A decode error can be caused by substituting zero for an inaccessible
++     // instruction byte, so the instruction fetch fault takes priority.
++     if (HitNonExecutableRange) {
+++#ifdef FEX_IOS_HOST
+++      /* madeira-bcd partial-size (env MADEIRA_FEX_PARTIAL_SIZE = 0 turns it off). Idea from FEX-Emu/FEX issue #6141
+++       * ("[Overwatch]: hang ~2 min after launch", MIT; our own code): InstSize is only set when decoding finishes,
+++       * so when the zero FEX substitutes for an unreadable byte makes the decoder bail out early, InstSize is still
+++       * 0 although InstructionSize bytes WERE read from executable memory. That returned NOEXEC_INST, i.e. a fault
+++       * at the readable instruction start, and a decrypt-on-fault handler (Blizzard's loader) sees nothing to
+++       * unlock there and resumes into the same fault forever. Hardware reports the first unreadable byte: treat
+++       * it as a partial decode of the bytes actually read. */
+++      static int PartialSizeMode = -1;   /* plain int: word-sized global, matching the iOS relocation guards */
+++      if (PartialSizeMode < 0) {
+++        const char* Opt = getenv("MADEIRA_FEX_PARTIAL_SIZE");
+++        PartialSizeMode = (Opt && Opt[0] == '0') ? 0 : 1;
+++      }
+++      if (PartialSizeMode && !DecodeInst->InstSize && InstructionSize > 0 && InstructionSize < MAX_INST_SIZE) {
+++        DecodeInst->InstSize = InstructionSize;
+++        static std::atomic<uint32_t> PartialSizeCount {0};
+++        const uint32_t N = PartialSizeCount.fetch_add(1, std::memory_order_relaxed) + 1;
+++        if (N <= 16) {
+++          LogMan::Msg::EFmt("[partial-size] #{} pc {:#x}: decode stopped after {} readable bytes -> partial fault at {:#x} "
+++                            "rev=partial-size", N, PC, InstructionSize, PC + InstructionSize);
+++        }
+++      }
+++#endif
++       return DecodeInst->InstSize ? DecodedBlockStatus::PARTIAL_DECODE_INST : DecodedBlockStatus::NOEXEC_INST;
++     }
++ 
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index ca9970be..f0cffc17 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -850,6 +850,8 @@ OVERLAY = {
+                 "note": "[isec-bound] (Overwatch 2): on (default): a lookup of the image section that holds an address stops at the image's own section count. Credit: BOR1NG (Avery Felts), MetalSharp-Wine 554d343543, LGPL-2.1. 0: as before."},
+     "env.MADEIRA_FEX_REPNE_BSF": {"category": "x86 emulation (FEX)", "title": "FEX: BSF/BSR with a REPNE prefix (SecuROM)", "kind": "bool", "default": "1",
+                 "note": "fex-repne-bsf-bsr (FEX-Emu PR #6126, MIT) on (default): \"repne bsf\" / \"repne bsr\" run as plain BSF/BSR, as on real CPUs (SecuROM-protected games). 0: they raise an illegal-instruction exception, as in 0.2.184."},
++    "env.MADEIRA_FEX_PARTIAL_SIZE": {"category": "x86 emulation (FEX)", "title": "FEX: report an instruction fetch fault at the first unreadable byte", "kind": "bool", "default": "1",
++                "note": "[partial-size] (idea from FEX-Emu issue #6141, Overwatch 2 / Blizzard loader) on (default): when decoding stops at an unreadable byte with part of the instruction already read, the fault is reported at the first unreadable byte (as hardware does), not at the instruction start, so a decrypt-on-fault handler can unlock the right page. First 16 logged. 0: as in 0.2.184."},
+     "env.MADEIRA_FEX_POP_RSP_FAULT": {"category": "x86 emulation (FEX)", "title": "FEX: POP into a stack-relative address that faults", "kind": "bool", "default": "1",
+                 "note": "[pop-rsp-fault] (Overwatch 2): on (default): a POP whose memory operand faults is resumed with RSP in the right place, not off by the operand size. Credit: BOR1NG (Avery Felts), MetalSharp-Wine FEX patch 0003, MIT. 0: the old single path."},
+     "env.MADEIRA_FEX_X87_FLAGS": {"category": "x86 emulation (FEX)", "title": "FEX: x87 exception flags", "kind": "bool", "default": "1",

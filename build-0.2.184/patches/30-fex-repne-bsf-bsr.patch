@@ -1,0 +1,214 @@
+diff --git a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+index 8ce2b674..f8ee09fd 100644
+--- a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -4008,6 +4008,34 @@ void OpDispatchBuilder::IDIVOp(OpcodeArgs) {
+                 X86State::RFLAG_PF_RAW_LOC, X86State::RFLAG_CF_RAW_LOC);
+ }
+ 
++// MADEIRA fex-repne-bsf-bsr: an F2 (REPNE) prefix on BSF/BSR is ignored by real CPUs; SecuROM uses it
++// (FEX-Emu #6124, fix adapted from PR #6126, MIT). The decoder now accepts the form and these run plain
++// BSF/BSR. MADEIRA_FEX_REPNE_BSF=0 makes them raise the same illegal-instruction exception (InvalidOp) as the
++// old "not decodable" path did for the guest. Read once per process.
++static bool RepNEBitScanOn() {
++  static const bool Enabled = [] {
++    const char* Env = getenv("MADEIRA_FEX_REPNE_BSF");
++    return !(Env && Env[0] == '0' && Env[1] == '\0');
++  }();
++  return Enabled;
++}
++
++void OpDispatchBuilder::BSFRepNEOp(OpcodeArgs) {
++  if (!RepNEBitScanOn()) {
++    InvalidOp(Op);
++    return;
++  }
++  BSFOp(Op);
++}
++
++void OpDispatchBuilder::BSRRepNEOp(OpcodeArgs) {
++  if (!RepNEBitScanOn()) {
++    InvalidOp(Op);
++    return;
++  }
++  BSROp(Op);
++}
++
+ void OpDispatchBuilder::BSFOp(OpcodeArgs) {
+   const auto GPRSize = GetGPROpSize();
+   const auto DstSize = OpSizeFromDst(Op) == OpSize::i16Bit ? OpSize::i16Bit : GPRSize;
+diff --git a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+index d3be2e19..79996016 100644
+--- a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
++++ b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+@@ -513,6 +513,9 @@ public:
+ #endif
+   void BSFOp(OpcodeArgs);
+   void BSROp(OpcodeArgs);
++  // MADEIRA fex-repne-bsf-bsr: F2 (REPNE) BSF/BSR, see OpcodeDispatcher.cpp.
++  void BSFRepNEOp(OpcodeArgs);
++  void BSRRepNEOp(OpcodeArgs);
+   void CMPXCHGOp(OpcodeArgs);
+   void CMPXCHGPairOp(OpcodeArgs);
+   void MULOp(OpcodeArgs);
+diff --git a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
+index c2affd4e..e783a9be 100644
+--- a/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
++++ b/FEX/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
+@@ -201,6 +201,8 @@ constexpr DispatchTableEntry OpDispatch_SecondaryRepNEModTables[] = {
+   {0x79, 1, &OpDispatchBuilder::Insertq},
+   {0x7C, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::VectorALUOp, IR::OP_VFADDP, OpSize::i32Bit>},
+   {0x7D, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::HSUBP, OpSize::i32Bit>},
++  {0xBC, 1, &OpDispatchBuilder::BSFRepNEOp},
++  {0xBD, 1, &OpDispatchBuilder::BSRRepNEOp},
+   {0xD0, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::ADDSUBPOp, OpSize::i32Bit>},
+   {0xD6, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::MOVQ2DQ, false>},
+   {0xC2, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::InsertScalarFCMPOp, OpSize::i64Bit>},
+diff --git a/FEX/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp b/FEX/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
+index cd793be9..0a41c285 100644
+--- a/FEX/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
++++ b/FEX/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
+@@ -454,10 +454,13 @@ constexpr std::array<X86InstInfo, MAX_REPNE_MOD_TABLE_SIZE> RepNEModOps = []() c
+     {0x90, 16, X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
+     {0xA0, 16, X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
+     {0xB0, 8,  X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
+-    {0xB8, 1, X86InstInfo{"",           TYPE_INVALID, FLAGS_NONE,                                                               0}},
++    {0xB8, 1, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                               0}},
+     {0xB9, 1, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                        0}},
+     {0xBA, 1, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                        0}},
+-    {0xBB, 5,  X86InstInfo{"",         TYPE_INVALID, FLAGS_NONE,                                                         0}},
++    {0xBB, 1, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
++    {0xBC, 1, X86InstInfo{"BSF",       TYPE_INST, FLAGS_MODRM | FLAGS_NO_PREFIX_ORDER | FLAGS_NO_OVERLAY66,              0}},
++    {0xBD, 1, X86InstInfo{"BSR",       TYPE_INST, FLAGS_MODRM | FLAGS_NO_PREFIX_ORDER | FLAGS_NO_OVERLAY66,              0}},
++    {0xBE, 2, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
+     {0xC0, 2, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
+     {0xC2, 1, X86InstInfo{"CMPSD",     TYPE_INST, GenFlagsSizes(SIZE_128BIT, SIZE_64BIT) | FLAGS_MODRM | FLAGS_XMM_FLAGS,                    1}},
+     {0xC3, 5, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
+diff --git a/build/fex-patches/0034-fexcore-repne-bsf-bsr.patch b/build/fex-patches/0034-fexcore-repne-bsf-bsr.patch
+new file mode 100644
+index 00000000..ab3b25eb
+--- /dev/null
++++ b/build/fex-patches/0034-fexcore-repne-bsf-bsr.patch
+@@ -0,0 +1,109 @@
++Decoder: accept BSF/BSR with a REPNE (F2) prefix
++
++On real x86 CPUs an F2 prefix in front of BSF (0F BC) or BSR (0F BD) is
++ignored and the instruction runs as plain BSF/BSR. FEX's REPNE table had no
++entry for them, so the instruction was invalid: the game got an illegal
++instruction exception and crashed. FEX-Emu found SecuROM-protected games use
++this form (FEX-Emu issue #6124).
++
++Adapted from FEX-Emu PR #6126 (commit 059a623, MIT): the two table entries
++in X86Tables/SecondaryTables.cpp and OpcodeDispatcher/SecondaryTables.h,
++plus the two small handlers for the off switch. Our
++F3 (TZCNT/LZCNT) handling is not touched. Upstream's unit tests are not
++included (our tree has no unittests folder).
++
++Off: MADEIRA_FEX_REPNE_BSF=0. The decoder still accepts the form, but the
++two new handlers (BSFRepNEOp / BSRRepNEOp in OpcodeDispatcher.cpp) then
++raise the illegal-instruction exception through InvalidOp, as the old
++decode-failure path did.
++Read once per process.
++
++Applies on our FEX after 0001-0005.
++Madeira-only: not for FEX-Emu.
++
++diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++index 03b416c..92c09a2 100644
++--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++@@ -3981,6 +3981,34 @@ void OpDispatchBuilder::IDIVOp(OpcodeArgs) {
++                 X86State::RFLAG_PF_RAW_LOC, X86State::RFLAG_CF_RAW_LOC);
++ }
++ 
+++// MADEIRA fex-repne-bsf-bsr: an F2 (REPNE) prefix on BSF/BSR is ignored by real CPUs; SecuROM uses it
+++// (FEX-Emu #6124, fix adapted from PR #6126, MIT). The decoder now accepts the form and these run plain
+++// BSF/BSR. MADEIRA_FEX_REPNE_BSF=0 makes them raise the same illegal-instruction exception (InvalidOp) as the
+++// old "not decodable" path did for the guest. Read once per process.
+++static bool RepNEBitScanOn() {
+++  static const bool Enabled = [] {
+++    const char* Env = getenv("MADEIRA_FEX_REPNE_BSF");
+++    return !(Env && Env[0] == '0' && Env[1] == '\0');
+++  }();
+++  return Enabled;
+++}
+++
+++void OpDispatchBuilder::BSFRepNEOp(OpcodeArgs) {
+++  if (!RepNEBitScanOn()) {
+++    InvalidOp(Op);
+++    return;
+++  }
+++  BSFOp(Op);
+++}
+++
+++void OpDispatchBuilder::BSRRepNEOp(OpcodeArgs) {
+++  if (!RepNEBitScanOn()) {
+++    InvalidOp(Op);
+++    return;
+++  }
+++  BSROp(Op);
+++}
+++
++ void OpDispatchBuilder::BSFOp(OpcodeArgs) {
++   const auto GPRSize = GetGPROpSize();
++   const auto DstSize = OpSizeFromDst(Op) == OpSize::i16Bit ? OpSize::i16Bit : GPRSize;
++diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
++index 46e6f35..60a311c 100644
++--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
++@@ -491,6 +491,9 @@ public:
++ #endif
++   void BSFOp(OpcodeArgs);
++   void BSROp(OpcodeArgs);
+++  // MADEIRA fex-repne-bsf-bsr: F2 (REPNE) BSF/BSR, see OpcodeDispatcher.cpp.
+++  void BSFRepNEOp(OpcodeArgs);
+++  void BSRRepNEOp(OpcodeArgs);
++   void CMPXCHGOp(OpcodeArgs);
++   void CMPXCHGPairOp(OpcodeArgs);
++   void MULOp(OpcodeArgs);
++diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
++index c2affd4..e783a9b 100644
++--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
+++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
++@@ -201,6 +201,8 @@ constexpr DispatchTableEntry OpDispatch_SecondaryRepNEModTables[] = {
++   {0x79, 1, &OpDispatchBuilder::Insertq},
++   {0x7C, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::VectorALUOp, IR::OP_VFADDP, OpSize::i32Bit>},
++   {0x7D, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::HSUBP, OpSize::i32Bit>},
+++  {0xBC, 1, &OpDispatchBuilder::BSFRepNEOp},
+++  {0xBD, 1, &OpDispatchBuilder::BSRRepNEOp},
++   {0xD0, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::ADDSUBPOp, OpSize::i32Bit>},
++   {0xD6, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::MOVQ2DQ, false>},
++   {0xC2, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::InsertScalarFCMPOp, OpSize::i64Bit>},
++diff --git a/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp b/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
++index cd793be..0a41c28 100644
++--- a/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
+++++ b/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
++@@ -454,10 +454,13 @@ constexpr std::array<X86InstInfo, MAX_REPNE_MOD_TABLE_SIZE> RepNEModOps = []() c
++     {0x90, 16, X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
++     {0xA0, 16, X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
++     {0xB0, 8,  X86InstInfo{"",         TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
++-    {0xB8, 1, X86InstInfo{"",           TYPE_INVALID, FLAGS_NONE,                                                               0}},
+++    {0xB8, 1, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                               0}},
++     {0xB9, 1, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                        0}},
++     {0xBA, 1, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                        0}},
++-    {0xBB, 5,  X86InstInfo{"",         TYPE_INVALID, FLAGS_NONE,                                                         0}},
+++    {0xBB, 1, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
+++    {0xBC, 1, X86InstInfo{"BSF",       TYPE_INST, FLAGS_MODRM | FLAGS_NO_PREFIX_ORDER | FLAGS_NO_OVERLAY66,              0}},
+++    {0xBD, 1, X86InstInfo{"BSR",       TYPE_INST, FLAGS_MODRM | FLAGS_NO_PREFIX_ORDER | FLAGS_NO_OVERLAY66,              0}},
+++    {0xBE, 2, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
++     {0xC0, 2, X86InstInfo{"",          TYPE_COPY_OTHER, FLAGS_NONE,                                                      0}},
++     {0xC2, 1, X86InstInfo{"CMPSD",     TYPE_INST, GenFlagsSizes(SIZE_128BIT, SIZE_64BIT) | FLAGS_MODRM | FLAGS_XMM_FLAGS,                    1}},
++     {0xC3, 5, X86InstInfo{"",          TYPE_INVALID, FLAGS_NONE,                                                         0}},
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 988a21b5..ca9970be 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -848,6 +848,8 @@ OVERLAY = {
+                 "note": "[bsd-sockets] (Overwatch 2): on (default): socket calls (connect, send, shutdown and the wait for a connection) follow the host's own behaviour, which Overwatch 2's network code expects. Credit: BOR1NG (Avery Felts), MetalSharp-Wine patch 0155, LGPL-2.1. 0: as before."},
+     "env.MADEIRA_EC_ISEC_BOUND": {"category": "Wine core (ntdll)", "title": "Wine: bound a program's section-table lookup", "kind": "bool", "default": "1",
+                 "note": "[isec-bound] (Overwatch 2): on (default): a lookup of the image section that holds an address stops at the image's own section count. Credit: BOR1NG (Avery Felts), MetalSharp-Wine 554d343543, LGPL-2.1. 0: as before."},
++    "env.MADEIRA_FEX_REPNE_BSF": {"category": "x86 emulation (FEX)", "title": "FEX: BSF/BSR with a REPNE prefix (SecuROM)", "kind": "bool", "default": "1",
++                "note": "fex-repne-bsf-bsr (FEX-Emu PR #6126, MIT) on (default): \"repne bsf\" / \"repne bsr\" run as plain BSF/BSR, as on real CPUs (SecuROM-protected games). 0: they raise an illegal-instruction exception, as in 0.2.184."},
+     "env.MADEIRA_FEX_POP_RSP_FAULT": {"category": "x86 emulation (FEX)", "title": "FEX: POP into a stack-relative address that faults", "kind": "bool", "default": "1",
+                 "note": "[pop-rsp-fault] (Overwatch 2): on (default): a POP whose memory operand faults is resumed with RSP in the right place, not off by the operand size. Credit: BOR1NG (Avery Felts), MetalSharp-Wine FEX patch 0003, MIT. 0: the old single path."},
+     "env.MADEIRA_FEX_X87_FLAGS": {"category": "x86 emulation (FEX)", "title": "FEX: x87 exception flags", "kind": "bool", "default": "1",
