@@ -1,0 +1,20 @@
+--- a/app/Madeira/GameRecommendations.swift
++++ b/app/Madeira/GameRecommendations.swift
+@@
+     static let slayTheSpire2 = GameRecommendation(
+-        id: "slay-the-spire-2", title: "Slay the Spire 2", version: 1,
++        id: "slay-the-spire-2", title: "Slay the Spire 2", version: 2,
+         config: """
+         # Madeira's recommended settings for Slay the Spire 2.
+         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+         pool = 896
+         pool-split = 1
+         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+         env.DOTNET_GCRegionRange = 400000000
+         env.DOTNET_EnableWriteXorExecute = 0
+         env.MADEIRA_EC_HOOK_TRACE = 0
++        # .NET's code memory as plain memory: fewer slow stretches (5-56 fps -> steady ~40 fps on 0.2.70).
++        env.MADEIRA_X64_RWX_PLAIN = 1
+         # The defaults this list was tested with (upstream's differ).
+         env.MADEIRA_FREE_DELAY_MS = 2000
+         env.MADEIRA_CTX_CPU_AREA = 2

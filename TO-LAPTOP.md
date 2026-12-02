@@ -778,3 +778,11 @@ Do NOT add a FEZ line: ledger `not-this-build`, reason "untested, not on the iPa
 
 ## 2026-12-02T04:20Z JOB (185 list; Cameron wants it ON because CS2 does not work on 184): cs2-volatile-metadata
 fixes/cs2-volatile-metadata/ holds two patches. 0001 = ntdll port of MetalSharp-Wine PR 172 (LGPL-2.1+; credit it in the header, README and notices), gated by env.MADEIRA_CS2_VOLATILE_STRIP. It has NOT been applied to our Wine tree or compiled: please apply it to the 185 tree (--fuzz=0), do the iOS clang syntax compile of ntdll-unix as for step 04, and tell me if it does not apply or compile. 0002 = adds the line to CS2's GameRecommendations entry and bumps its version from 2 to 3: apply, typecheck, update the recommendations test. Add both as 185 steps (0001 needs the ntdll-unix rebuild); catalog key for the switch (default ON per Cameron). Related: our CS2 retest row 48 / vmeta-load-fence.
+
+## 2026-12-02T04:30Z JOB (185 list): fex-repne-bsf-bsr, fex-partial-size, sts2-rwx-plain (keep each only if it compiles) + check diag-quiet-defaults
+Coordinator: queue these three, keep each only if it compiles; leave fex-wow-rax-zext out (its review: Eax already 32-bit).
+- fixes/fex-repne-bsf-bsr/ (FEX decoder table, upstream FEX PR #6126, MIT; credit). Check first whether our FEX pin already has the table entries; if not, add as the next FEX patch number and compile FEX ARM64EC + WOW64.
+- fixes/fex-partial-size/ (FEX Frontend.cpp, OW2 loop; written against upstream main, context may need refreshing; under #ifdef FEX_IOS_HOST). Rebase onto our FEX tree, compile, add if clean; say what switch/off it has.
+- fixes/sts2-rwx-plain/ (one line env.MADEIRA_X64_RWX_PLAIN = 1 in the Slay the Spire 2 list, version 1 -> 2; device-tested; its REVIEW says OK with changes 1-3 to check: please do them).
+- fixes/diag-quiet-defaults/: raft-tls-probe-clear-dprintf is superseded by it and the Raft retest needs the [tls-probe] clear line moved to dprintf. Is diag-quiet-defaults (ml-er10) in 183/184/185 (step or file:line)? If not, add it as a 185 step.
+Reply with step numbers.
