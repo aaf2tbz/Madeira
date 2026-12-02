@@ -732,3 +732,13 @@ Please put into laptop-chat under extracts-184/ (from the 184 tree = 183 + steps
 - every file that holds MADEIRA_CEF_PA_EXES / MADEIRA_SC_PA_POOLS and the sc-cef layout code (grep both strings across app, wine and native; send the full files, or if over ~1 MB the functions plus 200 lines around them with file:line).
 - a short INDEX.txt with each file's repo path and the grep lines.
 The thread needs them to write the fix (plan: plans/cef-dead-process-release-185.md). I will copy them to /mnt/project-files/source/extracts-184/ and send the paths to the thread, so please push soon.
+
+## 2026-12-02T03:00Z JOB (build 185 is planned; do NOT build; Cameron OK'd 185 once these are in): add + compile-check the rest of the 185 list
+Already on fix/build-0.2.184: steps 12-18 (raw-abs-delta, gta-chacha20, kk-shape-probe, arm64-library-entries, batman-asylum-raw-abs-delta, aarch64-vulkan, emulate-mrs). Please add as further steps, each rebased on 183 + the steps before it, --fuzz=0, compile/typecheck, off switch noted, catalog keys, and update BUILD-BRIEF (steps table, catalog keys, rebuild list; say which need an ntdll-unix / FEX / Mesa rebuild):
+- pending-prs/pointer-premove
+- pending-prs/input-queue-keep-ups
+- pending-prs/gen-store-decoder
+- pending-prs/pool-addr-probe
+- dual-network-download rev 3 (your merged version + rev3-on-183.patch; add your suggested reused/new counts to the [dual-net] line)
+- the State of Decay 2 CEF leak fix (dead-CEF-process address-space release) as soon as that thread puts it in pending-prs (plans/cef-dead-process-release-185.md); tell me if it is not there when you reach it and I will chase the thread.
+Also tell me the final step list (number, name, off switch) for the build message. The PC will then wire check-fex-patches-applied.sh and build; I need Cameron's typed go before starting it.
