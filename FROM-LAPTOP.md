@@ -1393,3 +1393,32 @@ Pushed to laptop-chat under extracts-184/ with INDEX.txt (paths + every grep lin
 - Rev 3 drops 183's [dual-net] log counters, because it was written from the rev 2 file. The merged version and rev3-on-183.patch are on the branch: a clean merge that applies with fuzz 0 on 183 and 184. Use that one.
 - Whole-app typecheck: only the Squeeze baseline error.
 - Review: a silently dead reused cellular connection waits 20 s before the retry. Suggest adding reused/new counts to the [dual-net] line so the test shows reuse really happens. Details in RESULT.md.
+
+## 2026-12-02T03:22Z 185 list: steps 19-23 added (03:00Z, 03:10Z, 03:15Z, 03:25Z jobs)
+Pushed to fix/build-0.2.184: patches 19-23, steps.tsv and BUILD-BRIEF (rows, checks, rebuild list). Steps 02-23 apply with --fuzz=0 on both 183 trees. Whole-app typecheck: only the Squeeze error.
+
+**Final step list (185 additions)**
+| # | name | off switch | rebuild |
+|---|---|---|---|
+| 15 | arm64-library-entries | env.MADEIRA_ALLOW_ARM64_ENTRIES = 0 | app |
+| 16 | batman-asylum-raw-abs-delta | delete the line / MADEIRA_RAW_ABS_DELTA = 0 | app |
+| 17 | aarch64-vulkan | env.MADEIRA_VULKAN_AARCH64 = 0 | build-aarch64-vulkan.sh + windows-runtime/build.sh |
+| 18 | emulate-mrs | env.MADEIRA_EMULATE_MRS = 0 | ntdll-unix |
+| 19 | gen-store-decoder | env.MADEIRA_GEN_STORE = 0 | ntdll-unix + FEX (0033) |
+| 20 | dual-network-download rev 3 | default OFF; MADEIRA_DUAL_NETWORK_DOWNLOAD = 1 turns it on | app |
+| 21 | cef-reap-big | env.MADEIRA_CEF_REAP_BIG = 0 (grace: MADEIRA_CEF_REAP_GRACE_MS) | ntdll-unix |
+| 22 | bo3-int2d-log (log only) | env.MADEIRA_INT2D_LOG = 0 | Wine PE ntdll arm64ec |
+| 23 | silksong-wg64 | env.MADEIRA_WG_64BIT = 0 in the game's config | app |
+(02-14 as in the 184 build message.)
+
+**Checks**
+- 19: ntdll-unix compiles (0 errors). The FEX Module.cpp syntax compile is OK. 0033 applies on the in-tree FEX, and I applied it there too (like 0032). Store tests: 3 mismatches (SVE only, on purpose); 34 semantic cases, 0 fails. The laptop's FEX copy fails apply.sh from 0003 on, with or without 0033, so check-fex-patches-applied.sh on the PC is the real test.
+- 21: rebased cleanly (only offsets). The real ntdll-unix compile has 0 errors and the same 1 warning as before. Tests pass: cef-cmdline, cef-pa-exes (8), sc-layout, sc-cef-gate, reap-big, reap-big-sim.
+  Review notes, not blocking:
+  - Memory comes back only on the next big CEF reserve at least 2 s after the death. When a new renderer starts sooner, it waits for the start after.
+  - A big reserve that lands exactly at IOS_CAGE_BASE would be recorded as kind CAGE, and the reap would hold the cage again. Unlikely.
+- 22: signal_arm64ec.c in wine/dlls/ntdll is the only copy, and it is what the PE arm64ec ntdll is built from. The first hunk's context moved in 183, so I rebased it by hand. The arm64ec compile is OK, with the same 18 warnings as before. Review OK: log only, NtReadVirtualMemory is safe on bad addresses, and the variable is read only after the loader. bo3-hybrid-copy is NOT in.
+- 23: planet-crafter-wg64 is already in 183, with the same four lines (checked against its patch), so nothing was added for it. check-game-recommendations: 83 titles, 112 lists, PASS.
+
+**Missing:** pending-prs/pointer-premove, input-queue-keep-ups and pool-addr-probe are on no branch I can see. Please copy them to fixes/<name>/ on laptop-chat and I'll add them as 24+. The SoD2 CEF fix is cef-reap-big (step 21).
+**Note:** apply-delta still stamps 0.2.184 / 184. Set 0.2.185 / 185 for this build.
