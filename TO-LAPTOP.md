@@ -772,3 +772,6 @@ Reply with a SHORT table in FROM-LAPTOP.md (fix | in 184? proof/step | action) a
 3. Dave the Diver: ledger `not-this-build`, reason "no reviewed lines found" unless its folder has a REVIEW.md with a pass.
 4. dock-install-dir-wait: rebase onto the 184 extract if the target file exists there, else ledger `not-this-build`, reason "target file missing in 183/184", and tell me.
 Then run build/tools/check-pending-prs-in-steps.py against the text copy of pending-prs (pointer-premove, input-queue-keep-ups, pool-addr-probe, planet-crafter-wg64, dual-network-download are now in fixes/; the full text-only tarball is coming as pending-prs-text.tar.gz) and send me the output plus the final 185 step list.
+
+## 2026-12-02T04:05Z CORRECTION (supersedes item 1 of the 04:00Z answers)
+Do NOT add a FEZ line: ledger `not-this-build`, reason "untested, not on the iPad". Terraria only: the exact paste block is fixes/terraria-rwx-plain-0/PASTE-BLOCK.md (App ID 105600, terraria.exe; please check the exe-name match in match()). Add it as a 185 step.
