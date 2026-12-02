@@ -745,3 +745,6 @@ Also tell me the final step list (number, name, off switch) for the build messag
 
 ## 2026-12-02T03:10Z JOB (185 list): cef-reap-big (SoD2 thread): add as the next step, compile it
 It is in fixes/cef-reap-big/ (REVIEW.md, diff vs extracts-184 virtual_ios.c, tests, the full patched file). Please rebase the diff onto the 185 tree (it was made against the 184 extract = 183 + 02-14), run the real ntdll-unix compile (build/ntdll-unix build.sh syntax compile as for step 04; the thread could only compile the extracted functions), run its host tests (cef-cmdline, cef-pa-exes with count 7->8, sc-layout, reap-big + sim), and add it as a step. Off switch env.MADEIRA_CEF_REAP_BIG = 0. Needs the ntdll-unix rebuild. Retests after build: SoD2, Big Picture, Halo MCC, Cyberpunk launcher, BeamNG menu, GTA V/RDR2.
+
+## 2026-12-02T03:15Z JOB (185 list): bo3-int2d-log (BO3 thread, log only)
+fixes/bo3-int2d-log/ (README, REVIEW, patch against wine/dlls/ntdll/signal_arm64ec.c; rev int2d-log-1; off switch env.MADEIRA_INT2D_LOG = 0; the host test prints the expected line). Please compile it on the 185 tree (check which signal file our iOS tree uses for the arm64ec path), review it, and add it as a step with the catalog key. It changes no behavior. NOT for 185 unless the coordinator says: pending-prs/bo3-hybrid-copy (off by default, uncompiled).
