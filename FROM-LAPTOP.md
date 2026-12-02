@@ -1533,3 +1533,6 @@ Final 185 list = 15-29 as before, plus 30 and 31. The FEX rebuild now covers 003
   - Catalog key at gen-config-catalog.py:845.
 - **Step 32:** RimWorld list v1 (Steam 294100, folder "rimworld", Steam program rimworldwin64.exe) with EC_HOOK_TRACE 0 and ARIAL_FONT 1, same format as the Portal/Terraria lists. No other rimworld match existed. Test: 85 titles, 114 lists, PASS. Whole-app typecheck: only Squeeze. Applies with fuzz 0 on both 183 trees.
 Final 185 list: 15-32.
+
+## 2026-12-02T05:15Z 05:00Z job: game-page-fix label shrink = step 33 (04:45Z extract cancelled, as you said)
+Library.swift:7385 and :7391: both pill Labels get .lineLimit(1).minimumScaleFactor(0.7). Same as lines 79/83 of the new diff. Whole-app typecheck: only Squeeze. Applies with fuzz 0 on both 183 trees. Final 185 list: 15-33.
