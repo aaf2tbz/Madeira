@@ -789,3 +789,6 @@ Reply with step numbers.
 
 ## 2026-12-02T04:40Z JOB (185 list): rimworld-arial-recommended (+ arial-font)
 fixes/rimworld-arial-recommended/ adds a RimWorld recommended list (env.MADEIRA_EC_HOOK_TRACE = 0, env.MADEIRA_ARIAL_FONT = 1) and needs fixes/arial-font/ in the same build (check whether arial-font is already in 183/184; if not, add it first). Keep only if it compiles: typecheck the diff against the Portal list format, update the recommendations test counts. Evidence: iPad 183, new colony loads at 60 FPS with the Arial line.
+
+## 2026-12-02T04:45Z JOB (small, quick): extract the game-page-fix view source (step 07) from the 184/185 tree
+A game thread needs the file(s) that hold the "Fix this game" + "Reset to Recommended" pill buttons (env.MADEIRA_GAME_PAGE_FIX), plus the "<game> Stopped" box "Fix this game" button (MADEIRA_STOPPED_FIX), to shorten the label / lineLimit(1) + minimumScaleFactor (no behavior change). Please push the full files (likely app/Madeira/Library.swift, GetHelpView.swift, AutoTune.swift, ContentView.swift; whichever step 07 touches) from the 185 tree to laptop-chat under extracts-184/app/Madeira/, and add the file:line of the two buttons to extracts-184/INDEX.txt. I copy them to /mnt/project-files/source/extracts-184/.
