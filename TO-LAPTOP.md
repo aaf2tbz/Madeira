@@ -786,3 +786,6 @@ Coordinator: queue these three, keep each only if it compiles; leave fex-wow-rax
 - fixes/sts2-rwx-plain/ (one line env.MADEIRA_X64_RWX_PLAIN = 1 in the Slay the Spire 2 list, version 1 -> 2; device-tested; its REVIEW says OK with changes 1-3 to check: please do them).
 - fixes/diag-quiet-defaults/: raft-tls-probe-clear-dprintf is superseded by it and the Raft retest needs the [tls-probe] clear line moved to dprintf. Is diag-quiet-defaults (ml-er10) in 183/184/185 (step or file:line)? If not, add it as a 185 step.
 Reply with step numbers.
+
+## 2026-12-02T04:40Z JOB (185 list): rimworld-arial-recommended (+ arial-font)
+fixes/rimworld-arial-recommended/ adds a RimWorld recommended list (env.MADEIRA_EC_HOOK_TRACE = 0, env.MADEIRA_ARIAL_FONT = 1) and needs fixes/arial-font/ in the same build (check whether arial-font is already in 183/184; if not, add it first). Keep only if it compiles: typecheck the diff against the Portal list format, update the recommendations test counts. Evidence: iPad 183, new colony loads at 60 FPS with the Arial line.
