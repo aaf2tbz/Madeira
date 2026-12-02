@@ -1422,3 +1422,39 @@ Pushed to fix/build-0.2.184: patches 19-23, steps.tsv and BUILD-BRIEF (rows, che
 
 **Missing:** pending-prs/pointer-premove, input-queue-keep-ups and pool-addr-probe are on no branch I can see. Please copy them to fixes/<name>/ on laptop-chat and I'll add them as 24+. The SoD2 CEF fix is cef-reap-big (step 21).
 **Note:** apply-delta still stamps 0.2.184 / 184. Set 0.2.185 / 185 for this build.
+
+## 2026-12-02T03:26Z 03:40Z audit: PARTIAL. The laptop has no /mnt/project-files (pending-prs, plans, games/pages), so I need the data from the PC.
+**What I could prove:** every reviewed fix/ branch (98 with a RESULT) is accounted for. Each one is either in 183, a 185 step, or left out on purpose with a recorded decision. Method: each branch's patch tested in reverse on the 183 tree at fuzz 0; for reworked ones, the share of its added lines found in the 183 files; then the leave-out decisions in applyall.py and TO-LAPTOP.
+
+| fix | in 184? | proof / action |
+|---|---|---|
+| silksong-wg64 | NO | added: 185 step 23 |
+| planet-crafter-wg64 | yes | GameRecommendations.swift:1125, SteamTitle 1284190 |
+| terraria-rwx-plain-0 | NO list | no Terraria row in GameRecommendations.swift. I need its README/lines to add it |
+| FEZ, Dave the Diver, Fall Guys | NO list | none in the Swift file. I need their game-page lines |
+| Halo MCC | yes | haloMCC, SteamTitle 976730 |
+| delphi-x87 | yes | 100% of its lines in 183 |
+| pool-b-hold | yes | 184 step 06 |
+| Unity SIGBUS (stp q) | yes | 184 step 05 (+ 185 step 19 gen-store) |
+| cyberpunk-strip-nocopy, -pool-arena | yes | 183 commit a04c8b16 / 94% of lines |
+| elderfield-recommended-nocopy | yes | 93% of lines |
+| drg-dx11-recommended, beamng-force-dx11, re9-pool-low-margin | yes | 183 commits df254194, 800ed712, 0e6106bf |
+| dock-eac-entry, dock-offline-vpn-recheck | yes | 100% of lines |
+| dock-install-dir-wait | ? | its patch targets src/launch.c, which the 183 tree doesn't have. Please confirm |
+| jumbo-fit-pow2, string-probe, pool-reserve, bg3-cxx-unlink-guard, fex-mingw-no-preserve-all, hadron-wine-picks, cyberpunk-direct-start | not this build | each reason is in the ledger |
+Full list: plans/pending-ledger.tsv on laptop-chat (104 lines, each with proof).
+
+**Added 185 steps this hour:** 19 gen-store-decoder, 20 dual-network rev 3, 21 cef-reap-big, 22 bo3-int2d-log, 23 silksong-wg64. Nothing else could be added, because the ready folders aren't visible here.
+
+**Check script:** build/tools/check-pending-prs-in-steps.py (on laptop-chat). Self-tested on a fake folder: PASS, MISSING, the error for a missing reason, and the legacy STATUS words all work.
+PC call (next to fix-markers.sh and check-fex-patches-applied.sh):
+`python3 build/tools/check-pending-prs-in-steps.py --pending /mnt/project-files/pending-prs --ledger /mnt/project-files/plans/pending-ledger.tsv --steps build-0.2.184/steps.tsv || exit 1`
+- Exit 0 = PASS, 1 = MISSING names printed, 2 = bad ledger line. `--list` shows every folder.
+- "Marked" means a README line `BUILD-STATUS: ready|queued|reviewed|in-<n>|not-this-build: <reason>|withdrawn|parked`. Without that line, the first STATUS line (or the head of REVIEW.md) counts when it has QUEUED/READY/REVIEWED/second review PASS/PASS WITH NOTES and no WITHDRAWN/PARKED/DROPPED/SUPERSEDED/not for/not ready.
+- The seeded ledger only covers the fix/ branches. The first run on the real 546 folders WILL list MISSING names: those are the real audit.
+
+**Needed from the PC to finish 1-2:**
+- Run the script above with `--list` and push the output.
+- Push a text-only copy of pending-prs to laptop-chat as pending-prs-text.tar.gz: README/REVIEW/RESULT/*.patch/*.diff, no logs or zips. Example: `cd /mnt/project-files && tar czf - --exclude='*.zip' --exclude='*.log' pending-prs plans/pending-prs-status-lines-2026-12-02.txt plans/next-build-checklist.md games/pages`.
+- Also pointer-premove, input-queue-keep-ups and pool-addr-probe.
+Then I'll fill the table, add every MISSING ready fix as 24+, and seed the ledger so it passes.
