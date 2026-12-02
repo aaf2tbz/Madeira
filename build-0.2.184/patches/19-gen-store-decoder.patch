@@ -1,0 +1,449 @@
+diff --git a/FEX/Source/Windows/ARM64EC/Module.cpp b/FEX/Source/Windows/ARM64EC/Module.cpp
+index d25f3f8c..5e4f28f6 100644
+--- a/FEX/Source/Windows/ARM64EC/Module.cpp
++++ b/FEX/Source/Windows/ARM64EC/Module.cpp
+@@ -1655,7 +1655,21 @@ static bool IosSmcSimdStoreDecline(const ARM64_NT_CONTEXT& Context, uint64_t Fau
+    * `stp q16,q17,[x11],#32` (0xAC814570) into a fresh JIT page printed "Unhandled JIT SIGBUS" once per page
+    * (Planet Crafter 182: 290 lines, every one at a new address, so each write landed on the retry). */
+   const bool StpSimd = (Instr & 0x3C40'0000) == 0x2C00'0000;
+-  if (!StrUimm && !SturQ && !PrePost && !StpSimd) {
++  /* gen-store-1 (R-F1): the rest of the SIMD&FP store forms, so the next form does not need its own patch.
++   * STUR B/H/S/D/Q (unscaled), STR SIMD register-offset, ST1-ST4 multiple + single structure (L = 0).
++   * Decode checked against llvm-objdump on 200k random words (tests/store_decode). Off: env.MADEIRA_GEN_STORE = 0. */
++  const bool SimdLs = (Instr & 0x3E00'0000) == 0x3C00'0000 && (Instr & 0x0100'0000) == 0;
++  const uint32_t SOpc = (Instr >> 22) & 3;
++  const bool SStore = SOpc == 0 || (SOpc == 2 && (Instr >> 30) == 0);
++  const bool SturAny = SimdLs && SStore && (Instr & 0x0020'0000) == 0 && ((Instr >> 10) & 3) == 0;
++  const bool StrRegSimd = SimdLs && SStore && (Instr & 0x0020'0000) != 0 && ((Instr >> 10) & 3) == 2;
++  const bool StSimdStruct = (Instr & 0xBF40'0000) == 0x0C00'0000 || (Instr & 0xBF40'0000) == 0x0D00'0000;
++  static const bool GenStoreOn = [] {
++    const char* E = getenv("MADEIRA_GEN_STORE");
++    return !(E && E[0] == '0');
++  }();
++  const bool GenStore = GenStoreOn && (SturAny || StrRegSimd || StSimdStruct);
++  if (!StrUimm && !SturQ && !PrePost && !StpSimd && !GenStore) {
+     return false;
+   }
+   const uint64_t N = IosSmcSimdDeclineCount.fetch_add(1, std::memory_order_relaxed) + 1;
+diff --git a/build/fex-patches/0033-windows-ios-smc-generic-simd-store.patch b/build/fex-patches/0033-windows-ios-smc-generic-simd-store.patch
+new file mode 100644
+index 00000000..f141d697
+--- /dev/null
++++ b/build/fex-patches/0033-windows-ios-smc-generic-simd-store.patch
+@@ -0,0 +1,25 @@
++--- a/Source/Windows/ARM64EC/Module.cpp
+++++ b/Source/Windows/ARM64EC/Module.cpp
++@@ -1654,7 +1654,21 @@ static bool IosSmcSimdStoreDecline(const ARM64_NT_CONTEXT& Context, uint64_t Fau
++    * `stp q16,q17,[x11],#32` (0xAC814570) into a fresh JIT page printed "Unhandled JIT SIGBUS" once per page
++    * (Planet Crafter 182: 290 lines, every one at a new address, so each write landed on the retry). */
++   const bool StpSimd = (Instr & 0x3C40'0000) == 0x2C00'0000;
++-  if (!StrUimm && !SturQ && !PrePost && !StpSimd) {
+++  /* gen-store-1 (R-F1): the rest of the SIMD&FP store forms, so the next form does not need its own patch.
+++   * STUR B/H/S/D/Q (unscaled), STR SIMD register-offset, ST1-ST4 multiple + single structure (L = 0).
+++   * Decode checked against llvm-objdump on 200k random words (tests/store_decode). Off: env.MADEIRA_GEN_STORE = 0. */
+++  const bool SimdLs = (Instr & 0x3E00'0000) == 0x3C00'0000 && (Instr & 0x0100'0000) == 0;
+++  const uint32_t SOpc = (Instr >> 22) & 3;
+++  const bool SStore = SOpc == 0 || (SOpc == 2 && (Instr >> 30) == 0);
+++  const bool SturAny = SimdLs && SStore && (Instr & 0x0020'0000) == 0 && ((Instr >> 10) & 3) == 0;
+++  const bool StrRegSimd = SimdLs && SStore && (Instr & 0x0020'0000) != 0 && ((Instr >> 10) & 3) == 2;
+++  const bool StSimdStruct = (Instr & 0xBF40'0000) == 0x0C00'0000 || (Instr & 0xBF40'0000) == 0x0D00'0000;
+++  static const bool GenStoreOn = [] {
+++    const char* E = getenv("MADEIRA_GEN_STORE");
+++    return !(E && E[0] == '0');
+++  }();
+++  const bool GenStore = GenStoreOn && (SturAny || StrRegSimd || StSimdStruct);
+++  if (!StrUimm && !SturQ && !PrePost && !StpSimd && !GenStore) {
++     return false;
++   }
++   const uint64_t N = IosSmcSimdDeclineCount.fetch_add(1, std::memory_order_relaxed) + 1;
+diff --git a/build/ntdll-unix/ios_store_decode.h b/build/ntdll-unix/ios_store_decode.h
+new file mode 100644
+index 00000000..c9189c9b
+--- /dev/null
++++ b/build/ntdll-unix/ios_store_decode.h
+@@ -0,0 +1,171 @@
++/* ios_store_decode.h - generic AArch64 store decoder (rev=gen-store-1).
++ *
++ * Pure C, no Mach or Wine types, so it is host-testable (tests/store_decode_test.c).
++ * One decoder for every AArch64 store form that can fault on a guest write into a JIT/alias
++ * page, replacing the add-one-form-at-a-time chain (ml629 STP Q, ml350 STRB-reg, bo3 STP D ...).
++ * Used by signal_arm64_ios.c only AFTER the existing per-form emulators declined, and only
++ * when env.MADEIRA_GEN_STORE != 0.
++ *
++ * Covered: STR/STRB/STRH/STR (GPR) and STR B/H/S/D/Q (SIMD&FP) in unsigned-offset, unscaled
++ * (STUR), pre-index, post-index, register-offset and unprivileged (STTR) forms; STP/STNP of
++ * W/X/S/D/Q; ST1 (1-4 regs), ST2, ST3, ST4 multiple structures (no-offset, post-index imm/reg);
++ * ST1-ST4 single structure (lane), all sizes, no-offset and post-index.
++ * Not covered (other code paths own them): STLR/STLUR, STXR, CAS*, atomics, STGP, SVE, SME.
++ */
++#ifndef IOS_STORE_DECODE_H
++#define IOS_STORE_DECODE_H
++#include <stdint.h>
++#include <string.h>
++
++struct ios_gen_store
++{
++    uint64_t ea;        /* lowest byte written */
++    unsigned size;      /* bytes written, <= 64 */
++    unsigned char data[64];
++    int      wb;        /* base register writeback needed */
++    unsigned rn;        /* base register number (31 = SP) */
++    uint64_t base_new;  /* value for Rn when wb */
++    const char *kind;
++};
++
++#define IOS_GS_X(x, r) ((r) == 31 ? 0ULL : (x)[r])   /* Rt/Rm 31 = XZR */
++
++/* x[0..30] = X0..X30, x[31] = SP.  v[i] = 16 bytes of Vi.  Returns 1 if insn is a covered store. */
++static inline int ios_gen_store_decode( uint32_t insn, const uint64_t *x, const unsigned char (*v)[16],
++                                        struct ios_gen_store *o )
++{
++    memset( o, 0, sizeof(*o) );
++    const unsigned rt = insn & 31, rn = (insn >> 5) & 31;
++    const uint64_t base = x[rn];   /* rn 31 = SP */
++    o->rn = rn;
++
++    /* ---- load/store pair: bits 29:27 = 101, L (22) = 0 ---- */
++    if ((insn & 0x3A000000u) == 0x28000000u && !(insn & 0x00400000u))
++    {
++        const unsigned opc = insn >> 30, V = (insn >> 26) & 1, mode = (insn >> 23) & 3, rt2 = (insn >> 10) & 31;
++        unsigned sz;
++        int64_t imm = (int64_t)((insn >> 15) & 0x7f);
++        if (imm & 0x40) imm -= 0x80;
++        if (V) { if (opc == 3) return 0; sz = 4u << opc; }
++        else   { if (opc == 0) sz = 4; else if (opc == 2) sz = 8; else return 0; }   /* opc 1 = STGP */
++        imm *= sz;
++        o->size = sz * 2;
++        o->ea = mode == 1 ? base : base + (uint64_t)imm;
++        if (V) { memcpy( o->data, v[rt], sz ); memcpy( o->data + sz, v[rt2], sz ); }
++        else { uint64_t a = IOS_GS_X(x, rt), b = IOS_GS_X(x, rt2);
++               memcpy( o->data, &a, sz ); memcpy( o->data + sz, &b, sz ); }
++        if (mode == 1 || mode == 3) { o->wb = 1; o->base_new = base + (uint64_t)imm; }
++        o->kind = mode == 0 ? "stnp" : "stp";
++        return 1;
++    }
++
++    /* ---- single register: bits 29:27 = 111 ---- */
++    if ((insn & 0x3A000000u) == 0x38000000u)
++    {
++        const unsigned size = insn >> 30, V = (insn >> 26) & 1, opc = (insn >> 22) & 3, b24 = (insn >> 24) & 1;
++        unsigned sz;
++        if (!V) { if (opc != 0) return 0; sz = 1u << size; }
++        else if (opc == 0) sz = 1u << size;
++        else if (opc == 2 && size == 0) sz = 16;
++        else return 0;
++        if (b24)   /* unsigned scaled offset */
++        {
++            o->ea = base + ((uint64_t)((insn >> 10) & 0xfff) * sz);
++        }
++        else if (insn & 0x00200000u)   /* register offset: bits 11:10 = 10 */
++        {
++            if (((insn >> 10) & 3) != 2) return 0;   /* atomics etc. */
++            const unsigned opt = (insn >> 13) & 7, rm = (insn >> 16) & 31, S = (insn >> 12) & 1;
++            uint64_t off = IOS_GS_X(x, rm);
++            if (opt == 2) off = (uint32_t)off;
++            else if (opt == 6) off = (uint64_t)(int64_t)(int32_t)off;
++            else if (opt != 3 && opt != 7) return 0;
++            if (S) { unsigned sh = sz == 16 ? 4 : size; off <<= sh; }
++            o->ea = base + off;
++        }
++        else
++        {
++            const unsigned m = (insn >> 10) & 3;
++            int64_t imm = (int64_t)((insn >> 12) & 0x1ff);
++            if (imm & 0x100) imm -= 0x200;
++            if (m == 2 && V) return 0;   /* STTR is GPR only */
++            o->ea = m == 1 ? base : base + (uint64_t)imm;
++            if (m == 1 || m == 3) { o->wb = 1; o->base_new = base + (uint64_t)imm; }
++        }
++        o->size = sz;
++        if (V) memcpy( o->data, v[rt], sz );
++        else { uint64_t a = IOS_GS_X(x, rt); memcpy( o->data, &a, sz ); }
++        o->kind = "str";
++        return 1;
++    }
++
++    /* ---- AdvSIMD load/store multiple structures: 0 Q 0011000 L=0 ... / post 0011001 ---- */
++    if (((insn & 0xBFFF0000u) == 0x0C000000u || (insn & 0xBFA00000u) == 0x0C800000u) && !(insn & 0x00400000u))
++    {
++        const unsigned Q = (insn >> 30) & 1, opcode = (insn >> 12) & 15, size = (insn >> 10) & 3;
++        const int post = (insn >> 23) & 1;
++        unsigned nreg, interleave;
++        switch (opcode)
++        {
++        case 7:  nreg = 1; interleave = 1; break;
++        case 10: nreg = 2; interleave = 0; break;
++        case 6:  nreg = 3; interleave = 0; break;
++        case 2:  nreg = 4; interleave = 0; break;
++        case 8:  nreg = 2; interleave = 1; break;
++        case 4:  nreg = 3; interleave = 1; break;
++        case 0:  nreg = 4; interleave = 1; break;
++        default: return 0;
++        }
++        const unsigned rb = Q ? 16 : 8, esz = 1u << size;
++        if (interleave && nreg > 1 && size == 3 && !Q) return 0;
++        o->size = rb * nreg;
++        o->ea = base;
++        if (!interleave || nreg == 1)
++            for (unsigned r = 0; r < nreg; r++) memcpy( o->data + r * rb, v[(rt + r) & 31], rb );
++        else
++            for (unsigned i = 0; i < rb / esz; i++)
++                for (unsigned r = 0; r < nreg; r++)
++                    memcpy( o->data + (i * nreg + r) * esz, &v[(rt + r) & 31][i * esz], esz );
++        if (post)
++        {
++            const unsigned rm = (insn >> 16) & 31;
++            o->wb = 1; o->base_new = base + (rm == 31 ? (uint64_t)o->size : x[rm]);
++        }
++        o->kind = nreg == 1 || !interleave ? "st1-multi" : "st234-multi";
++        return 1;
++    }
++
++    /* ---- AdvSIMD load/store single structure: 0 Q 0011010 L=0 R ... / post 0011011 ---- */
++    if ((insn & 0xBF000000u) == 0x0D000000u)
++    {
++        if (insn & 0x00400000u) return 0;   /* L=1 */
++        const unsigned Q = (insn >> 30) & 1, R = (insn >> 21) & 1, opcode = (insn >> 13) & 7,
++                       S = (insn >> 12) & 1, size = (insn >> 10) & 3;
++        const int post = (insn >> 23) & 1;
++        unsigned esz, idx;
++        if (!post && ((insn >> 16) & 31)) return 0;
++        if (opcode >= 6) return 0;                  /* replicate forms are loads */
++        const unsigned selem = (((opcode & 1) << 1) | R) + 1;
++        switch (opcode >> 1)
++        {
++        case 0: esz = 1; idx = (Q << 3) | (S << 2) | size; break;
++        case 1: if (size & 1) return 0; esz = 2; idx = (Q << 2) | (S << 1) | (size >> 1); break;
++        default:
++            if (size == 0) { esz = 4; idx = (Q << 1) | S; }
++            else if (size == 1 && !S) { esz = 8; idx = Q; }
++            else return 0;
++        }
++        o->size = esz * selem;
++        o->ea = base;
++        for (unsigned r = 0; r < selem; r++) memcpy( o->data + r * esz, &v[(rt + r) & 31][idx * esz], esz );
++        if (post)
++        {
++            const unsigned rm = (insn >> 16) & 31;
++            o->wb = 1; o->base_new = base + (rm == 31 ? (uint64_t)o->size : x[rm]);
++        }
++        o->kind = "st-single";
++        return 1;
++    }
++    return 0;
++}
++#endif
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index ceb65e14..55b2a7a6 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -141,6 +141,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(seh);
+  * ntdll image (cross-arch children run a private ARM64EC ntdll). Falls back
+  * to the session p* globals when the process has no private image. */
+ #include "ios_mixed.h"
++#include "ios_store_decode.h"   /* rev=gen-store-1 */
+ #ifdef WINE_IOS
+ #include "ios_sc_runstate_diag.h"
+ #endif
+@@ -6668,6 +6669,51 @@ static void *ios_mach_exception_thread( void *arg )
+                                          (unsigned long long)base, (unsigned long long)casp_rw );
+                         }
+                     }
++                    /* gen-store-1 (R-F1): every per-form emulator above declined. Try the ONE generic AArch64
++                     * store decoder (ios_store_decode.h: GPR/SIMD str/stur/sttr in all addressing modes, STP/STNP
++                     * W/X/S/D/Q, ST1-ST4 multi + single structure) before giving up with [store-undecoded].
++                     * Off switch: env.MADEIRA_GEN_STORE = 0. Runs only when nothing else emulated the store. */
++                    if (!emulated && !anon_cas_handoff && !watch_hit)
++                    {
++                        static int gs_on = -1;
++                        if (gs_on < 0)
++                        {
++                            const char *ge = getenv( "MADEIRA_GEN_STORE" );
++                            gs_on = !(ge && ge[0] == '0');
++                            dprintf( STDERR_FILENO, "[gen-store] rev=gen-store-1 %s\n", gs_on ? "on" : "off (MADEIRA_GEN_STORE=0)" );
++                        }
++                        struct ios_gen_store gs;
++                        uint64_t gx[32];
++                        unsigned char gv[32][16];
++                        int gi;
++                        for (gi = 0; gi < 29; gi++) gx[gi] = state.__x[gi];
++                        gx[29] = state.__fp; gx[30] = state.__lr; gx[31] = state.__sp;
++                        memset( gv, 0, sizeof(gv) );
++                        if (have_neon) memcpy( gv, neon_state.__v, sizeof(gv) );
++                        /* SIMD&FP stores need the vector registers; skip them if they could not be read */
++                        const int gs_simd = (insn & 0x04000000u) || (insn & 0x3f000000u) == 0x0c000000u ||
++                                            (insn & 0x3f000000u) == 0x0d000000u;
++                        if (gs_on && (have_neon || !gs_simd) &&
++                            ios_gen_store_decode( insn, gx, (const unsigned char (*)[16])gv, &gs ) &&
++                            fault_addr >= gs.ea && fault_addr - gs.ea < gs.size &&
++                            ios_alias_write( (uintptr_t)gs.ea, gs.data, gs.size, &alias_fault, honor_guest_prot ))
++                        {
++                            static int gs_n;
++                            if (gs.wb)
++                            {
++                                if (gs.rn == 31) state.__sp = gs.base_new;
++                                else if (gs.rn == 30) state.__lr = gs.base_new;
++                                else if (gs.rn == 29) state.__fp = gs.base_new;
++                                else state.__x[gs.rn] = gs.base_new;
++                            }
++                            emulated = 1;
++                            if (gs_n++ < 16)
++                                dprintf( STDERR_FILENO,
++                                         "[gen-store] rev=gen-store-1 #%d insn=0x%08x kind=%s ea=0x%llx size=%u wb=%d pc=0x%llx\n",
++                                         gs_n, insn, gs.kind, (unsigned long long)gs.ea, gs.size, gs.wb,
++                                         (unsigned long long)fault_pc );
++                        }
++                    }
+                     if (!emulated && alias_fault && honor_guest_prot)
+                     {
+                         fault_addr = alias_fault;
+diff --git a/build/tools/gen-config-catalog.py b/build/tools/gen-config-catalog.py
+index 95566f4d..7bcfdc5a 100644
+--- a/build/tools/gen-config-catalog.py
++++ b/build/tools/gen-config-catalog.py
+@@ -738,6 +738,8 @@ OVERLAY = {
+                 "note": '[boot-time] (Overwatch 2): on (default): the system boot time is the current time minus the tick clock (the same clock as the shared data page and the performance counter). 0: as before.'},
+     "env.MADEIRA_EMULATE_MRS": {"category": "Wine core (ntdll)", "title": "Wine: answer system-register reads of ARM64 programs", "kind": "bool", "default": "1",
+                 "note": "[emulate-mrs] (Project Zomboid with the ARM64 Java) on (default): when a native ARM64 Windows program reads CurrentEL or an ID_AA64* feature register (not allowed on iOS), Wine answers instead of stopping it: CurrentEL 0, the feature registers from this device's own feature list (hw.optional), others 0. The first 8 reads are logged. 0: the program gets an illegal-instruction exception, as in 0.2.184."},
++    "env.MADEIRA_GEN_STORE": {"category": "Wine core (ntdll)", "title": "Wine/FEX: one decoder for every store into JIT pages", "kind": "bool", "default": "1",
++                "note": "[gen-store] rev=gen-store-1 on (default): when a store into a JIT or alias page faults and no per-form emulator handled it, Wine decodes it with one generic AArch64 store decoder (STR/STUR/STTR, STP/STNP, ST1-ST4) and writes it through the alias; FEX's SIMD-store decline (ml-erE389) also covers the remaining SIMD store forms. The first 16 are logged. 0: as in 0.2.184 ([store-undecoded])."},
+     "env.MADEIRA_PROC_LIST_SYSTEM": {"category": "Wine core (ntdll)", "title": 'Wine: show the Idle and System processes', "kind": "bool", "default": "1",
+                 "note": '[proc-list-system] (Overwatch 2): on (default): the process list includes Idle (pid 0) and System (pid 4), and opening process 4 says access denied. Needs MADEIRA_BOOT_TIME. 0: as before.'},
+     "env.MADEIRA_EC_EXIT_PROBE": {"category": "Debugging / logs", "title": 'Overwatch 2: record what happens before it quits', "kind": "bool", "default": "0",
+diff --git a/tests/store_decode/classify.c b/tests/store_decode/classify.c
+new file mode 100644
+index 00000000..936ec184
+--- /dev/null
++++ b/tests/store_decode/classify.c
+@@ -0,0 +1,6 @@
++/* reads "hexinsn" per line, prints 1/0 whether ios_gen_store_decode accepts it */
++#include <stdio.h>
++#include "../../build/ntdll-unix/ios_store_decode.h"
++int main(void){ unsigned insn; uint64_t x[32]; unsigned char v[32][16]; struct ios_gen_store o;
++ memset(x,0,sizeof x); memset(v,0,sizeof v);
++ while(scanf("%x",&insn)==1) printf("%d\n", ios_gen_store_decode(insn,x,(const unsigned char(*)[16])v,&o)); return 0; }
+diff --git a/tests/store_decode/harness.c b/tests/store_decode/harness.c
+new file mode 100644
+index 00000000..6cd955cc
+--- /dev/null
++++ b/tests/store_decode/harness.c
+@@ -0,0 +1,8 @@
++#include <stdio.h>
++#include "../../build/ntdll-unix/ios_store_decode.h"
++int main(void){ unsigned insn; uint64_t x[32]; unsigned char v[32][16]; struct ios_gen_store o;
++ for(int i=0;i<31;i++) x[i]=0x10000+i*0x100; x[31]=0x70000;
++ for(int i=0;i<32;i++) for(int b=0;b<16;b++) v[i][b]=(unsigned char)(i*16+b+1);
++ while(scanf("%x",&insn)==1){ if(!ios_gen_store_decode(insn,x,(const unsigned char(*)[16])v,&o)){puts("NO");continue;}
++  printf("%llx %u ",(unsigned long long)o.ea,o.size); for(unsigned i=0;i<o.size;i++) printf("%02x",o.data[i]);
++  printf(" %d %llx\n",o.wb,(unsigned long long)o.base_new);} return 0; }
+diff --git a/tests/store_decode/run.sh b/tests/store_decode/run.sh
+new file mode 100755
+index 00000000..816999a3
+--- /dev/null
++++ b/tests/store_decode/run.sh
+@@ -0,0 +1,6 @@
++#!/bin/bash
++# Host tests for ios_store_decode.h (needs clang + llvm-objdump/objcopy). Pass = "mismatch 3" (SVE only) and "fail 0".
++set -e; cd "$(dirname "$0")"
++clang -O1 -o classify classify.c && clang -O1 -o harness harness.c
++python3 sweep.py | tail -4      # classification vs llvm-objdump, 200k random words; the 3 mismatches are SVE STR (not covered on purpose)
++python3 semantic.py             # 34 forms: address, size, data bytes, writeback checked against hand-computed values
+diff --git a/tests/store_decode/semantic.py b/tests/store_decode/semantic.py
+new file mode 100644
+index 00000000..faf935cb
+--- /dev/null
++++ b/tests/store_decode/semantic.py
+@@ -0,0 +1,59 @@
++import subprocess,re,struct
++X=lambda i:0x10000+i*0x100; SP=0x70000
++def V(i): return bytes((i*16+b+1)&255 for b in range(16))
++def G(i,n): return b"\0"*n if i==31 else (X(i)&(2**(8*n)-1)).to_bytes(n,'little')
++def cat(*a): return b"".join(a)
++M=lambda v:v
++tests=[]
++def T(asm,ea,data,wb=None): tests.append((asm,ea,data,wb))
++T("stp q16, q17, [x11], #32",X(11),cat(V(16),V(17)),X(11)+32)
++T("stp q0, q1, [sp, #-32]!",SP-32,cat(V(0),V(1)),SP-32)
++T("stp d8, d9, [sp, #64]",SP+64,cat(V(8)[:8],V(9)[:8]))
++T("stp s0, s1, [x2, #8]",X(2)+8,cat(V(0)[:4],V(1)[:4]))
++T("stnp q0, q1, [x3, #16]",X(3)+16,cat(V(0),V(1)))
++T("stp x1, x2, [x3, #-16]!",X(3)-16,cat(G(1,8),G(2,8)),X(3)-16)
++T("stp w1, wzr, [x4], #8",X(4),cat(G(1,4),G(31,4)),X(4)+8)
++T("str x1, [x2, #8]",X(2)+8,G(1,8))
++T("strb w1, [x2, x3]",X(2)+X(3),G(1,1))
++T("strh w1, [x2, x3, lsl #1]",X(2)+X(3)*2,G(1,2))
++T("str w1, [x2, w3, uxtw #2]",X(2)+X(3)*4,G(1,4))
++T("str w1, [x2, w3, sxtw]",X(2)+X(3),G(1,4))
++T("str q0, [x2, x3, lsl #4]",X(2)+X(3)*16,V(0))
++T("str d1, [x2, #16]",X(2)+16,V(1)[:8])
++T("stur q0, [x2, #-3]",X(2)-3,V(0))
++T("str xzr, [x2], #8",X(2),G(31,8),X(2)+8)
++T("sttr w1, [x2, #4]",X(2)+4,G(1,4))
++T("str b1, [x2, #3]",X(2)+3,V(1)[:1])
++T("str h1, [sp, #2]",SP+2,V(1)[:2])
++T("str x1, [x2, #-8]!",X(2)-8,G(1,8),X(2)-8)
++T("st1 {v0.16b, v1.16b}, [x2]",X(2),cat(V(0),V(1)))
++T("st1 {v0.4s, v1.4s, v2.4s, v3.4s}, [x2], #64",X(2),cat(V(0),V(1),V(2),V(3)),X(2)+64)
++T("st1 {v0.8b}, [x2], x3",X(2),V(0)[:8],X(2)+X(3))
++def il(regs,esz,n):
++    out=b""
++    for i in range(n//esz):
++        for r in regs: out+=V(r)[i*esz:(i+1)*esz]
++    return out
++T("st2 {v0.4s, v1.4s}, [x2]",X(2),il([0,1],4,16))
++T("st3 {v0.8b, v1.8b, v2.8b}, [x2]",X(2),il([0,1,2],1,8))
++T("st4 {v0.16b, v1.16b, v2.16b, v3.16b}, [x2], #64",X(2),il([0,1,2,3],1,16),X(2)+64)
++T("st2 {v5.2d, v6.2d}, [x2]",X(2),il([5,6],8,16))
++T("st1 {v31.2d, v0.2d}, [x2]",X(2),cat(V(31),V(0)))
++T("st1 {v0.s}[2], [x2]",X(2),V(0)[8:12])
++T("st1 {v0.d}[1], [x2], #8",X(2),V(0)[8:16],X(2)+8)
++T("st2 {v0.b, v1.b}[5], [x2]",X(2),cat(V(0)[5:6],V(1)[5:6]))
++T("st3 {v1.h, v2.h, v3.h}[3], [x2], #6",X(2),cat(V(1)[6:8],V(2)[6:8],V(3)[6:8]),X(2)+6)
++T("st4 {v0.d, v1.d, v2.d, v3.d}[1], [x2], x3",X(2),cat(V(0)[8:],V(1)[8:],V(2)[8:],V(3)[8:]),X(2)+X(3))
++T("st1 {v2.b}[15], [x2]",X(2),V(2)[15:16])
++asm="\n".join(t[0] for t in tests)
++open("t.s","w").write(asm+"\n")
++subprocess.run("clang --target=aarch64-linux-gnu -c t.s -o t.o && llvm-objcopy -O binary --only-section=.text t.o t.bin",shell=True,check=True)
++b=open("t.bin","rb").read(); words=struct.unpack("<%dI"%(len(b)//4),b)
++assert len(words)==len(tests)
++out=subprocess.run(["./harness"],input="\n".join("%08x"%w for w in words),capture_output=True,text=True).stdout.splitlines()
++bad=0
++for t,w,o in zip(tests,words,out):
++    asm,ea,data,wb=t
++    exp="%x %d %s %d %x"%(ea,len(data),data.hex(),1 if wb else 0,wb or 0)
++    if o!=exp: bad+=1; print("FAIL",asm,"%08x"%w,"\n  got",o,"\n  exp",exp)
++print("semantic cases",len(tests),"fail",bad)
+diff --git a/tests/store_decode/sweep.py b/tests/store_decode/sweep.py
+new file mode 100644
+index 00000000..6d88a746
+--- /dev/null
++++ b/tests/store_decode/sweep.py
+@@ -0,0 +1,28 @@
++import random,subprocess,re,struct,os
++random.seed(7)
++N=200000
++cands=[]
++for _ in range(N):
++    w=random.getrandbits(32)
++    cls=random.choice([0x0C000000,0x0D000000,0x28000000,0x38000000,0x08000000,0x18000000,None])
++    if cls is not None:
++        w=(w&0xC0FFFFFF)|cls
++        if cls in (0x28000000,0x38000000) and random.random()<.5: w|=1<<26
++    cands.append(w)
++open("c.bin","wb").write(b"".join(struct.pack("<I",w) for w in cands))
++subprocess.run("llvm-objcopy -I binary -O elf64-littleaarch64 --rename-section .data=.text,code,alloc,load,readonly c.bin c.o",shell=True,check=True)
++out=subprocess.run(["llvm-objdump","-d","--triple=aarch64","--mattr=+all","--no-show-raw-insn","c.o"],capture_output=True,text=True).stdout
++lines={}
++for l in out.splitlines():
++    m=re.match(r"\s*([0-9a-f]+):\s*(.*)",l)
++    if m: lines[int(m.group(1),16)//4]=m.group(2).strip()
++open("cands.txt","w").write("\n".join("%08x"%w for w in cands)+"\n")
++acc=subprocess.run(["./classify"],stdin=open("cands.txt"),capture_output=True,text=True).stdout.split()
++isst=re.compile(r"^(str|strb|strh|stur|sturb|sturh|sttr|sttrb|sttrh|stp|stnp|st1|st2|st3|st4)\s")
++bad=0;nst=0
++for i,w in enumerate(cands):
++    l=lines.get(i,"<none>"); exp=bool(isst.match(l)); nst+=exp
++    if exp!=(acc[i]=="1"):
++        bad+=1
++        if bad<=25: print("MISMATCH %08x dec=%s asm=%s"%(w,acc[i],l))
++print("total",N,"stores per llvm",nst,"mismatch",bad)
