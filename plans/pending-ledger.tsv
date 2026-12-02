@@ -102,3 +102,9 @@ grounded-direct-start	in	183 (100% of its added lines are in the 183 files; rewo
 l1-null-guard	in	183 (100% of its added lines are in the 183 files; reworked or rebased)
 unity-vdcfg	in	183 (100% of its added lines are in the 183 files; reworked or rebased)
 elderfield-recommended-nocopy	in	183 (93% of its added lines are in the 183 files; reworked or rebased)
+# coordinator answers 2026-12-02T04:00Z/04:05Z
+dock-install-dir-wait	in	183 (madeira-dock/src/launch.c:293 MADEIRA_DOCK_INSTALL_DIR_WAIT, 23 of 24 added lines present)
+fall-guys	not-this-build	0.3.0 only
+dave-the-diver	not-this-build	no reviewed lines found
+fez	not-this-build	untested, not on the iPad
+fez-rwx-plain-0	not-this-build	untested, not on the iPad

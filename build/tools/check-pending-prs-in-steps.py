@@ -14,9 +14,11 @@ Exit 0 = PASS, 1 = some marked fix is unaccounted for (names printed), 2 = bad l
       not-this-build: <reason>             -> accounted for, the reason is mandatory (empty reason = error)
       withdrawn | parked: <reason>         -> not marked
  2. Old folders (no BUILD-STATUS line): the FIRST line in README.md that starts with STATUS (also "**Status", "Status:",
-    "## Status"), or failing that the first 20 lines of REVIEW.md. Marked when it contains QUEUED, READY, REVIEWED,
-    "second review PASS" or "PASS WITH NOTES" (case-insensitive), unless it also says WITHDRAWN, PARKED, DROPPED,
-    SUPERSEDED, "NOT for", "do not ship" or "not ready".
+    "## Status"). Marked when that line has QUEUED, READY, "second review PASS/OK/done", "reviewed: PASS" or
+    "PASS WITH NOTES" (case-insensitive), unless it also says WITHDRAWN, PARKED, DROPPED, SUPERSEDED, "NOT for",
+    "do not ship", "not ready", "awaiting", "needs second review", "not (second-)reviewed" or FAIL.
+    Without a README STATUS line: the first of REVIEW.md's first 20 lines with an upper-case verdict word marks the
+    folder when the verdict is PASS or PASS WITH NOTES (FAIL does not).
 A marked fix is accounted for when:
  - its folder name is a step's slug in any --steps file (patch "NN-<slug>.patch" or the fix column's first word), or
  - the ledger has `<fix>\\tin\\t<step-or-build>` or `<fix>\\tnot-this-build\\t<reason>` (reason mandatory).
@@ -24,8 +26,10 @@ Ledger: tab-separated, '#' comments and blank lines allowed.
 """
 import argparse, glob, os, re, sys
 
-KEYS = re.compile(r'queued|ready|reviewed|second review pass|pass with notes', re.I)
-NEG = re.compile(r'withdrawn|parked|dropped|superseded|not for |do not ship|not ready|not yet ready', re.I)
+KEYS = re.compile(r'\bqueued\b|\bready\b|second review:? *(pass|ok|done)|pass with notes|\breviewed:? *pass', re.I)
+NEG = re.compile(r'withdrawn|parked|dropped|superseded|not for |do not ship|not ready|not yet ready|awaiting'
+                 r'|needs? (a )?second review|not (yet )?(second[- ])?reviewed|\bfail', re.I)
+VERDICT = re.compile(r'\b(PASS WITH NOTES|PASS|FAIL)\b')   # REVIEW.md: an upper-case verdict word
 BS = re.compile(r'^\s*BUILD-STATUS:\s*(.*?)\s*$', re.I | re.M)
 ST = re.compile(r'^\W*status\b.*$', re.I | re.M)
 
@@ -61,8 +65,10 @@ def marking(folder):
         line = m.group(0)
     else:
         head = read(os.path.join(folder, 'REVIEW.md'), 20)
-        m = ST.search(head) or (KEYS.search(head) and re.search(r'^.*(' + KEYS.pattern + r').*$', head, re.I | re.M))
-        line = m.group(0) if m else ''
+        v = next((l for l in head.splitlines() if VERDICT.search(l)), '')
+        if v and VERDICT.search(v).group(1) != 'FAIL' and not NEG.search(v):
+            return 'marked', ('REVIEW.md: ' + v.strip())[:160]
+        return 'none', v.strip()[:160]
     if line and KEYS.search(line) and not NEG.search(line):
         return 'marked', line.strip()[:160]
     return 'none', line.strip()[:160]
