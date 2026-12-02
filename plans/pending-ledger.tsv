@@ -108,3 +108,8 @@ fall-guys	not-this-build	0.3.0 only
 dave-the-diver	not-this-build	no reviewed lines found
 fez	not-this-build	untested, not on the iPad
 fez-rwx-plain-0	not-this-build	untested, not on the iPad
+# 2026-12-02T04:30Z job
+sts2-rwx-plain	in	183 (GameRecommendations.swift:3170 version 2, :3180 env.MADEIRA_X64_RWX_PLAIN = 1)
+diag-quiet-defaults	in	181 (apply-all-0.2.181 entry 054; ml-er10 in build/ntdll-unix/virtual_ios.c)
+raft-tls-probe-clear-dprintf	in	181 (superseded by diag-quiet-defaults; [tls-probe] clear is dprintf at virtual_ios.c:32118)
+fex-wow-rax-zext	not-this-build	review: Eax is already 32-bit (coordinator 2026-12-02T04:30Z)
