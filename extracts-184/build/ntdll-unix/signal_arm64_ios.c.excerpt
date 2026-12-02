@@ -1,0 +1,402 @@
+/* ==== build/ntdll-unix/signal_arm64_ios.c:3830-4230 ==== */
+                                            dprintf(STDERR_FILENO, "[malloc-trap]   blk+%03x: %s rev=ml573\n", o, hx);
+                                        }
+                                    }
+                                }
+
+                                /* Frame-pointer chain, raw PCs only. Deliberately NOT
+                                 * backtrace()/malloc_size()/Swift logging — all of those are
+                                 * allocator-backed and libmalloc is mid-trap. */
+                                {
+                                    uint64_t fp = arm_thread_state64_get_fp( bs );
+                                    char fr[320]; int fn = snprintf( fr, sizeof(fr), "[malloc-trap] fpchain:" );
+                                    int d;
+                                    for (d = 0; d < 12 && fp && !(fp & 15) && fn < (int)sizeof(fr) - 20; d++)
+                                    {
+                                        uint64_t nextfp = 0, pc = 0;
+                                        if (!IOS_RD64( fp, nextfp ) || !IOS_RD64( fp + 8, pc )) break;
+                                        fn += snprintf( fr + fn, sizeof(fr) - fn, " 0x%llx", (unsigned long long)pc );
+                                        if (nextfp <= fp) break;
+                                        fp = nextfp;
+                                    }
+                                    dprintf(STDERR_FILENO, "%s rev=ml573\n", fr);
+                                }
+#undef IOS_RD64
+                            }
+
+                            for (r = 0; r <= 8; r++)
+                            {
+                                uint64_t v = bs.__x[r];
+                                unsigned char buf[32];
+                                mach_vm_size_t got = 0;
+                                int i, printable = 0;
+                                char hex[3 * sizeof(buf) + 1], asc[sizeof(buf) + 1];
+                                /* only plausible host-heap pointers, 16-byte aligned */
+                                if (v < 0x100000000ull || v >= 0x740000000000ull || (v & 15)) continue;
+                                if (mach_vm_read_overwrite( mach_task_self(),
+                                        (mach_vm_address_t)(v & ~15ull), sizeof(buf),
+                                        (mach_vm_address_t)(uintptr_t)buf, &got ) != KERN_SUCCESS
+                                    || got != sizeof(buf))
+                                    continue;
+                                for (i = 0; i < (int)sizeof(buf); i++)
+                                {
+                                    snprintf( hex + i * 3, 4, "%02x ", buf[i] );
+                                    asc[i] = (buf[i] >= 0x20 && buf[i] < 0x7f) ? buf[i] : '.';
+                                    if (asc[i] != '.') printable++;
+                                }
+                                asc[sizeof(buf)] = 0;
+                                dprintf(STDERR_FILENO,
+                                        "[malloc-trap]   x%d=0x%llx: %s |%s|%s rev=ml567\n",
+                                        r, (unsigned long long)v, hex, asc,
+                                        printable >= 24 ? "  <== ASCII TEXT — matches the "
+                                                          "#78/#88/#89 wild-write payload" : "");
+                            }
+                        }
+                    }
+                }
+
+                /* ml554: an "other" BRK is a GUEST int3 — and on this port that has
+                 * turned out to be PartitionAlloc's BackupRefPtr `refcount` CHECK
+                 * deliberately aborting (chrome_elf+0xD7D6E; the helper at +0xD7D30
+                 * sets Crashpad annotation "refcount" then crashes at line 452).
+                 *
+                 * The CHECK names the VICTIM, never the writer -- but it is handed the
+                 * OFFENDING VALUE in edx, and the helper's first act is
+                 * `movl %edx,%r8d`, so r8 still holds it at the int3. That value is the
+                 * fingerprint: ASCII means the #78/#88 text-corrupter family, a poison
+                 * pattern (0xEF/0xAB) means freed-memory reuse, a pointer-looking value
+                 * means something else entirely.
+                 *
+                 * Dump the guest register file plus an ASCII decode of r8 and of the
+                 * whole set. Cheap: only for non-FEX, non-StikDebug breakpoints, which
+                 * are rare by construction. */
+                if (binsn != 0xd4395fc0 && binsn != 0xd43e01a0)
+                {
+                    uint64_t x28v = bs.__x[28], grip = 0, gregs[16];
+                    mach_vm_size_t got = 0;
+                    int gi, ok = 0;
+                    if (x28v &&
+                        mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(x28v + 0x18),
+                                                sizeof(grip), (mach_vm_address_t)&grip, &got ) == KERN_SUCCESS
+                        && got == sizeof(grip) &&
+                        /* ml578: gregs live at x28+0x20, NOT x28+0. Our own ml272
+                         * note in this file already had it right ("rip=0x18
+                         * gregs=0x20 gregs[RSP]=0x40") — reading from +0 grabbed
+                         * the frame header and only part of the array, so every
+                         * [int3-guest] register we have read was garbage. */
+                        mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(x28v + 0x20),
+                                                sizeof(gregs), (mach_vm_address_t)gregs, &got ) == KERN_SUCCESS
+                        && got == sizeof(gregs))
+                        ok = 1;
+
+                    dprintf(STDERR_FILENO,
+                            "[int3-guest] guest_rip=0x%llx x28=0x%llx read=%d rev=ml554\n",
+                            (unsigned long long)grip, (unsigned long long)x28v, ok);
+                    if (ok)
+                    {
+                        /* ml578: the GUEST register file — 16 entries, FEX order.
+                         * Printed separately and explicitly labelled; the host ARM
+                         * dump below is a different thing and was previously being
+                         * mislabelled as guest state. Naively swapping bs.__x for
+                         * gregs would also have run off the end: 31 vs 16. */
+                        static const char *gn[16] = { "RAX","RCX","RDX","RBX","RSP","RBP","RSI","RDI",
+                                                      "R8","R9","R10","R11","R12","R13","R14","R15" };
+                        for (gi = 0; gi < 16; gi += 4)
+                            dprintf(STDERR_FILENO,
+                                    "[int3-guest]   GUEST %s=0x%016llx %s=0x%016llx "
+                                    "%s=0x%016llx %s=0x%016llx rev=ml578\n",
+                                    gn[gi],     (unsigned long long)gregs[gi],
+                                    gn[gi + 1], (unsigned long long)gregs[gi + 1],
+                                    gn[gi + 2], (unsigned long long)gregs[gi + 2],
+                                    gn[gi + 3], (unsigned long long)gregs[gi + 3]);
+                        /* Host x0..x30 too: FEX's SRA mapping is not assumed anywhere
+                         * here, so print both and identify the value offline. */
+                        for (gi = 0; gi < 31; gi += 4)
+                            dprintf(STDERR_FILENO,
+                                    "[int3-guest]   HOST x%-2d=0x%016llx x%-2d=0x%016llx "
+                                    "x%-2d=0x%016llx x%-2d=0x%016llx\n",
+                                    gi, (unsigned long long)bs.__x[gi],
+                                    gi + 1, (unsigned long long)(gi + 1 < 31 ? bs.__x[gi + 1] : 0),
+                                    gi + 2, (unsigned long long)(gi + 2 < 31 ? bs.__x[gi + 2] : 0),
+                                    gi + 3, (unsigned long long)(gi + 3 < 31 ? bs.__x[gi + 3] : 0));
+                        for (gi = 0; gi < 31; gi++)
+                        {
+                            unsigned long long v = bs.__x[gi];
+                            char a[9]; int k;
+                            for (k = 0; k < 8; k++)
+                            { unsigned char c = (unsigned char)(v >> (8 * k)); a[k] = (c >= 32 && c < 127) ? c : '.'; }
+                            a[8] = 0;
+                            if (a[0] != '.' && a[1] != '.' && a[2] != '.')
+                                dprintf(STDERR_FILENO,
+                                        "[int3-guest]   ASCII x%d = \"%s\"  <== text in a register\n", gi, a);
+                        }
+
+                        /* iOS-Madeira ml616 [brp-contain]: WHICH PartitionAlloc callsite
+                         * asserted, and on WHAT value.
+                         *
+                         * Chromium's BackupRefPtr refcount assertion is `int3; int3; ud2`
+                         * preceded by a "refcount" diagnostic. It has killed ml602, ml603,
+                         * ml607 and ml615 with a byte-identical signature: after the int3,
+                         * Chrome's OWN handler runs with State.rip = 0xEFEFEFEFEFEFEFEF
+                         * (freed poison), producing the read fault at 0x1e051d9c8dfd8.
+                         *
+                         * The registers here cannot name the offender: the assertion
+                         * routine makes two calls before executing int3, so guest/host R8
+                         * is already clobbered. The values survive on the STACK:
+                         *   [guest RSP+0x38] = the offending refcount value
+                         *   [guest RSP+0x48] = the direct caller's return address
+                         * Five PartitionAlloc callsites can reach this; the return address
+                         * is what distinguishes them.
+                         *
+                         * Self-identifying match, no module base needed: the guest bytes at
+                         * rip-1 are the literal `CC CC 0F 0B` fatal pattern. That is why
+                         * this cannot fire on an ordinary debugger breakpoint.
+                         *
+                         * ⚠️ Probe only — this does NOT contain the crash. Containment is
+                         * deliberately NOT in this build: it must terminate the whole
+                         * steamwebhelper pseudo-process, release FEX holds, and be proven
+                         * to respawn and reach BrowserReady, or it merely renames the
+                         * failure (webhelper owns the entire single-process CEF UI).
+                         *
+                         * ⛔ Do not try to suppress this with --disable-features: we already
+                         * pass PartitionAllocBackupRefPtr and the assertion still runs. */
+                        {
+                            unsigned char pat[4] = {0, 0, 0, 0};
+                            unsigned long long guest_rsp = gregs[4];   /* RAX,RCX,RDX,RBX,RSP,... */
+                            mach_vm_size_t pg = 0;
+                            int pat_ok = (grip > 1) &&
+                                mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(grip - 1),
+                                                        sizeof(pat), (mach_vm_address_t)pat, &pg ) == KERN_SUCCESS;
+                            if (pat_ok && pat[0] == 0xCC && pat[1] == 0xCC && pat[2] == 0x0F && pat[3] == 0x0B)
+                            {
+                                unsigned long long offender = 0, caller = 0;
+                                int o_ok, c_ok;
+                                o_ok = mach_vm_read_overwrite( mach_task_self(),
+                                          (mach_vm_address_t)(guest_rsp + 0x38), sizeof(offender),
+                                          (mach_vm_address_t)&offender, &pg ) == KERN_SUCCESS;
+                                c_ok = mach_vm_read_overwrite( mach_task_self(),
+                                          (mach_vm_address_t)(guest_rsp + 0x48), sizeof(caller),
+                                          (mach_vm_address_t)&caller, &pg ) == KERN_SUCCESS;
+                                dprintf(STDERR_FILENO,
+                                        "[brp-contain] ml616 BackupRefPtr refcount assertion: int3 at guest 0x%llx "
+                                        "rsp=0x%llx offender=%s0x%llx caller=%s0x%llx pid=%04x tid=%04x "
+                                        "-- caller names WHICH of the 5 PA callsites; NOT contained in this build\n",
+                                        (unsigned long long)(grip - 1), guest_rsp,
+                                        o_ok ? "" : "<unreadable>", offender,
+                                        c_ok ? "" : "<unreadable>", caller,
+                                        NtCurrentTeb() ? (unsigned)(ULONG_PTR)NtCurrentTeb()->ClientId.UniqueProcess : 0,
+                                        NtCurrentTeb() ? (unsigned)(ULONG_PTR)NtCurrentTeb()->ClientId.UniqueThread : 0);
+                                /* BeamNG.drive (2026-11-01): the same int3 is PartitionAlloc's
+                                 * deliberate stop when its pool reservation was refused, which
+                                 * the [jumbo#] lines above show. Name that cause here so a
+                                 * new Chromium game is diagnosed from one log. */
+                                {
+                                    extern unsigned ios_jumbo_fail_count(void);
+                                    unsigned jf = ios_jumbo_fail_count();
+                                    if (jf)
+                                        dprintf(STDERR_FILENO,
+                                                "[brp-contain] likely cause: %u large (>= 1 GB) reservation(s) failed "
+                                                "earlier in this session (see the [jumbo#] lines). Chromium's "
+                                                "PartitionAlloc stops on this int3 when its 32 GB pool is refused. "
+                                                "A program that runs Chromium in its own process needs "
+                                                "env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = <its exe>\n",
+                                                jf);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /* Look up per-thread TEB and trampoline for the faulting thread */
+        uintptr_t thread_teb = 0;
+        void *thread_trampoline = NULL;
+        ios_lookup_thread( thread, &thread_teb, &thread_trampoline );
+
+        /* Get faulting thread's register state */
+        arm_thread_state64_t state;
+        mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+        kr = thread_get_state( thread, ARM_THREAD_STATE64,
+                               (thread_state_t)&state, &count );
+        /* Also fetch NEON (SIMD/FP) state for STR/STP-q emulation */
+        arm_neon_state64_t neon_state;
+        mach_msg_type_number_t neon_count = ARM_NEON_STATE64_COUNT;
+        int have_neon = (thread_get_state(thread, ARM_NEON_STATE64,
+                                          (thread_state_t)&neon_state, &neon_count) == KERN_SUCCESS);
+        if (kr == KERN_SUCCESS)
+        {
+            uintptr_t fault_addr = (uintptr_t)req->code[1];
+            ios_force_write_av = 0;   /* [lse-fex] never carried over from an earlier message */
+#ifdef WINE_IOS
+            /* ml939: THE SUB-FLOOR SERVICE BELONGS HERE, NOT IN segv_handler.
+             *
+             * ml938 put it in segv_handler and the emulation itself was correct --
+             * both accesses were serviced and the guest ran on past them -- but
+             * every resume corrupted FEX: "[CALLRET_OOB] UNDERFLOW callret_sp="
+             * reporting exactly <pc+4>, then a rip-leak (guest RIP holding a pool
+             * address), then c000001d.
+             *
+             * Cause: iOS sigreturn always zeroes x18, so a signal that resumes at a
+             * JIT-pool PC must go through ios_fixup_x18_for_return(), which diverts
+             * to the per-thread trampoline and carries the resume address in x17
+             * (`ldr x18,[pc,#-8]; br x17`). It never restores x17 -- and x17 is
+             * FEX's callret stack pointer. The SIGNAL path therefore CANNOT resume
+             * into JIT code without destroying FEX state, for any fault, not just
+             * ours. That is precisely why this handler already carries its own
+             * unaligned-atomic emulator instead of leaving it to ios_emulate_store:
+             * thread_set_state restores x18 directly, so there is no trampoline and
+             * no x17 clobber. The same reasoning puts us here.
+             *
+             * ml953: MOVED TO THE FRONT OF THE EXC_BAD_ACCESS PATH.
+             *
+             * It used to sit after every other path had declined, which sounded
+             * conservative and was wrong. Measured: once the guest started
+             * reading KUSER_SHARED_DATA at 0x7ffe02e8 -- a registered window,
+             * LDAPR, an encoding the emulator covers -- the serviced counter
+             * froze at 598,017 and the app took 1.3M identical exceptions at one
+             * pc. No UNHANDLED line either, so this code was never reached: an
+             * earlier handler claimed the fault, resumed without fixing
+             * anything, and looped. Its own diagnostics are capped, so after the
+             * cap it did that silently.
+             *
+             * Going first is safe BY CONSTRUCTION, which is the same argument
+             * the segv-side gate uses: the address is below iOS's 4GB floor, so
+             * nothing in this task -- Wine view, FEX arena, JIT pool, W^X alias
+             * or foreign mmap -- can be mapped there, and no other handler can
+             * legitimately own it. An address outside every registered window
+             * falls through untouched, so non-sub-floor faults keep their exact
+             * current ordering. */
+            if (!handled && req->exception == EXC_BAD_ACCESS)
+            {
+                /* ml1205: the faulting thread's own process decides the window */
+                void *sf_peb = thread_teb ? ((TEB *)thread_teb)->Peb : NULL;
+                uintptr_t sf_real = ios_subfloor_translate( (uint64_t)fault_addr, sf_peb );
+                /* ml970: the gate has to admit low ALIASES too, not just image
+                 * windows. ml969 registered the alias correctly (rdr34: 12
+                 * registered, 0 refused, 2 retired) and the fault address
+                 * 0x6aae0010 was inside alias 0x6aae0000 -- but the registry
+                 * lookup lives inside ios_subfloor_service, and this gate
+                 * skipped the whole block because the IMAGE translate returned
+                 * 0. So the alias was never consulted: `serviced` and `REFUSED`
+                 * were both zero while the guest still faulted.
+                 *
+                 * A 1-byte probe is enough to decide ENTRY; the authoritative
+                 * whole-span bounds check stays inside the service function, so
+                 * an access that starts inside an allocation but runs off its
+                 * end is still refused there rather than resolved. */
+                int sf_low = 0;
+                /* literal because IOS_SUBFLOOR_FLOOR is defined further down
+                 * this file; same value (0x100000000). */
+                if (!sf_real && (uint64_t)fault_addr < 0x100000000ull)
+                {
+                    extern int ios_lowalloc_translate( unsigned long long addr,
+                                                       unsigned long long len,
+                                                       unsigned long long *real_out,
+                                                       void **owner_out );
+                    sf_low = ios_lowalloc_translate( (uint64_t)fault_addr, 1, NULL, NULL );
+                }
+
+                if (sf_real || sf_low)
+                {
+                    /* The emulators take a ucontext. arm_thread_state64_t IS the
+                     * struct a ucontext's mcontext embeds as __ss, and
+                     * arm_neon_state64_t is __ns, so a stack mcontext aliases the
+                     * Mach state field-for-field -- no accessor refactor needed, and
+                     * copying __ss back is what the thread_set_state below ships.
+                     * __typeof__ rather than naming _STRUCT_MCONTEXT so this cannot
+                     * drift from whatever ucontext_t actually holds. */
+                    __typeof__( *(((ucontext_t *)0)->uc_mcontext) ) sf_mc;
+                    ucontext_t sf_uc;
+
+                    memset( &sf_mc, 0, sizeof(sf_mc) );
+                    memset( &sf_uc, 0, sizeof(sf_uc) );
+                    sf_mc.__ss = state;
+                    if (have_neon) sf_mc.__ns = neon_state;
+                    sf_uc.uc_mcontext = &sf_mc;
+                    /* ml974: tell the emulators whether __ns is real. */
+                    ios_neon_valid = have_neon;
+                    if (!have_neon)
+                    {
+                        static int nn;
+                        if (nn++ < 8)
+                            dprintf( 2, "[neon] ml974 ARM_NEON_STATE64 unavailable for this fault "
+                                     "(addr=%#llx) -- SIMD emulation will DECLINE rather than "
+                                     "read/write a zeroed vector block\n",
+                                     (unsigned long long)fault_addr );
+                    }
+
+                    if (ios_subfloor_service( &sf_uc, (void *)fault_addr, "mach", sf_peb ))
+                    {
+                        uint64_t sf_pc;
+
+                        state = sf_mc.__ss;
+                        sf_pc = (uint64_t)__darwin_arm_thread_state64_get_pc( state );
+                        __darwin_arm_thread_state64_set_pc_fptr( state,
+                                                                 (void *)(uintptr_t)(sf_pc + 4) );
+                        if (have_neon)
+                        {
+                            neon_state = sf_mc.__ns;
+                            thread_set_state( thread, ARM_NEON_STATE64,
+                                              (thread_state_t)&neon_state, neon_count );
+                        }
+                        handled = 1;
+                    }
+                }
+            }
+#endif
+
+            /* ml555: snapshot the protection AT HANDLER ENTRY, and keep the kernel's
+             * own verdict from code[0].
+             *
+             * ml554 reported the fatal clear-routine fault as landing on an address that
+             * was MAPPED and READ|WRITE -- which would mean a store to a perfectly
+             * writable page faulted. But that reading is unsafe: the region query in
+             * [fault_rip] happens ~1500 lines later, AFTER srcwatch and the page
+             * machinery have run and possibly re-protected the page. So the "hostprot=3"
+             * may simply be the state after we healed it, not the state that faulted.
+             *
+             * Capture it here, before anything can touch it, and report BOTH. If entry
+             * and log-time disagree, something healed the page mid-handler and the fault
+             * is a RACE; if they agree at RW, the store really did fault on writable
+             * memory and it is something else entirely.
+             *
+             * code[0] is the kernel's classification: KERN_INVALID_ADDRESS(1) = nothing
+             * mapped, KERN_PROTECTION_FAILURE(2) = mapped but access denied. That alone
+             * separates "wild pointer" from "protection" without any inference. */
+            int entry_prot = -1;
+            unsigned long long entry_rbase = 0, entry_rsize = 0;
+            const unsigned long long fault_kr = (unsigned long long)req->code[0];
+            {
+                mach_vm_address_t ea = (mach_vm_address_t)fault_addr;
+                mach_vm_size_t es = 0;
+                vm_region_basic_info_data_64_t ebi;
+                mach_msg_type_number_t ec2 = VM_REGION_BASIC_INFO_COUNT_64;
+                mach_port_t eo = MACH_PORT_NULL;
+                if (fault_addr &&
+                    mach_vm_region( mach_task_self(), &ea, &es, VM_REGION_BASIC_INFO_64,
+                                    (vm_region_info_t)&ebi, &ec2, &eo ) == KERN_SUCCESS)
+                { entry_prot = ebi.protection; entry_rbase = (unsigned long long)ea;
+                  entry_rsize = (unsigned long long)es; }
+            }
+
+            /* 0. ml515: source-bitmap watch. MUST run before every other
+             * classification — these are deliberate protection faults we
+             * armed ourselves, and any later stage would mistake them for a
+             * guest AV (which is exactly what killed ml514's runs). On a hit
+             * we log the writer, unprotect that one page, and resume the
+             * thread with its state untouched. */
+            int srcwatch_hit = ios_srcwatch_handle( &state, fault_addr );
+            if (srcwatch_hit) handled = 1;
+
+            /* 1. Redirect user_shared_data accesses (0x7FFE0000)
+             *
+             * madeira-bcd: only when the sub-floor service above did NOT already
+             * emulate the access. It runs first (ml953) and handles KUSER, after
+             * which this scan used to run anyway on the resumed state and rebase
+             * every register holding a 0x7FFE**** value -- including registers
+             * that were only data. A protected game (The Adventures of Elliot)
+             * keeps the constant 0x7ffe0283 in rcx while it reads KUSER through
+             * another register; rcx came back as the real address and the
+             * pointer it computed was off by exactly ios_exc_usd - 0x7FFE0000. */
+            if (!handled && !srcwatch_hit && fault_addr >= 0x7FFE0000 && fault_addr < 0x7FFF0000 && ios_exc_usd)

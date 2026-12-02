@@ -1,0 +1,130 @@
+extracts-184: sources for the dead-CEF-process release fix (State of Decay 2 thread).
+Tree: fix/build-0.2.184 steps 02-14 on 183 (laptop commit 2144112c). Steps 12-14 change only build/tools/gen-config-catalog.py among these files (3 new catalog keys, nothing CEF/SC); every other file is identical at step 11.
+Grep: MADEIRA_CEF_PA_EXES and MADEIRA_SC_PA_POOLS across the whole repo (app, wine, build, tests, docs). wine/ and native/ have no hits.
+
+build/ntdll-unix/virtual_ios.c  ->  extracts-184/build/ntdll-unix/virtual_ios.c  (full)
+    build/ntdll-unix/virtual_ios.c:8940: * 0x7fffffffff]. With env.MADEIRA_SC_PA_POOLS = 1/2 the arena starts at
+    build/ntdll-unix/virtual_ios.c:9308: /* madeira-bcd: env.MADEIRA_SC_PA_POOLS layout, -1 until ios_sc_layout() ran
+    build/ntdll-unix/virtual_ios.c:16862: * slot if the band has one" never comes true: with env.MADEIRA_SC_PA_POOLS = 2
+    build/ntdll-unix/virtual_ios.c:17208: /* BeamNG.drive (2026-11-01): env.MADEIRA_CEF_PA_EXES = "a.exe;b.exe" names
+    build/ntdll-unix/virtual_ios.c:17253: const char *e = getenv( "MADEIRA_CEF_PA_EXES" );
+    build/ntdll-unix/virtual_ios.c:17258: dprintf( 2, "[sc-cef] env.MADEIRA_CEF_PA_EXES: %s gets SocialClubHelper.exe's CEF address space\n",
+    build/ntdll-unix/virtual_ios.c:17262: /* 1 when the path's last component is one of env.MADEIRA_CEF_PA_EXES. */
+    build/ntdll-unix/virtual_ios.c:17290: * always (as before), any other program when env.MADEIRA_CEF_PA_EXES names it. */
+    build/ntdll-unix/virtual_ios.c:17329: * BeamNG.drive.x64.exe got that set (env.MADEIRA_CEF_PA_EXES), then its CEF
+    build/ntdll-unix/virtual_ios.c:17340: * named by env.MADEIRA_CEF_PA_EXES, its cef_initialize export is pointed at a
+    build/ntdll-unix/virtual_ios.c:19055: /* Social Club's PartitionAlloc pools (env.MADEIRA_SC_PA_POOLS = 1, opt-in).
+    build/ntdll-unix/virtual_ios.c:19086: /* Social Club layout 2 (env.MADEIRA_SC_PA_POOLS = 2, opt-in; the app then puts
+    build/ntdll-unix/virtual_ios.c:19247: /* env.MADEIRA_SC_PA_POOLS, the RW alias base and the pool span -> layout 0
+    build/ntdll-unix/virtual_ios.c:19261: const char *e = getenv( "MADEIRA_SC_PA_POOLS" ), *rw = getenv( "WINE_IOS_JIT_RW" );
+    build/ntdll-unix/virtual_ios.c:19274: dprintf( 2, "[sc-cef] env.MADEIRA_SC_PA_POOLS=2 needs the JIT pool's RW alias at 0x%llx (it is at "
+    build/ntdll-unix/virtual_ios.c:19809: dprintf( 2, "[sc-cef] env.MADEIRA_SC_PA_POOLS=%d: could not take [0x%llx,0x%llx) (kr=%d) -- the FEX arena "
+    build/ntdll-unix/virtual_ios.c:19819: dprintf( 2, "[sc-cef] env.MADEIRA_SC_PA_POOLS=%d: FEX arena [0x%llx,0x%llx) (%llu GB); [0x%llx,0x%llx) held for "
+    build/ntdll-unix/virtual_ios.c:24373: * threads a session can run: with MADEIRA_SC_PA_POOLS=2 the arena is 12 GB and
+    build/ntdll-unix/virtual_ios.c:35493: /* Layout 2: serve a CEF host's (SocialClubHelper.exe or env.MADEIRA_CEF_PA_EXES) jumbo request from its slot. Returns 0
+    build/ntdll-unix/virtual_ios.c:35762: * With env.MADEIRA_SC_PA_POOLS = 1 (the arena moved at boot, the 4 GB under it
+    build/ntdll-unix/virtual_ios.c:35781: "boundary; without env.MADEIRA_SC_PA_POOLS=1 there is none to give (FEX's arena covers "
+    build/ntdll-unix/virtual_ios.c:37731: /* madeira-bcd: env.MADEIRA_SC_PA_POOLS = 1 moves the first candidate 4 GB
+
+app/Madeira/ConfigCatalog.generated.swift  ->  extracts-184/app/Madeira/ConfigCatalog.generated.swift  (full)
+    app/Madeira/ConfigCatalog.generated.swift:582: ConfigOption(key: "env.MADEIRA_CEF_CMDLINE", title: "Let in-process Chromium read the game's command line", kind: .bool, defaultValue: "0", category: "Memory & 
+    app/Madeira/ConfigCatalog.generated.swift:583: ConfigOption(key: "env.MADEIRA_CEF_PA_EXES", title: "Games that run Chromium in their own process", kind: .text, defaultValue: "", category: "Memory & JIT pool"
+    app/Madeira/ConfigCatalog.generated.swift:595: ConfigOption(key: "env.MADEIRA_EA_CEF", title: "A store launcher's Chromium in one process", kind: .bool, defaultValue: "0", category: "Memory & JIT pool", note
+    app/Madeira/ConfigCatalog.generated.swift:663: ConfigOption(key: "env.MADEIRA_RDR2_VA_HOLD", title: "Keep 8960 MB free for Red Dead Redemption 2", kind: .bool, defaultValue: "0", category: "Memory & JIT pool
+    app/Madeira/ConfigCatalog.generated.swift:670: ConfigOption(key: "env.MADEIRA_SC2_PA16", title: "CEF layout 2: room for an older Chromium's 16 GB pools", kind: .bool, defaultValue: "1", category: "Memory & J
+    app/Madeira/ConfigCatalog.generated.swift:673: ConfigOption(key: "env.MADEIRA_SC_PA_POOLS", title: "Room for Social Club's PartitionAlloc pools", kind: .choice, defaultValue: "", category: "Memory & JIT pool
+    app/Madeira/ConfigCatalog.generated.swift:794: ConfigOption(key: "env.MADEIRA_DOCK_INSTALL_SEPARATE", title: "", kind: .bool, defaultValue: "", category: "Steam & Dock", note: "unset: only a game whose own l
+
+app/Madeira/DockInstallers.swift  ->  extracts-184/app/Madeira/DockInstallers.swift  (full)
+    app/Madeira/DockInstallers.swift:846: /// layout 2 (env.MADEIRA_SC_PA_POOLS) and RDR2's hold (env.MADEIRA_RDR2_VA_HOLD) take the
+    app/Madeira/DockInstallers.swift:851: nonisolated static let installSessionDroppedKeys: Set<String> = ["env.MADEIRA_SC_PA_POOLS", "env.MADEIRA_RDR2_VA_HOLD"]
+
+app/Madeira/GameRecommendations.swift  ->  extracts-184/app/Madeira/GameRecommendations.swift  (full)
+    app/Madeira/GameRecommendations.swift:212: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:280: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:357: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:420: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:468: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:516: /// browser's address-space layout (MADEIRA_SC_PA_POOLS = 2) was already here.
+    app/Madeira/GameRecommendations.swift:540: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:608: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:1268: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:1395: /// Social Club's shared PartitionAlloc pool layout (MADEIRA_SC_PA_POOLS) is gone:
+    app/Madeira/GameRecommendations.swift:1415: /// process needs MADEIRA_SC_PA_POOLS = 2 and MADEIRA_CEF_PA_EXES = its exe. Version 3 had dropped
+    app/Madeira/GameRecommendations.swift:1441: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:1442: env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe
+    app/Madeira/GameRecommendations.swift:2204: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:2298: /// The same version adds MADEIRA_SC_PA_POOLS = 2, which BeamNG's list pairs with MADEIRA_CEF_PA_EXES: without it
+    app/Madeira/GameRecommendations.swift:2301: /// env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = <its exe>"), the libcef load failed, and
+    app/Madeira/GameRecommendations.swift:2308: /// MADEIRA_CEF_PA_EXES, the DOTNET_ lines) are gone: the Dock copies bg3_dx11.exe under the launcher's name,
+    app/Madeira/GameRecommendations.swift:2524: /// MADEIRA_CEF_PA_EXES gives it Social Club's layout-2 PartitionAlloc/V8 room (MADEIRA_SC_PA_POOLS = 2), and
+    app/Madeira/GameRecommendations.swift:2539: env.MADEIRA_SC_PA_POOLS = 2
+    app/Madeira/GameRecommendations.swift:2540: env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe
+    app/Madeira/GameRecommendations.swift:3296: env.MADEIRA_SC_PA_POOLS = 2
+
+app/Madeira/Give-to-Claude-with-log-and-cfg.txt  ->  extracts-184/app/Madeira/Give-to-Claude-with-log-and-cfg.txt  (full)
+    app/Madeira/Give-to-Claude-with-log-and-cfg.txt:205: env.MADEIRA_SC_PA_POOLS = 2, env.MADEIRA_LOCK_ORPHAN = stamped. 32-bit
+
+app/Madeira/StikJITHelper.swift  ->  extracts-184/app/Madeira/StikJITHelper.swift  (full)
+    app/Madeira/StikJITHelper.swift:179: /// madeira-bcd Social Club layout 2 (`env.MADEIRA_SC_PA_POOLS = 2` in the game's
+    app/Madeira/StikJITHelper.swift:193: let v = (MadeiraConfig.gameValue("env.MADEIRA_SC_PA_POOLS") ?? MadeiraConfig.get("env.MADEIRA_SC_PA_POOLS") ?? "")
+
+build/ntdll-unix/process_ios.c  ->  extracts-184/build/ntdll-unix/process_ios.c  (full)
+    build/ntdll-unix/process_ios.c:1655: * has at most one (with env.MADEIRA_SC_PA_POOLS = 1, virtual_ios.c
+
+build/ntdll-unix/signal_arm64_ios.c  ->  extracts-184/build/ntdll-unix/signal_arm64_ios.c.excerpt  (excerpt, lines 3830-4230 (file is over 1 MB))
+    build/ntdll-unix/signal_arm64_ios.c:4030: "env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = <its exe>\n",
+
+build/tools/gen-config-catalog.py  ->  extracts-184/build/tools/gen-config-catalog.py  (full)
+    build/tools/gen-config-catalog.py:64: "env.MADEIRA_SC_PA_POOLS) runs its one-time installs in a session of their own and starts after a "
+    build/tools/gen-config-catalog.py:223: "note": "Default off; only with env.MADEIRA_SC_PA_POOLS = 2. 1: Social Club's layout 2 keeps libcef.dll's "
+    build/tools/gen-config-catalog.py:770: "note": "[sc-cef] (Baldur's Gate 3 launcher) on (default): in layout 2 (MADEIRA_SC_PA_POOLS = 2), a 16 GB pool asked on a 16 GB boundary by a CEF host gets one 
+    build/tools/gen-config-catalog.py:1200: "env.MADEIRA_SC_PA_POOLS": {"category": "Memory & JIT pool", "title": "Room for Social Club's PartitionAlloc pools",
+    build/tools/gen-config-catalog.py:1210: "note": "1: in a program named by env.MADEIRA_CEF_PA_EXES, libcef.dll's cef_initialize clears the game's "
+    build/tools/gen-config-catalog.py:1214: "env.MADEIRA_CEF_PA_EXES": {"category": "Memory & JIT pool", "title": "Games that run Chromium in their own process",
+    build/tools/gen-config-catalog.py:1217: "space SocialClubHelper.exe gets under env.MADEIRA_SC_PA_POOLS: room for chrome_elf.dll's and "
+    build/tools/gen-config-catalog.py:1218: "libcef.dll's PartitionAlloc pools, Oilpan and V8's cage. Use it with env.MADEIRA_SC_PA_POOLS = 2 "
+    build/tools/gen-config-catalog.py:1639: "note": "Default off; set with env.MADEIRA_SC_PA_POOLS = 2 for the EA app's launcher. EADesktop.exe runs "
+
+docs/MADEIRA_DOCK.md  ->  extracts-184/docs/MADEIRA_DOCK.md  (full)
+    docs/MADEIRA_DOCK.md:197: (`env.MADEIRA_RDR2_VA_HOLD`, `env.MADEIRA_SC_PA_POOLS`) instead runs only the
+    docs/MADEIRA_DOCK.md:211: `env.MADEIRA_SC_PA_POOLS` and `env.MADEIRA_RDR2_VA_HOLD` lines
+    docs/MADEIRA_DOCK.md:500: | `MADEIRA_DOCK_INSTALL_SEPARATE` | auto | unset: only a game whose own lines hold `env.MADEIRA_RDR2_VA_HOLD` or `env.MADEIRA_SC_PA_POOLS` runs its one-time ins
+    docs/MADEIRA_DOCK.md:501: | `MADEIRA_DOCK_INSTALL_LAYOUT` | on | madeira-bcd. `0`: a session of one-time installs keeps the game's `env.MADEIRA_SC_PA_POOLS` and `env.MADEIRA_RDR2_VA_HOLD
+
+tests/host/check-cef-cmdline.py  ->  extracts-184/tests/host/check-cef-cmdline.py  (full)
+    tests/host/check-cef-cmdline.py:10: env.MADEIRA_CEF_CMDLINE = 1, only in programs named by env.MADEIRA_CEF_PA_EXES)
+
+tests/host/check-cef-pa-exes.py  ->  extracts-184/tests/host/check-cef-pa-exes.py  (full)
+    tests/host/check-cef-pa-exes.py:2: """env.MADEIRA_CEF_PA_EXES: programs other than SocialClubHelper.exe get the CEF address space; no Wine runs.
+    tests/host/check-cef-pa-exes.py:5: and libcef.dll in its own process. With env.MADEIRA_SC_PA_POOLS = 2 the slots
+    tests/host/check-cef-pa-exes.py:11: path component against env.MADEIRA_CEF_PA_EXES, and ios_sc_current_is_cef_host
+    tests/host/check-cef-pa-exes.py:100: printf("PASS: no env.MADEIRA_CEF_PA_EXES, no program but SocialClubHelper.exe\n");
+    tests/host/check-cef-pa-exes.py:123: env=dict(env, MADEIRA_CEF_PA_EXES=' BeamNG.drive.x64.exe ;; "Other Game.exe",'))
+
+tests/host/check-dock-installers.py  ->  extracts-184/tests/host/check-dock-installers.py  (full)
+    tests/host/check-dock-installers.py:522: DockInstallers.separateSession(game: { $0 == "env.MADEIRA_SC_PA_POOLS" ? "2" : nil }, global: { _ in nil }) &&
+
+tests/host/check-dock-reset.py  ->  extracts-184/tests/host/check-dock-reset.py  (full)
+    tests/host/check-dock-reset.py:73: check('installSessionDroppedKeys: Set<String> = ["env.MADEIRA_SC_PA_POOLS", "env.MADEIRA_RDR2_VA_HOLD"]' in installers,
+
+tests/host/check-game-recommendations.py  ->  extracts-184/tests/host/check-game-recommendations.py  (full)
+    tests/host/check-game-recommendations.py:100: for line in ('env.MADEIRA_SC_PA_POOLS = 2', 'env.MADEIRA_X64_IMAGE_NOCOPY = 1', 'pool-low = 1', 'pool-split = 1',
+    tests/host/check-game-recommendations.py:155: and 'env.MADEIRA_SC_PA_POOLS = 2' in bp['lines'] and 'env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe' in bp['lines'], bp
+    tests/host/check-game-recommendations.py:290: env.MADEIRA_SC_PA_POOLS = 2
+    tests/host/check-game-recommendations.py:521: 'env.MADEIRA_SC_PA_POOLS = 2', 'env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe',
+    tests/host/check-game-recommendations.py:992: && !R.baldursGate3.fileText.contains("MADEIRA_CEF_PA_EXES") && R.baldursGate3.fileText.contains("\nenv.MADEIRA_X64_IMAGE_NOCOPY = 1\n"), "Baldur's Gate 3 by App
+
+tests/host/check-sc-cef-gate.py  ->  extracts-184/tests/host/check-sc-cef-gate.py  (full)
+    tests/host/check-sc-cef-gate.py:30: - virtual_ios.c env.MADEIRA_SC_PA_POOLS (ios_sc_pa_hold_arena, ios_sc_glued_pools,
+    tests/host/check-sc-cef-gate.py:106: 'the FEX arena moves only with env.MADEIRA_SC_PA_POOLS = 1')
+    tests/host/check-sc-cef-gate.py:521: printf("PASS: without env.MADEIRA_SC_PA_POOLS=1 the FEX arena stays at its old place and nothing is granted\n");
+    tests/host/check-sc-cef-gate.py:562: printf("PASS: env.MADEIRA_SC_PA_POOLS=1: arena at 0x7d00000000 (12 GB) with 0x7c00000000+4GB held; the helper "
+    tests/host/check-sc-cef-gate.py:577: printf("PASS: env.MADEIRA_SC_PA_POOLS=2 with the alias at 0x7900000000: the arena moves, the 4 GB is left to "
+    tests/host/check-sc-cef-gate.py:620: env['MADEIRA_SC_PA_POOLS'] = pools
+
+tests/host/check-sc-layout.py  ->  extracts-184/tests/host/check-sc-layout.py  (full)
+    tests/host/check-sc-layout.py:18: - env.MADEIRA_SC_PA_POOLS 0/1/2 and the RW alias base pick the layout;
+    tests/host/check-sc-layout.py:164: assert 'MadeiraConfig.gameValue("env.MADEIRA_SC_PA_POOLS") ?? MadeiraConfig.get("env.MADEIRA_SC_PA_POOLS")' in swift
+    tests/host/check-sc-layout.py:166: print('PASS: the app moves the RW alias and holds 0x7000000000 only for env.MADEIRA_SC_PA_POOLS = 2')
+    tests/host/check-sc-layout.py:481: printf("PASS: env.MADEIRA_SC_PA_POOLS 0/1/2; 2 only with the RW alias at 0x%llx\n", IOS_SC2_RW_ALIAS);
