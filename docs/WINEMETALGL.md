@@ -29,7 +29,8 @@ To move to another release, change `VERSION` and `SHA` in the script and the ver
 
 ## Using it
 
-`gl-backend = wmgl` in madeira.cfg, or in a game's own lines, or `MADEIRA_GL_BACKEND=wmgl`. Without
+Settings › Graphics › OpenGL › WineMetalGL on Metal, which writes `gl-backend = wmgl` into madeira.cfg;
+or that line in a game's own lines, or `MADEIRA_GL_BACKEND=wmgl`. Without
 that line nothing changes: the default is still `zink` when it is bundled, and `gles` otherwise.
 `d3d9 = wined3d` accepts either desktop backend.
 
