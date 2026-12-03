@@ -3136,7 +3136,7 @@ enum LibraryGrouping {
             for game in games {
                 let index: Int
                 if let played = game.lastPlayed {
-                    index = played >= today ? 0 : played >= week ? 1 : played >= month ? 2 : 3
+                    index = !(played < today) ? 0 : !(played < week) ? 1 : !(played < month) ? 2 : 3
                 } else {
                     index = 4
                 }
