@@ -1601,7 +1601,7 @@ static void *wine_process_thread(void *arg) {
          *   zink - desktop OpenGL 3.3-4.x: Mesa OSMesa + Zink on MoltenVK, from the
          *          bundle's gl/ folder (build/mesa-ios, build/moltenvk-ios)
          *   wmgl - desktop OpenGL through WineMetalGL (OpenGL on Metal, no Vulkan layer),
-         *          gl/libwinemetalgl.dylib; experimental, iOS 26, docs/WINEMETALGL.md
+         *          gl/libwinemetalgl.dylib; experimental, docs/WINEMETALGL.md
          *   gles - Apple's OpenGL ES 3.0 (EAGL); desktop-GL-only apps fail
          * madeira.cfg `gl-backend = zink|wmgl|gles` chooses; otherwise zink when its
          * dylibs are bundled. MADEIRA_GL_BACKEND in the environment wins over both.

@@ -7,8 +7,8 @@
 # of the app. See docs/WINEMETALGL.md.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION=4.4.0
-SHA=223351ce16f3adcc699ec5c0d343f707ba189ad8bab0746d4e5763e05592a557
+VERSION=4.4.1
+SHA=bc29f5fa7438540c4a7b87b6327a6e21bc61b9d6a24f3ba4b5d36bc402f7cbc6
 NAME="winemetalgl-$VERSION-ios-core"
 SDK="${WINEMETALGL_SDK:-iphoneos}"
 ARCHIVE="$ROOT/toolchains/$NAME.tar.gz"

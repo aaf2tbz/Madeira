@@ -9,8 +9,8 @@ run on a device, and the app has not been built with it.**
 
 - WineMetalGL (https://github.com/metalsharp/WineMetalGL, LGPL-3.0-or-later) implements OpenGL 4.6,
   core and compatibility profiles, on Metal directly. There is no Vulkan layer and no Mesa in it.
-- From 4.4.0 its release has an iOS package, `winemetalgl-4.4.0-ios-core.tar.gz`: `libwinemetalgl.dylib`
-  for a device and for the simulator (arm64, **iOS 26.0 minimum**), and `include/winemetalgl/driver.h`,
+- Its release has an iOS package, `winemetalgl-4.4.1-ios-core.tar.gz`: `libwinemetalgl.dylib`
+  for a device and for the simulator (arm64, **iOS 17.0 minimum**), and `include/winemetalgl/driver.h`,
   the C interface a host drives it through.
 - On a GPU without BC texture compression (iPhones before the A17 Pro) it decodes or transcodes S3TC,
   RGTC and BPTC textures itself.
@@ -34,7 +34,7 @@ that line nothing changes: the default is still `zink` when it is bundled, and `
 `d3d9 = wined3d` accepts either desktop backend.
 
 The driver logs `[winios-gl] wmgl: test context says <renderer> | <version>` and
-`desktop OpenGL (wmgl) driver ready`. When the library is missing, does not load (iOS before 26) or
+`desktop OpenGL (wmgl) driver ready`. When the library is missing, does not load or
 cannot make a test context current, it logs `wmgl unavailable, falling back to OpenGL ES`.
 
 ## How the backend works
@@ -50,7 +50,8 @@ the read. The `ml1340` perf line counts the finish and the read-back together as
 - **One read-back per frame.** WineMetalGL can present to a `CAMetalLayer` itself
   (`wmgl_surface_create_window`), without the copy through memory. The backend does not use that yet,
   because the presenter owns the window's layer and its frame pacing.
-- **iOS 26.** On an older system dyld refuses the library and the driver falls back to OpenGL ES.
+- **iOS 17 and later**, as Madeira itself. Run on iOS 27 only. On iOS 17 WineMetalGL compiles shaders
+  with safe math, which is slower in arithmetic-heavy shaders (iOS 17 has no relaxed math).
 - **No OpenGL ES contexts** on this backend, as on zink: the read-back uses desktop OpenGL state.
 - **Not tried:** 32-bit programs, wined3d on this backend, more than one window, a device.
 - **In the simulator only:** Metal's largest texture is 8192, so DOOM (2016) needs Virtual Texturing

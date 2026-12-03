@@ -1737,7 +1737,6 @@ static BOOL wmgl_init(void)
         return FALSE;
     }
     snprintf( path, sizeof(path), "%s/libwinemetalgl.dylib", dir );
-    /* It is built for iOS 26; dyld refuses it on an older system. */
     if (!(wmgl_handle = dlopen( path, RTLD_NOW | RTLD_LOCAL )))
     {
         ERR( "[winios-gl] wmgl: cannot load %s: %s\n", path, dlerror() );
